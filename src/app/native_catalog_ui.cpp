@@ -1,0 +1,138 @@
+#include "app/native_catalog_ui.h"
+#include "app/rml_ui_text.h"
+#include "core/chart_difficulty.h"
+#include "core/utf8.h"
+#include <algorithm>
+#include <iomanip>
+#include <sstream>
+
+namespace locus::app {
+namespace {
+using Phase=account::MapFetchPhase;
+bool Busy(Phase p){return p==Phase::Queued||p==Phase::Running;}
+const char* Status(online::FetchStatus s) {
+    using S=online::FetchStatus;
+    switch(s) {
+        case S::Success:return "Ready";
+        case S::Cancelled:return "Cancelled";
+        case S::Unauthorized:return "Authorization required";
+        case S::Unavailable:return "No longer available";
+        case S::RateLimited:return "Server busy — retry";
+        case S::TransportFailed:return "Network request failed";
+        case S::InvalidDescriptor:return "Invalid server response";
+        case S::IntegrityFailed:return "Integrity check failed";
+        case S::LocalFailure:return "Local installation failed";
+    }
+    return "Request failed";
+}
+std::string Stars(double stars) {
+    std::ostringstream out; out<<std::fixed<<std::setprecision(2)<<stars;
+    return out.str();
+}
+}
+void NativeCatalogUi::Attach(Rml::ElementDocument* document) {
+    document_=document; page_.reset(); selected_.clear(); owner_.clear();
+    catalog_={};fetch_={};signedIn_=false;pending_={};
+    sessionRevision_=catalogRevision_=fetchRevision_=~std::uint64_t(0);
+    if(document_) {
+        if(auto* e=document_->GetElementById("online-rows")) e->SetInnerRML("");
+    }
+}
+bool NativeCatalogUi::Sync(const account::SessionView& session,const account::CatalogView& catalog,
+                           const account::MapFetchView& fetch) {
+    if(!document_) return false;
+    if(sessionRevision_==session.revision&&catalogRevision_==catalog.revision&&fetchRevision_==fetch.revision) return false;
+    sessionRevision_=session.revision;catalogRevision_=catalog.revision;fetchRevision_=fetch.revision;
+    const auto owner=session.player?session.player->id:std::string{};
+    signedIn_=session.phase==account::SessionPhase::SignedIn&&!owner.empty();
+    const bool sameOwner=!owner.empty()&&owner==catalog.playerId;
+    catalog_=sameOwner?catalog:account::CatalogView{};
+    fetch_=(!owner.empty()&&owner==fetch.playerId)?fetch:account::MapFetchView{};
+    auto page=sameOwner?catalog.page:nullptr;
+    if(owner!=owner_){selected_.clear();owner_=owner;}
+    if(page!=page_) {
+        page_=std::move(page);
+        if(!page_||std::none_of(page_->items.begin(),page_->items.end(),
+            [&](const auto& e){return e.revisionId==selected_;})) selected_.clear();
+        std::string markup;
+        if(page_) for(const auto& e:page_->items) {
+            // Every externally provided string is escaped; UUID is an
+            // identity, not a URL or a filesystem path.
+            const auto caption=core::utf8::Truncate(e.title+" / "+e.artist+" / "+e.difficulty,100);
+            markup+="<button class='online-row' data-action='online-select' data-revision='"+
+                EscapeRml(e.revisionId)+"'><span class='button-label'>"+EscapeRml(Stars(e.stars)+" ★  "+caption)+
+                "</span></button>";
+        }
+        if(auto* rows=document_->GetElementById("online-rows")) rows->SetInnerRML(markup);
+        if(auto* scroll=document_->GetElementById("online-scroll")) scroll->SetScrollTop(0);
+    }
+    Details();
+    return true;
+}
+void NativeCatalogUi::Details() {
+    if(!document_) return;
+    const auto text=[&](const char* id,const std::string& value){UpdateRmlText(document_->GetElementById(id),value);};
+    const auto disable=[&](const char* id,bool disabled){
+        if(auto* e=document_->GetElementById(id)){
+            if(disabled)e->SetAttribute("disabled",true);else e->RemoveAttribute("disabled");
+        }
+    };
+    const online::CatalogEntry* row=nullptr;
+    if(page_) for(const auto& e:page_->items)if(e.revisionId==selected_){row=&e;break;}
+    const bool catalogBusy=Busy(catalog_.phase), mapBusy=Busy(fetch_.phase);
+    const bool allowed=signedIn_&&!catalogBusy&&!mapBusy;
+    std::string catalogStatus;
+    if(!signedIn_) catalogStatus="Account unavailable or refreshing";
+    else if(catalogBusy) catalogStatus="Loading catalog...";
+    else if(catalog_.phase==Phase::Failed||catalog_.phase==Phase::Cancelled) catalogStatus=Status(catalog_.status);
+    else if(page_) catalogStatus=std::to_string(page_->items.size())+" difficulties"+(page_->next.empty()?" / end":" / more available");
+    else catalogStatus="Refresh to load catalog";
+    text("online-catalog-status",catalogStatus);
+    text("online-title",row?row->title:"Select a difficulty");
+    text("online-artist",row?row->artist:"");
+    text("online-difficulty",row?row->difficulty:"");
+    text("online-meta",row?Stars(row->stars)+" ★ / "+std::to_string(row->keyPresses)+" keys / "+
+        std::to_string(row->audioDurationMs/1000)+" s / V"+std::to_string(row->difficultyVersion):"");
+    text("online-ranked",row?(row->ranked?"RANKED":"UNRANKED"):"");
+    text("online-id",row?row->revisionId:"");
+    const bool supported=row&&row->difficultyVersion==core::kChartDifficultyVersion;
+    std::string status="Gameplay preparation not available yet";
+    if(mapBusy)status="Downloading / validating...";
+    else if(row&&row->revisionId==fetch_.revisionId&&fetch_.phase==Phase::Succeeded)status="Installed — verified archive";
+    else if(row&&row->revisionId==fetch_.revisionId&&(fetch_.phase==Phase::Failed||fetch_.phase==Phase::Cancelled))status=Status(fetch_.status);
+    else if(row&&!supported)status="Unsupported difficulty version";
+    text("online-install-status",status);
+    disable("online-first",!allowed);
+    disable("online-next",!allowed||!page_||page_->next.empty());
+    disable("online-cancel-page",!catalogBusy);
+    disable("online-download",!allowed||!supported);
+    disable("online-cancel-map",!mapBusy);
+    if(auto* rows=document_->GetElementById("online-rows"))
+        for(int i=0;i<rows->GetNumChildren();++i)if(auto* e=rows->GetChild(i)){
+            e->SetClass("selected",e->GetAttribute<Rml::String>("data-revision","")==selected_);
+            if(!allowed)e->SetAttribute("disabled",true);else e->RemoveAttribute("disabled");
+        }
+}
+void NativeCatalogUi::Click(Rml::Element* target) {
+    while(target&&!target->HasAttribute("data-action"))target=target->GetParentNode();
+    if(!target||target->HasAttribute("disabled")||pending_.action!=CatalogAction::None)return;
+    const auto action=target->GetAttribute<Rml::String>("data-action","");
+    if(action=="online-select"){
+        const auto id=target->GetAttribute<Rml::String>("data-revision","");
+        if(page_&&std::any_of(page_->items.begin(),page_->items.end(),[&](const auto& e){return e.revisionId==id;})){
+            selected_=id;Details();
+        }
+        return;
+    }
+    CatalogAction type=CatalogAction::None;
+    if(action=="online-first")type=CatalogAction::First;
+    else if(action=="online-next")type=CatalogAction::Next;
+    else if(action=="online-cancel-page")type=CatalogAction::CancelPage;
+    else if(action=="online-download"&&!selected_.empty())type=CatalogAction::Download;
+    else if(action=="online-cancel-map")type=CatalogAction::CancelMap;
+    pending_={type,selected_,catalog_.revision};
+}
+CatalogCommand NativeCatalogUi::TakeCommand(){
+    auto result=std::move(pending_);pending_={};return result;
+}
+}

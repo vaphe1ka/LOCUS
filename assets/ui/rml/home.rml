@@ -20,6 +20,7 @@
   <div id="home-account-panel">
     <button id="home-account" class="quiet" data-action="home-account"><span class="button-label">SIGN IN</span></button>
     <div id="home-account-status">OFFLINE</div>
+    <button id="home-online" data-action="home-online" class="secondary"><span class="button-label">ONLINE MAPS</span></button>
   </div>
   <div id="home-notice"></div>
   <button id="home-exit" class="quiet" data-action="home-exit"><span class="button-label">EXIT</span></button>

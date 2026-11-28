@@ -386,6 +386,7 @@ int main(int argc, char** argv) try {
     // public endpoint, and no network worker for an offline installation.
     std::unique_ptr<locus::app::account::SessionManager> onlineAccount;
     std::uint64_t onlineRevision = ~std::uint64_t(0);
+    locus::app::account::SessionView onlineSession;
 #ifdef _WIN32
     if (!smokeWindow && !debugScreens) {
         const auto* issuer = std::getenv("LOCUS_ONLINE_ISSUER");
@@ -440,11 +441,11 @@ int main(int argc, char** argv) try {
     while (state.running) {
         if (state.screen==Screen::Home || state.screen==Screen::Profile)
             playerSummary.Update(homeUi.profile);
-        if (onlineAccount && state.screen == Screen::Home) {
-            const auto view = onlineAccount->Snapshot();
-            if (onlineRevision != view.revision) {
-                homeUi.account = locus::app::account::Present(view);
-                onlineRevision = view.revision;
+        if (onlineAccount && (state.screen==Screen::Home || state.screen==Screen::Online)) {
+            onlineSession=onlineAccount->Snapshot();
+            if (onlineRevision != onlineSession.revision) {
+                homeUi.account = locus::app::account::Present(onlineSession);
+                onlineRevision = onlineSession.revision;
             }
         }
         // Publish the worker result only from the main thread. Any import or
@@ -587,7 +588,22 @@ int main(int argc, char** argv) try {
                 if (nativeEditorConfirmation)
                     editorChoice = nativeMenu.UpdateConfirmation(confirmation);
             } else if (state.screen == Screen::Home && nativeMenu.HomeAvailable())
-                nativeMenu.UpdateHome(input, menuStatus, homeUi, menuEvents);
+                nativeMenu.UpdateHome(input, menuStatus, homeUi, menuEvents,
+                    onlineAccount && onlineSession.phase==locus::app::account::SessionPhase::SignedIn);
+            else if (state.screen == Screen::Online && nativeMenu.OnlineAvailable() && onlineAccount) {
+                const auto command=nativeMenu.UpdateOnline(input,onlineSession,
+                    onlineAccount->CatalogSnapshot(),onlineAccount->MapFetchSnapshot());
+                using locus::app::CatalogAction;
+                switch(command.action) {
+                    case CatalogAction::First: onlineAccount->BeginCatalog(); break;
+                    case CatalogAction::Next: onlineAccount->BeginCatalog(true); break;
+                    case CatalogAction::CancelPage: onlineAccount->CancelCatalog(); break;
+                    case CatalogAction::Download:
+                        onlineAccount->BeginCatalogMapFetch(command.revisionId,command.pageRevision); break;
+                    case CatalogAction::CancelMap: onlineAccount->CancelMapFetch(); break;
+                    default: break;
+                }
+            }
             else if (state.screen == Screen::Profile && nativeMenu.ProfileAvailable())
                 nativeMenu.UpdateProfile(input,homeUi.profile);
             else if (state.screen == Screen::SongSelect && nativeMenu.Available())
@@ -893,6 +909,18 @@ int main(int argc, char** argv) try {
         if (input.levelExitConfirmed && playCameFromEditor)
             input.requestedScreen = Screen::Editor;
         UpdateState(state, input, smokeWindow);
+#ifdef LOCUS_WITH_RMLUI
+        if(state.screen==Screen::Online && previousScreen!=Screen::Online) {
+            if(!onlineAccount || !nativeMenu.OnlineAvailable() ||
+                onlineAccount->Snapshot().phase!=locus::app::account::SessionPhase::SignedIn)
+                state.screen=Screen::Home;
+            else onlineAccount->BeginCatalog();
+        }
+        if(previousScreen==Screen::Online && state.screen!=Screen::Online && onlineAccount) {
+            onlineAccount->CancelCatalog();
+            onlineAccount->CancelMapFetch();
+        }
+#endif
         // The metronome is owned by the settings overlay. Never let it
         // survive navigation, an OS quit confirmation or app shutdown.
         if (settingsUi.calibrationOpen &&
@@ -1394,6 +1422,7 @@ int main(int argc, char** argv) try {
         if (visibleState.screen != Screen::SongSelect &&
             visibleState.screen != Screen::Home &&
             visibleState.screen != Screen::Profile &&
+            visibleState.screen != Screen::Online &&
             visibleState.screen != Screen::Settings &&
             visibleState.screen != Screen::Editor &&
             visibleState.screen != Screen::Results &&

@@ -219,6 +219,9 @@ target_link_libraries(locus PRIVATE locus_platform_dialogs locus_game_settings l
 target_link_libraries(locus PRIVATE locus_transport locus_game_session locus_result_store locus_path_mesh locus_route_renderer)
 target_link_libraries(locus PRIVATE locus_song_library locus_file_io locus_chart_storage locus_library_selection)
 if(LOCUS_ENABLE_RMLUI)
+    add_library(locus_native_catalog STATIC src/app/native_catalog_ui.cpp)
+    target_link_libraries(locus_native_catalog PUBLIC locus_account RmlUi::Core)
+    target_link_libraries(locus PRIVATE locus_native_catalog)
     target_sources(locus PRIVATE
         src/app/rml_raylib_renderer.cpp
         src/app/native_menu_ui.cpp
@@ -331,7 +334,7 @@ if(LOCUS_BUILD_TESTS)
         add_executable(locus_rml_layout_tests tests/rml_ui_layout_tests.cpp)
         target_compile_features(locus_rml_layout_tests PRIVATE cxx_std_17)
         target_include_directories(locus_rml_layout_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
-        target_link_libraries(locus_rml_layout_tests PRIVATE RmlUi::Core)
+        target_link_libraries(locus_rml_layout_tests PRIVATE RmlUi::Core locus_native_catalog)
         add_dependencies(locus_rml_layout_tests locus_ui_assets)
         add_test(NAME locus_rml_responsive_play
                  COMMAND locus_rml_layout_tests)

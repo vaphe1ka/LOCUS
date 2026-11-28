@@ -9,6 +9,8 @@ set(LOCUS_REQUIRED_UI_ASSETS
     rml/editor.rml
     rml/home.rcss
     rml/home.rml
+    rml/online.rml
+    rml/online.rcss
     rml/play.rcss
     rml/play.rml
     rml/profile.rml

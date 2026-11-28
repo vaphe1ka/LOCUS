@@ -5,6 +5,7 @@
 #include "app/rml_native_files.h"
 #include "app/menu_controller.h"
 #include "app/native_play_ui.h"
+#include "app/native_catalog_ui.h"
 #include "app/native_settings_ui.h"
 #include "app/native_editor_ui.h"
 #include "app/rml_confirmation.h"
@@ -36,6 +37,10 @@ public:
     bool ProfileAvailable() const noexcept { return profileDocument_ != nullptr; }
     bool ShowingProfile() const noexcept;
     void UpdateProfile(FrameInput& input,PlayerProfileView& view);
+    bool OnlineAvailable() const noexcept { return onlineDocument_ != nullptr; }
+    bool ShowingOnline() const noexcept { return visiblePage_==Page::Online; }
+    CatalogCommand UpdateOnline(FrameInput& input,const account::SessionView& session,
+        const account::CatalogView& catalog,const account::MapFetchView& fetch);
     bool HomeAvailable() const noexcept { return homeDocument_ != nullptr; }
     bool SettingsAvailable() const noexcept { return settingsDocument_ != nullptr; }
     bool EditorAvailable() const noexcept { return editorDocument_ != nullptr; }
@@ -54,7 +59,7 @@ public:
     Rectangle HomeWordmarkBounds() const noexcept;
     // Share RmlUi input and rendering for HOME and PLAY; both retain fallback.
     void UpdateHome(FrameInput& input, const std::string& status,
-                    const HomeMenuUi& home, MenuEvents& events);
+                    const HomeMenuUi& home, MenuEvents& events, bool canBrowseOnline=false);
     void UpdateEditor(EditorUiState& ui, FrameInput& input,
                       const std::string& title, bool dirty,
                       double rate, bool playing, long long songTimeMs,
@@ -87,7 +92,7 @@ public:
     void RenderConfirmation();
 
 private:
-    enum class Page { None, Home, Play, Settings, Editor, Results, Skin, Profile };
+    enum class Page { None, Home, Play, Settings, Editor, Results, Skin, Profile, Online };
     void Activate(Page page);
     bool RefreshLayoutMetrics();
     void PumpInput(bool dispatchKeyboard = true, bool forceLayout = false,
@@ -107,6 +112,9 @@ private:
     Rml::ElementDocument* document_ = nullptr;
     Rml::ElementDocument* homeDocument_ = nullptr;
     Rml::ElementDocument* profileDocument_ = nullptr;
+    Rml::ElementDocument* onlineDocument_ = nullptr;
+    NativeCatalogUi onlinePresenter_;
+    bool lastOnlineVisible_=false;
     std::uint64_t profileRevision_=~std::uint64_t(0);
     std::size_t profilePage_=~std::size_t(0);
     int profilePageDelta_=0;

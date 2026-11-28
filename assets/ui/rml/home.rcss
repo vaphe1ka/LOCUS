@@ -43,3 +43,5 @@
 #home-account { width:100%; max-width:190dp; height:32dp; font-size:13dp; }
 #home-account-status { width:100%; text-align:right; font-size:11dp;
   color:#d0c7fa; margin-top:3dp; white-space:nowrap; overflow:hidden; }
+
+#home-online { display:none; width:100%; max-width:190dp; height:32dp; font-size:12dp; margin-top:5dp; }

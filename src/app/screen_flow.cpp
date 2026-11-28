@@ -13,6 +13,7 @@ const char* ScreenName(Screen screen) noexcept {
         case Screen::Skin: return "Skin";
         case Screen::Settings: return "Settings";
         case Screen::Profile: return "Profile";
+        case Screen::Online: return "Online";
     }
     return "Unknown";
 }

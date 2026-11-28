@@ -1,0 +1,34 @@
+#pragma once
+#include "app/account_session.h"
+#include <RmlUi/Core/ElementDocument.h>
+
+namespace locus::app {
+enum class CatalogAction { None, First, Next, CancelPage, Download, CancelMap };
+struct CatalogCommand {
+    CatalogAction action=CatalogAction::None;
+    std::string revisionId;
+    std::uint64_t pageRevision=0;
+};
+
+// Native presenter owns DOM selection only; SessionManager owns requests,
+// account identity and storage. Commands carry the rendered generation.
+class NativeCatalogUi {
+public:
+    void Attach(Rml::ElementDocument* document);
+    bool Sync(const account::SessionView& session,const account::CatalogView& catalog,
+              const account::MapFetchView& fetch);
+    void Click(Rml::Element* target);
+    CatalogCommand TakeCommand();
+private:
+    void Details();
+    Rml::ElementDocument* document_=nullptr;
+    std::shared_ptr<const online::CatalogPage> page_;
+    std::string selected_, owner_;
+    account::CatalogView catalog_;
+    account::MapFetchView fetch_;
+    bool signedIn_=false;
+    std::uint64_t sessionRevision_=~std::uint64_t(0), catalogRevision_=~std::uint64_t(0),
+        fetchRevision_=~std::uint64_t(0);
+    CatalogCommand pending_;
+};
+}

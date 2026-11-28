@@ -7,6 +7,7 @@
 #include <RmlUi/Core/RenderInterface.h>
 #include <RmlUi/Core/StyleTypes.h>
 #include "app/rml_ui_text.h"
+#include "app/native_catalog_ui.h"
 #include "app/ui_scale.h"
 #include "app/rml_modal_focus.h"
 #include "app/rml_confirmation.h"
@@ -674,6 +675,80 @@ int main(int argc, char** argv) {
         context->Update();
         ok &= Check(preview && preview->GetAbsoluteLeft() + preview->GetOffsetWidth()
                     <= 800.1f, "800x450 SKINS preview fits");
+    }
+    if(skinDoc) skinDoc->Hide();
+    auto* onlineDoc=context->LoadDocument(uiPath("online.rml"));
+    ok &= Check(onlineDoc!=nullptr,"ONLINE document parses");
+    if(onlineDoc) {
+        using namespace locus::app;
+        using P=account::MapFetchPhase;
+        NativeCatalogUi presenter;
+        presenter.Attach(onlineDoc);
+        onlineDoc->Show();
+        account::SessionView session;
+        session.phase=account::SessionPhase::SignedIn;
+        session.player=account::Player{"player-a","Alpha"};
+        session.revision=1;
+        auto page=std::make_shared<online::CatalogPage>();
+        online::CatalogEntry entry;
+        entry.revisionId="10000000-0000-0000-0000-000000000001";
+        entry.title="<button data-action='online-download'>曲 & тест</button>";
+        entry.artist="Artist";entry.difficulty="Hard";
+        entry.stars=3.25;entry.difficultyVersion=4;entry.keyPresses=123;entry.audioDurationMs=3000;
+        page->items.push_back(entry);page->next=entry.revisionId;
+        account::CatalogView catalog;
+        catalog.phase=P::Succeeded;catalog.playerId="player-a";catalog.page=page;catalog.revision=7;
+        account::MapFetchView fetch;
+        ok &= Check(presenter.Sync(session,catalog,fetch),"online page synchronized");
+        ok &= Check(!presenter.Sync(session,catalog,fetch),"unchanged snapshot does not rebuild");
+        auto* rows=onlineDoc->GetElementById("online-rows");
+        auto* download=onlineDoc->GetElementById("online-download");
+        auto* next=onlineDoc->GetElementById("online-next");
+        auto* cancel=onlineDoc->GetElementById("online-cancel-map");
+        auto* scroll=onlineDoc->GetElementById("online-scroll");
+        ok &= Check(rows&&rows->GetNumChildren()==1&&download&&download->HasAttribute("disabled")&&
+            next&&!next->HasAttribute("disabled"),"initial selection and cursor controls");
+        if(rows&&rows->GetNumChildren()==1&&download&&next&&cancel&&scroll) {
+            auto* row=rows->GetChild(0);
+            ok &= Check(row->GetNumChildren()==1&&row->GetChild(0)->GetNumChildren()==1,
+                "external text cannot inject controls");
+            presenter.Click(download);
+            ok &= Check(presenter.TakeCommand().action==CatalogAction::None,"disabled command ignored");
+            presenter.Click(row);
+            ok &= Check(!download->HasAttribute("disabled")&&row->IsClassSet("selected"),"revision selected");
+            presenter.Click(download);
+            const auto command=presenter.TakeCommand();
+            ok &= Check(command.action==CatalogAction::Download&&command.revisionId==entry.revisionId&&
+                command.pageRevision==7,"download bound to rendered UUID and generation");
+            fetch.phase=P::Running;fetch.playerId="player-a";fetch.revisionId=entry.revisionId;++fetch.revision;
+            presenter.Sync(session,catalog,fetch);
+            ok &= Check(download->HasAttribute("disabled")&&next->HasAttribute("disabled")&&
+                !cancel->HasAttribute("disabled"),"exclusive operation controls");
+            presenter.Click(cancel);
+            ok &= Check(presenter.TakeCommand().action==CatalogAction::CancelMap,"cancel command");
+            fetch.phase=P::Succeeded;++fetch.revision;presenter.Sync(session,catalog,fetch);
+            ok &= Check(!download->HasAttribute("disabled")&&cancel->HasAttribute("disabled"),"installed controls");
+            for(const auto dimensions:{Rml::Vector2i{1280,720},Rml::Vector2i{800,450},Rml::Vector2i{480,640}}) {
+                context->SetDimensions(dimensions);
+                context->SetDensityIndependentPixelRatio(1.0f);
+                context->Update();
+                auto* details=onlineDoc->GetElementById("online-details");
+                auto* library=onlineDoc->GetElementById("online-library");
+                ok &= Check(details&&library&&scroll->GetClientHeight()>0&&
+                    details->GetAbsoluteLeft()+details->GetOffsetWidth()<=dimensions.x+1&&
+                    library->GetAbsoluteLeft()+library->GetOffsetWidth()<=dimensions.x+1&&
+                    library->GetAbsoluteTop()+library->GetOffsetHeight()<=dimensions.y+1,
+                    "online panels and scrolling list fit viewport");
+                ok &= Check(LabelCentered(download)&&LabelCentered(next)&&HasButtonLabels(onlineDoc),
+                    "online centered labels");
+            }
+            session.player.reset();session.phase=account::SessionPhase::SigningOut;++session.revision;
+            presenter.Sync(session,catalog,fetch);
+            ok &= Check(rows->GetNumChildren()==0&&download->HasAttribute("disabled")&&next->HasAttribute("disabled"),
+                "logout clears stale online page");
+        }
+        presenter.Attach(nullptr);
+        onlineDoc->Hide();
     }
     // The standalone global document uses the same component contract as
     // the editor confirmation, even when there is no menu document.

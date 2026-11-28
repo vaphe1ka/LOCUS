@@ -248,6 +248,13 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
             !nativeMenu->ShowingHome() || (state.quitConfirmation && !nativeConfirmation))
 #endif
             DrawHomeScreen(font, menuStatus, homeUi, homeBrand, now);
+    } else if (state.screen == Screen::Online) {
+        // Online is available only through the native document. During
+        // the transition or a missing document, render a neutral surface.
+#ifdef LOCUS_WITH_RMLUI
+        if(!nativeMenu||!nativeMenu->ShowingOnline()||(state.quitConfirmation&&!nativeConfirmation))
+#endif
+            DrawTextEx(font,"ONLINE MAPS",{24,24},20,0.5f,Color{200,205,225,255});
     } else if (state.screen == Screen::Profile) {
 #ifdef LOCUS_WITH_RMLUI
         if (!nativeMenu || !nativeMenu->ProfileAvailable() ||
@@ -505,6 +512,7 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
           nativeMenu->ShowingPlay()) ||
          (state.screen == Screen::Home && nativeMenu->HomeAvailable() &&
           nativeMenu->ShowingHome()) ||
+         (state.screen == Screen::Online && nativeMenu->OnlineAvailable() && nativeMenu->ShowingOnline()) ||
          (state.screen == Screen::Profile && nativeMenu->ProfileAvailable() &&
           nativeMenu->ShowingProfile()) ||
          (state.screen == Screen::Skin && nativeMenu->SkinAvailable() &&

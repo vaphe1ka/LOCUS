@@ -190,6 +190,12 @@ bool NativeMenuUi::Initialize() {
         profileDocument_->AddEventListener("click",this);
         profileDocument_->Hide();
     }
+    onlineDocument_=context_->LoadDocument((file.parent_path()/"online.rml").generic_u8string());
+    if(onlineDocument_) {
+        onlineDocument_->AddEventListener("click",this);
+        onlineDocument_->Hide();
+        onlinePresenter_.Attach(onlineDocument_);
+    }
     settingsDocument_ = context_->LoadDocument(
         (file.parent_path() / "settings.rml").generic_u8string());
     if (settingsDocument_) {
@@ -271,6 +277,10 @@ void NativeMenuUi::Shutdown() {
         if (homeDocument_) homeDocument_->RemoveEventListener("click", this);
         if (profileDocument_) profileDocument_->RemoveEventListener("click",this);
         profileDocument_=nullptr;
+        if(onlineDocument_) onlineDocument_->RemoveEventListener("click",this);
+        onlinePresenter_.Attach(nullptr);
+        onlineDocument_=nullptr;
+        lastOnlineVisible_=false;
         if (settingsDocument_)
             settingsDocument_->RemoveEventListener("click", this);
         settingsPresenter_.Attach(nullptr);
@@ -319,6 +329,7 @@ void NativeMenuUi::Activate(Page page) {
     if (document_) document_->Hide();
     if (homeDocument_) homeDocument_->Hide();
     if (profileDocument_) profileDocument_->Hide();
+    if (onlineDocument_) onlineDocument_->Hide();
     if (settingsDocument_) settingsDocument_->Hide();
     if (editorDocument_) editorDocument_->Hide();
     if (resultsDocument_) resultsDocument_->Hide();
@@ -329,6 +340,9 @@ void NativeMenuUi::Activate(Page page) {
         lastHomeNotice_.clear();
         if (auto* notice = homeDocument_->GetElementById("home-notice"))
             notice->SetInnerRML("");
+    } else if (page == Page::Online && onlineDocument_) {
+        onlineDocument_->Show();
+        onlinePresenter_.Attach(onlineDocument_);
     } else if (page == Page::Profile && profileDocument_) {
         profileDocument_->Show();
         profileRevision_=~std::uint64_t(0);
@@ -425,6 +439,11 @@ void NativeMenuUi::ProcessEvent(Rml::Event& event) {
         else if (action == "home-exit") pendingHomeAction_ = 4;
         else if (action == "home-profile") pendingHomeAction_=5;
         else if (action == "home-account") pendingHomeAction_=kHomeAccountAction;
+        else if (action == "home-online") pendingHomeAction_=kHomeAccountAction+1;
+        return;
+    }
+    if (visiblePage_ == Page::Online) {
+        if(event.GetType()=="click") onlinePresenter_.Click(target);
         return;
     }
     if (visiblePage_ == Page::Profile) {
@@ -696,7 +715,7 @@ void NativeMenuUi::UpdateSettings(GameSettings& settings, SettingsUi& ui,
 }
 
 void NativeMenuUi::UpdateHome(FrameInput& input, const std::string& status,
-                              const HomeMenuUi& home, MenuEvents& events) {
+                              const HomeMenuUi& home, MenuEvents& events, bool canBrowseOnline) {
     if (!HomeAvailable()) return;
     const auto& profileLabel = home.profile.label;
     Activate(Page::Home);
@@ -719,6 +738,12 @@ void NativeMenuUi::UpdateHome(FrameInput& input, const std::string& status,
         if (auto* label = homeDocument_->GetElementById("home-account-status"))
             UpdateRmlText(label, accountView.status);
         lastAccountView_ = accountView;
+    }
+    const bool onlineVisible=canBrowseOnline&&OnlineAvailable();
+    if(onlineVisible!=lastOnlineVisible_) {
+        if(auto* button=homeDocument_->GetElementById("home-online"))
+            button->SetProperty("display",onlineVisible?"inline-block":"none");
+        lastOnlineVisible_=onlineVisible;
     }
     const bool failed = status.find("FAILED") != std::string::npos ||
         status.find("UNAVAILABLE") != std::string::npos ||
@@ -746,6 +771,9 @@ void NativeMenuUi::UpdateHome(FrameInput& input, const std::string& status,
         case 3: input.requestedScreen = Screen::Settings; break;
         case 4: input.closeRequested = true; break;
         case 5: input.requestedScreen=Screen::Profile; break;
+        case kHomeAccountAction+1:
+            if(onlineVisible) input.requestedScreen=Screen::Online;
+            break;
         case kHomeAccountAction:
             if (accountView.visible) events.accountAction = accountView.action;
             break;
@@ -757,6 +785,21 @@ void NativeMenuUi::UpdateHome(FrameInput& input, const std::string& status,
         (focus && focus->GetTagName() == "button"))
         input.startPressed = false;
     context_->Update();
+}
+
+CatalogCommand NativeMenuUi::UpdateOnline(FrameInput& input,const account::SessionView& session,
+    const account::CatalogView& catalog,const account::MapFetchView& fetch) {
+    if(!OnlineAvailable())return {};
+    Activate(Page::Online);
+    const bool changed=onlinePresenter_.Sync(session,catalog,fetch);
+    PumpInput(true,changed,false);
+    if(auto* focus=context_->GetFocusElement();focus&&focus->GetTagName()=="button"&&
+        !focus->HasAttribute("disabled")&&(IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER)))
+        focus->Click();
+    SuppressGlobalMenuShortcuts(input,true);
+    context_->Update();
+    if(input.backPressed) { onlinePresenter_.TakeCommand(); return {}; }
+    return onlinePresenter_.TakeCommand();
 }
 
 void NativeMenuUi::UpdateProfile(FrameInput& input,PlayerProfileView& view) {

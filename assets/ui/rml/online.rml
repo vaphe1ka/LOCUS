@@ -1,0 +1,36 @@
+<rml>
+<head>
+<title>LOCUS / ONLINE</title>
+<link type="text/rcss" href="common.rcss" />
+<link type="text/rcss" href="online.rcss" />
+</head>
+<body>
+<div id="online-workspace">
+  <div id="online-details" class="panel">
+    <div id="online-selection">
+      <div class="eyebrow">SERVER REVISION</div>
+      <div id="online-title">Select a difficulty</div>
+      <div id="online-artist" class="subline"></div>
+      <div id="online-difficulty"></div>
+      <div id="online-meta" class="meta"></div>
+      <div id="online-ranked" class="meta"></div>
+      <div id="online-id" class="meta"></div>
+    </div>
+    <div id="online-install-status" class="meta"></div>
+    <div id="online-install-actions">
+      <button id="online-download" data-action="online-download" class="primary" disabled="disabled"><span class="button-label">DOWNLOAD</span></button>
+      <button id="online-cancel-map" data-action="online-cancel-map" class="quiet" disabled="disabled"><span class="button-label">CANCEL</span></button>
+    </div>
+  </div>
+  <div id="online-library" class="panel">
+    <div id="online-catalog-status" class="meta">Loading catalog...</div>
+    <div id="online-scroll"><div id="online-rows"></div></div>
+    <div id="online-page-actions">
+      <button id="online-first" data-action="online-first" class="quiet"><span class="button-label">FIRST / REFRESH</span></button>
+      <button id="online-next" data-action="online-next" class="secondary" disabled="disabled"><span class="button-label">NEXT</span></button>
+      <button id="online-cancel-page" data-action="online-cancel-page" class="quiet" disabled="disabled"><span class="button-label">CANCEL</span></button>
+    </div>
+  </div>
+</div>
+</body>
+</rml>
