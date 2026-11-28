@@ -68,7 +68,7 @@ struct Control {
     std::atomic_bool prepareEntered{false},prepareRelease{false},issueEntered{false},issueRelease{false};
     bool blockPrepare=false,blockIssue=false,failFirstIssue=false,wrongReceipt=false;
     bool outbox=false;
-    std::atomic_bool failSave{false},failSubmit{false};
+    std::atomic_bool failSave{false},failSubmit{false},terminalSubmit{false};
     std::atomic_int saves{0},submits{0},scorePolls{0};
     bool blockScore=false;
     std::atomic_bool scoreEntered{false},scoreRelease{false};
@@ -180,6 +180,7 @@ public:
         Check(current.player.id=="player-a"&&c.fixture,"submit owner");
         ++c.submits;
         if(c.failSubmit.load())return {online::SubmissionStatus::TransportFailed,{}};
+        if(c.terminalSubmit.load())return {online::SubmissionStatus::Terminal,online::AttemptState::Expired};
         online::PendingReplay pending;std::string error;
         Check(online::LoadPendingReplay(c.fixture->store,"10000000-0000-0000-0000-000000000099",
             requestId,pending,error),"submitted persisted trace");
@@ -188,6 +189,10 @@ public:
         Check(fs::remove(c.fixture->store/"outbox"/pending.playerId/(std::string(requestId)+".pending")),
             "remove confirmed fixture");
         return {online::SubmissionStatus::Accepted,online::AttemptState::Queued,pending.identity};
+    }
+    bool DiscardReplay(const Session& current,std::string_view id,std::string& error) override {
+        Check(current.player.id=="player-a"&&c.fixture,"discard owner");
+        return online::DiscardPendingReplay(c.fixture->store,"10000000-0000-0000-0000-000000000099",id,error);
     }
     online::ScoreResult PollScore(const Session& current,const online::AttemptReceipt& attempt,
         std::size_t keys,const std::atomic_bool&) override {
@@ -490,6 +495,15 @@ int main() {
             if(!logout){
                 Until([&]{return manager.ReplayQueueSnapshot().status==online::SubmissionStatus::TransportFailed;},"network failure");
                 Check(manager.ReplaySaveSnapshot().phase==ReplaySavePhase::Saved,"durable before upload");
+                const auto q=manager.ReplayQueueSnapshot();
+                Check(q.entries&&q.entries->size()==1&&q.entries->front().requestId==requestId&&
+                    q.entries->front().status==online::SubmissionStatus::TransportFailed,"individual queue status");
+                Check(!manager.BeginQueueAction(ReplayQueueAction::Discard,requestId,q.revision-1)&&
+                    !manager.BeginQueueAction(ReplayQueueAction::Retry,id,q.revision),"stale or absent command");
+                const auto submits=c.submits.load();
+                Check(manager.BeginQueueAction(ReplayQueueAction::Retry,requestId,q.revision),"manual retry");
+                Until([&]{return manager.ReplayQueueSnapshot().commandStatus==QueueCommandStatus::Failed;},"manual retry failed");
+                Check(c.submits==submits+1,"manual retry preserves original request");
             }
             // In logout case immediately destroy manager: it must drain save.
         }
@@ -498,10 +512,21 @@ int main() {
             requestId,pending,error)&&pending.attempt.request.requestId==requestId,"survives shutdown");
         if(logout)Check(c.submits==0,"signed-out completion not submitted");
         c.failSubmit=false;
+        c.terminalSubmit=logout;
         {
             SessionManager resumed(std::make_unique<Backend>(c));
             Check(resumed.BeginSignIn(),"resume login");Wait(resumed,SessionPhase::SignedIn);
-            Until([&]{return resumed.ReplayQueueSnapshot().status==online::SubmissionStatus::Accepted;},"automatic resumption");
+            if(logout){
+                Until([&]{return resumed.ReplayQueueSnapshot().status==online::SubmissionStatus::Terminal;},"terminal queue record");
+                const auto q=resumed.ReplayQueueSnapshot();
+                Check(q.entries&&q.entries->size()==1&&q.entries->front().state==online::AttemptState::Expired,"terminal visible");
+                Check(resumed.BeginQueueAction(ReplayQueueAction::Discard,requestId,q.revision),"explicit discard");
+                Until([&]{return resumed.ReplayQueueSnapshot().commandStatus==QueueCommandStatus::Done;},"discard completed");
+                Check(!online::LoadPendingReplay(fixture.store,"10000000-0000-0000-0000-000000000099",requestId,pending,error),
+                    "discard removes local record");
+            }else{
+                Until([&]{return resumed.ReplayQueueSnapshot().status==online::SubmissionStatus::Accepted;},"automatic resumption");
+            }
             Check(resumed.ReplayQueueSnapshot().pending==0,"pending decremented");
         }
     }

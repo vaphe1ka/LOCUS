@@ -816,8 +816,38 @@ int main(int argc, char** argv) {
                 ok &= Check(LabelCentered(download)&&LabelCentered(next)&&HasButtonLabels(onlineDoc),
                     "online centered labels");
             }
+            account::ReplayQueueView queue;
+            queue.playerId="player-a";queue.available=true;queue.revision=11;queue.pending=1;
+            queue.entries=std::make_shared<const std::vector<account::ReplayQueueEntry>>(
+                std::vector<account::ReplayQueueEntry>{{entry.revisionId,online::SubmissionStatus::Terminal,online::AttemptState::Expired}});
+            presenter.Sync(session,catalog,fetch,{},"",queue);
+            auto* showQueue=onlineDoc->GetElementById("online-show-queue");
+            auto* queueRows=onlineDoc->GetElementById("online-queue-rows");
+            auto* discard=onlineDoc->GetElementById("online-queue-discard");
+            auto* confirm=onlineDoc->GetElementById("online-queue-confirm-discard");
+            auto* retryReplay=onlineDoc->GetElementById("online-queue-retry");
+            presenter.Click(showQueue);
+            ok &= Check(queueRows&&queueRows->GetNumChildren()==1&&discard&&discard->HasAttribute("disabled"),
+                "queue rows require explicit selection");
+            if(queueRows&&queueRows->GetNumChildren()==1&&discard&&confirm&&retryReplay){
+                presenter.Click(queueRows->GetChild(0));
+                presenter.Click(retryReplay);
+                const auto retryCommand=presenter.TakeCommand();
+                ok &= Check(retryCommand.action==CatalogAction::QueueRetry&&retryCommand.queueRevision==11&&
+                    retryCommand.revisionId==entry.revisionId,"queue retry bound to generation");
+                presenter.Click(discard);
+                ok &= Check(presenter.TakeCommand().action==CatalogAction::None&&!confirm->HasAttribute("disabled"),
+                    "discard requires second action");
+                ++queue.revision;presenter.Sync(session,catalog,fetch,{},"",queue);
+                presenter.Click(confirm);
+                ok &= Check(presenter.TakeCommand().action==CatalogAction::None,"changed generation invalidates confirmation");
+                presenter.Click(discard);presenter.Click(confirm);
+                const auto discardCommand=presenter.TakeCommand();
+                ok &= Check(discardCommand.action==CatalogAction::QueueDiscard&&discardCommand.queueRevision==12&&
+                    discardCommand.revisionId==entry.revisionId,"confirmed discard binds request");
+            }
             session.player.reset();session.phase=account::SessionPhase::SigningOut;++session.revision;
-            presenter.Sync(session,catalog,fetch);
+            presenter.Sync(session,catalog,fetch,{},"",queue);
             ok &= Check(rows->GetNumChildren()==0&&download->HasAttribute("disabled")&&next->HasAttribute("disabled"),
                 "logout clears stale online page");
             session.player=account::Player{"player-b","Beta"};session.phase=account::SessionPhase::SignedIn;++session.revision;

@@ -46,6 +46,27 @@ const char* AttemptStatus(online::AttemptStatus status) {
     }
     return "Attempt failed";
 }
+const char* QueueStatus(const account::ReplayQueueEntry& entry){
+    using S=online::SubmissionStatus;using A=online::AttemptState;
+    if(!entry.status)return "PENDING";
+    switch(*entry.status){
+    case S::Accepted:return "ACCEPTED";
+    case S::Waiting:return "WAITING";
+    case S::Cancelled:return "CANCELLED";
+    case S::Unauthorized:return "AUTH REQUIRED";
+    case S::Unavailable:return "UNAVAILABLE";
+    case S::Conflict:return "CONFLICT";
+    case S::RateLimited:return "SERVER BUSY";
+    case S::TransportFailed:return "NETWORK ERROR";
+    case S::InvalidResponse:return "INVALID RESPONSE";
+    case S::Terminal:
+        if(entry.state==A::Expired)return "EXPIRED";
+        if(entry.state==A::Rejected)return "REJECTED";
+        return "FAILED";
+    case S::LocalFailure:return "LOCAL ERROR";
+    }
+    return "PENDING";
+}
 std::string Stars(double stars) {
     std::ostringstream out; out<<std::fixed<<std::setprecision(2)<<stars;
     return out.str();
@@ -55,9 +76,12 @@ void NativeCatalogUi::Attach(Rml::ElementDocument* document) {
     document_=document; page_.reset(); selected_.clear(); owner_.clear();
     catalog_={};fetch_={};launch_={};playbackError_.clear();signedIn_=false;modsEditable_=false;pending_={};
     if(!document_){mods_={};modsOwner_.clear();}
+    queue_={};queueRows_.reset();queueSelected_.clear();confirmDiscard_.clear();
+    queueOpen_=queueEditable_=false;queueRevision_=~std::uint64_t(0);
     sessionRevision_=catalogRevision_=fetchRevision_=launchRevision_=~std::uint64_t(0);
     if(document_) {
         if(auto* e=document_->GetElementById("online-rows")) e->SetInnerRML("");
+        if(auto* e=document_->GetElementById("online-queue-rows")) e->SetInnerRML("");
         // Generate controls from the shared core registry, not a second
         // table of modifier bits/conflict rules. Autoplay is offline only.
         if(auto* e=document_->GetElementById("online-mod-buttons")){
@@ -77,12 +101,15 @@ void NativeCatalogUi::Attach(Rml::ElementDocument* document) {
     }
 }
 bool NativeCatalogUi::Sync(const account::SessionView& session,const account::CatalogView& catalog,
-                           const account::MapFetchView& fetch,const account::LaunchView& launch,std::string_view playbackError) {
+                           const account::MapFetchView& fetch,const account::LaunchView& launch,std::string_view playbackError,
+                           const account::ReplayQueueView& queue) {
     if(!document_) return false;
     if(sessionRevision_==session.revision&&catalogRevision_==catalog.revision&&fetchRevision_==fetch.revision&&
-        launchRevision_==launch.revision&&playbackError_==playbackError) return false;
+        launchRevision_==launch.revision&&queueRevision_==queue.revision&&playbackError_==playbackError) return false;
     sessionRevision_=session.revision;catalogRevision_=catalog.revision;fetchRevision_=fetch.revision;
     launchRevision_=launch.revision;playbackError_=std::string(playbackError);
+    if(queueRevision_!=queue.revision)confirmDiscard_.clear();
+    queueRevision_=queue.revision;
     const auto owner=session.player?session.player->id:std::string{};
     signedIn_=session.phase==account::SessionPhase::SignedIn&&!owner.empty();
     if(owner!=modsOwner_){mods_={};modsOwner_=owner;}
@@ -91,7 +118,8 @@ bool NativeCatalogUi::Sync(const account::SessionView& session,const account::Ca
     fetch_=(!owner.empty()&&owner==fetch.playerId)?fetch:account::MapFetchView{};
     launch_=(!owner.empty()&&owner==launch.playerId)?launch:account::LaunchView{};
     auto page=sameOwner?catalog.page:nullptr;
-    if(owner!=owner_){selected_.clear();owner_=owner;}
+    if(owner!=owner_){selected_.clear();queueSelected_.clear();confirmDiscard_.clear();queueOpen_=false;owner_=owner;}
+    queue_=(!owner.empty()&&queue.playerId==owner)?queue:account::ReplayQueueView{};
     if(page!=page_) {
         page_=std::move(page);
         if(!page_||std::none_of(page_->items.begin(),page_->items.end(),
@@ -123,7 +151,15 @@ void NativeCatalogUi::Details() {
     if(page_) for(const auto& e:page_->items)if(e.revisionId==selected_){row=&e;break;}
     const bool catalogBusy=Busy(catalog_.phase), mapBusy=Busy(fetch_.phase);
     const bool launchBusy=LaunchActive(launch_.phase);
-    const bool allowed=signedIn_&&!catalogBusy&&!mapBusy&&!launchBusy;
+    using Q=account::QueueCommandStatus;
+    const bool manualBusy=queue_.commandStatus==Q::Queued||queue_.commandStatus==Q::Running;
+    if(launchBusy)queueOpen_=false;
+    const bool allowed=signedIn_&&!catalogBusy&&!mapBusy&&!launchBusy&&!manualBusy&&!queueOpen_;
+    queueEditable_=signedIn_&&!catalogBusy&&!mapBusy&&!launchBusy&&!manualBusy&&!queue_.scanning&&!queue_.submitting;
+    disable("online-show-queue",!signedIn_||catalogBusy||mapBusy||launchBusy||manualBusy);
+    disable("online-show-maps",manualBusy);
+    text("online-queue-tab-label","QUEUE ("+std::to_string(queue_.pending)+")");
+    QueueDetails();
     std::string catalogStatus;
     if(!signedIn_) catalogStatus="Account unavailable or refreshing";
     else if(catalogBusy) catalogStatus="Loading catalog...";
@@ -169,6 +205,81 @@ void NativeCatalogUi::Details() {
             e->SetClass("selected",e->GetAttribute<Rml::String>("data-revision","")==selected_);
             if(!allowed)e->SetAttribute("disabled",true);else e->RemoveAttribute("disabled");
         }
+}
+void NativeCatalogUi::QueueDetails(){
+    if(!document_)return;
+    const auto display=[&](const char* id,bool visible){
+        if(auto* e=document_->GetElementById(id))e->SetProperty("display",visible?"flex":"none");
+    };
+    display("online-map-panel",!queueOpen_);display("online-queue-panel",queueOpen_);
+    if(!queueOpen_)return;
+    const auto text=[&](const char* id,const std::string& v){UpdateRmlText(document_->GetElementById(id),v);};
+    const auto disable=[&](const char* id,bool disabled){
+        if(auto* e=document_->GetElementById(id)){
+            if(disabled)e->SetAttribute("disabled",true);else e->RemoveAttribute("disabled");
+        }
+    };
+    if(queueRows_!=queue_.entries){
+        queueRows_=queue_.entries;
+        std::string markup;
+        if(queueRows_)for(const auto& row:*queueRows_){
+            markup+="<button class='online-row' data-action='online-queue-select' data-request='"+
+                EscapeRml(row.requestId)+"'><span class='button-label'>"+EscapeRml(
+                std::string(QueueStatus(row))+" / "+row.requestId)+"</span></button>";
+        }
+        if(auto* rows=document_->GetElementById("online-queue-rows"))rows->SetInnerRML(markup);
+    }
+    const bool present=queueRows_&&std::any_of(queueRows_->begin(),queueRows_->end(),
+        [&](const auto& row){return row.requestId==queueSelected_;});
+    if(!present){queueSelected_.clear();confirmDiscard_.clear();}
+    const bool selected=present&&queueEditable_&&queue_.available;
+    if(auto* rows=document_->GetElementById("online-queue-rows"))
+        for(int i=0;i<rows->GetNumChildren();++i)if(auto* e=rows->GetChild(i)){
+            e->SetClass("selected",e->GetAttribute<Rml::String>("data-request","")==queueSelected_);
+            if(queueEditable_)e->RemoveAttribute("disabled");else e->SetAttribute("disabled",true);
+        }
+    using Q=account::QueueCommandStatus;
+    std::string status;
+    if(queue_.scanning)status="Reading pending replays...";
+    else if(queue_.submitting)status="Processing pending replay...";
+    else if(!queue_.available)status="Queue unavailable / refresh";
+    else status=std::to_string(queue_.pending)+" pending replays";
+    if(queue_.commandStatus==Q::Failed)status+=" / LAST ACTION FAILED";
+    text("online-queue-status",status);
+    text("online-queue-selection",present?queueSelected_:"Select a pending replay");
+    const bool confirming=selected&&!confirmDiscard_.empty()&&confirmDiscard_==queueSelected_;
+    display("online-queue-confirm",confirming);
+    disable("online-queue-refresh",!queueEditable_);
+    disable("online-queue-retry",!selected||confirming);
+    disable("online-queue-discard",!selected||confirming);
+    disable("online-queue-confirm-discard",!confirming);
+}
+bool NativeCatalogUi::ClickQueue(Rml::Element* target,std::string_view action){
+    if(action=="online-show-queue"||action=="online-show-maps"){
+        queueOpen_=action=="online-show-queue";confirmDiscard_.clear();Details();return true;
+    }
+    if(action.substr(0,13)!="online-queue-")return false;
+    if(!queueOpen_||!queueEditable_)return true;
+    if(action=="online-queue-select"){
+        const auto id=target->GetAttribute<Rml::String>("data-request","");
+        if(queueRows_&&std::any_of(queueRows_->begin(),queueRows_->end(),[&](const auto& row){return row.requestId==id;})){
+            queueSelected_=id;confirmDiscard_.clear();QueueDetails();
+        }
+        return true;
+    }
+    if(action=="online-queue-discard"){confirmDiscard_=queueSelected_;QueueDetails();return true;}
+    if(action=="online-queue-cancel-discard"){confirmDiscard_.clear();QueueDetails();return true;}
+    CatalogAction command=CatalogAction::None;
+    if(action=="online-queue-refresh")command=CatalogAction::QueueRefresh;
+    else if(action=="online-queue-retry"&&!queueSelected_.empty())command=CatalogAction::QueueRetry;
+    else if(action=="online-queue-confirm-discard"&&!queueSelected_.empty()&&confirmDiscard_==queueSelected_)
+        command=CatalogAction::QueueDiscard;
+    if(command!=CatalogAction::None){
+        pending_={};pending_.action=command;pending_.queueRevision=queue_.revision;
+        if(command!=CatalogAction::QueueRefresh)pending_.revisionId=queueSelected_;
+        confirmDiscard_.clear();QueueDetails();
+    }
+    return true;
 }
 void NativeCatalogUi::SyncMods(bool editable,bool frozen) {
     modsEditable_=editable;
@@ -218,7 +329,7 @@ void NativeCatalogUi::Click(Rml::Element* target) {
     while(target&&!target->HasAttribute("data-action"))target=target->GetParentNode();
     if(!target||target->HasAttribute("disabled")||pending_.action!=CatalogAction::None)return;
     const auto action=target->GetAttribute<Rml::String>("data-action","");
-    if(ClickMod(target,action))return;
+    if(ClickQueue(target,action)||ClickMod(target,action))return;
     if(action=="online-select"){
         const auto id=target->GetAttribute<Rml::String>("data-revision","");
         if(page_&&std::any_of(page_->items.begin(),page_->items.end(),[&](const auto& e){return e.revisionId==id;})){

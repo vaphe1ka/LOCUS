@@ -43,6 +43,9 @@ public:
     virtual online::SubmissionResult SubmitReplay(const Session&,std::string_view,const std::atomic_bool&) {
         return {online::SubmissionStatus::Unavailable,{}};
     }
+    virtual bool DiscardReplay(const Session&,std::string_view,std::string& error){
+        error="Replay discard unavailable.";return false;
+    }
     virtual online::ScoreResult PollScore(const Session&,const online::AttemptReceipt&,
         std::size_t,const std::atomic_bool&) {
         return {online::ScoreStatus::Unavailable,{}};
@@ -123,12 +126,22 @@ struct ReplaySaveView {
     online::OutboxStatus status=online::OutboxStatus::Saved;
     std::uint64_t revision=0;
 };
+struct ReplayQueueEntry {
+    std::string requestId;
+    std::optional<online::SubmissionStatus> status; // last observed in this login
+    std::optional<online::AttemptState> state;
+};
+enum class ReplayQueueAction { Refresh, Retry, Discard };
+enum class QueueCommandStatus { Idle, Queued, Running, Done, Failed };
 struct ReplayQueueView {
     std::string playerId,requestId;
     std::size_t pending=0;
     bool scanning=false,submitting=false,available=false;
     online::SubmissionStatus status=online::SubmissionStatus::Waiting;
     std::uint64_t revision=0;
+    std::shared_ptr<const std::vector<ReplayQueueEntry>> entries;
+    QueueCommandStatus commandStatus=QueueCommandStatus::Idle;
+    std::string commandId;
 };
 
 // One live result only; account history will use its own paged API.
@@ -176,6 +189,7 @@ public:
     OnlineScoreView ScoreSnapshot() const;
     ReplaySaveView ReplaySaveSnapshot() const;
     ReplayQueueView ReplayQueueSnapshot() const;
+    bool BeginQueueAction(ReplayQueueAction action,std::string_view requestId,std::uint64_t revision);
 private:
     void Run();
     bool QueueMapLocked(std::string_view id);
@@ -217,6 +231,7 @@ private:
     ReplayQueueView queueView_;
     std::chrono::steady_clock::time_point saveAfter_{},queueAfter_{};
     std::string queueCursor_;
+    std::optional<ReplayQueueAction> queueAction_;
     OnlineScoreView scoreView_;
     std::optional<online::AttemptReceipt> scoreAttempt_;
     std::size_t scoreKeys_=0;

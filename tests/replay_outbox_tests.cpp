@@ -159,6 +159,15 @@ int main(){
     source.description=Response(Receipt(a,"retryable",&pending.identity));
     Check(SubmitPendingReplay(source,*root,owner,a.request.requestId,cancel).status==S::Accepted&&
         source.writes==writes+1&&!fs::exists(path),"matching retryable upload");
+    // Explicit discard is owner-bound even if the payload is corrupt.
+    {std::ofstream broken(path,std::ios::binary);broken<<"bad";}
+    Check(ListPendingReplays(*root,owner,index,error)&&index.requestIds.size()==1&&
+        index.requestIds.front()==a.request.requestId,"corrupt regular record visible");
+    Check(!DiscardPendingReplay(*root,second,a.request.requestId,error)&&
+        !DiscardPendingReplay(*other,owner,a.request.requestId,error)&&
+        !DiscardPendingReplay(*root,owner,"../bad",error)&&fs::exists(path),"discard scope");
+    Check(DiscardPendingReplay(*root,owner,a.request.requestId,error)&&!fs::exists(path),
+        "explicit corrupt replay discard");
     // Pending records are not overwritten and a full queue fails closed.
     for(unsigned i=1;i<=OutboxMaxRecords;++i){
         a.request.requestId="60000000-0000-4000-8000-"+std::string(12-std::to_string(i).size(),'0')+std::to_string(i);

@@ -623,7 +623,7 @@ int main(int argc, char** argv) try {
             else if (state.screen == Screen::Online && nativeMenu.OnlineAvailable() && onlineAccount) {
                 const auto command=nativeMenu.UpdateOnline(input,onlineSession,
                     onlineAccount->CatalogSnapshot(),onlineAccount->MapFetchSnapshot(),
-                    onlineAccount->LaunchSnapshot(),onlinePlaybackError);
+                    onlineAccount->LaunchSnapshot(),onlinePlaybackError,onlineAccount->ReplayQueueSnapshot());
                 using locus::app::CatalogAction;
                 switch(command.action) {
                     case CatalogAction::First: onlineAccount->BeginCatalog(); break;
@@ -645,6 +645,15 @@ int main(int argc, char** argv) try {
                         onlinePlaybackError.clear();
                         onlineAccount->RetryOnlineLaunch(command.launchRevision); break;
                     case CatalogAction::CancelLaunch: onlineAccount->CancelOnlineLaunch(); break;
+                    case CatalogAction::QueueRefresh:
+                    case CatalogAction::QueueRetry:
+                    case CatalogAction::QueueDiscard: {
+                        using A=locus::app::account::ReplayQueueAction;
+                        onlineAccount->BeginQueueAction(command.action==CatalogAction::QueueRefresh?A::Refresh:
+                            command.action==CatalogAction::QueueRetry?A::Retry:A::Discard,
+                            command.revisionId,command.queueRevision);
+                        break;
+                    }
                     default: break;
                 }
             }

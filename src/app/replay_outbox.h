@@ -31,6 +31,11 @@ OutboxStatus SavePendingReplay(const std::filesystem::path& root,std::string_vie
                                const core::ReplayTrace& trace,std::string& error);
 bool LoadPendingReplay(const std::filesystem::path& root,std::string_view playerId,
                        std::string_view requestId,PendingReplay& output,std::string& error);
+// Explicit user-confirmed discard, not a successful submission. Only a
+// canonical regular file in the current owner's private outbox is eligible,
+// even if its payload is corrupt. No recursive or arbitrary-path deletion.
+bool DiscardPendingReplay(const std::filesystem::path& root,std::string_view playerId,
+                          std::string_view requestId,std::string& error);
 // Accept only a matching server receipt. Uploading is not durable acceptance;
 // failed/rejected/expired and ambiguous responses retain the local record.
 bool AcceptedReplay(const PendingReplay& pending,const net::HttpResult& response);

@@ -142,6 +142,12 @@ public:
         if(!api_)return {S::TransportFailed,{}};
         return online::SubmitPendingReplay(*api_,current.tokens.access,*root,current.player.id,requestId,cancel);
     }
+    bool DiscardReplay(const Session& current,std::string_view id,std::string& error) override {
+        if(!leased_){error="Account unavailable.";return false;}
+        const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);
+        if(!root){error="Online store unavailable.";return false;}
+        return online::DiscardPendingReplay(*root,current.player.id,id,error);
+    }
     online::ScoreResult PollScore(const Session& current,const online::AttemptReceipt& attempt,
         std::size_t expectedKeys,const std::atomic_bool& cancel) override {
         using S=online::ScoreStatus;

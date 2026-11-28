@@ -46,12 +46,35 @@
     </div>
   </div>
   <div id="online-library" class="panel">
+    <div id="online-tabs">
+      <button id="online-show-maps" data-action="online-show-maps" class="secondary"><span class="button-label">MAPS</span></button>
+      <button id="online-show-queue" data-action="online-show-queue" class="quiet"><span id="online-queue-tab-label" class="button-label">QUEUE (0)</span></button>
+    </div>
+    <div id="online-map-panel">
     <div id="online-catalog-status" class="meta">Loading catalog...</div>
     <div id="online-scroll"><div id="online-rows"></div></div>
     <div id="online-page-actions">
       <button id="online-first" data-action="online-first" class="quiet"><span class="button-label">FIRST / REFRESH</span></button>
       <button id="online-next" data-action="online-next" class="secondary" disabled="disabled"><span class="button-label">NEXT</span></button>
       <button id="online-cancel-page" data-action="online-cancel-page" class="quiet" disabled="disabled"><span class="button-label">CANCEL</span></button>
+    </div>
+    </div>
+    <div id="online-queue-panel">
+      <div id="online-queue-status" class="meta"></div>
+      <div id="online-queue-scroll"><div id="online-queue-rows"></div></div>
+      <div id="online-queue-selection" class="meta"></div>
+      <div id="online-queue-actions">
+        <button id="online-queue-refresh" data-action="online-queue-refresh" class="quiet"><span class="button-label">REFRESH</span></button>
+        <button id="online-queue-retry" data-action="online-queue-retry" class="secondary" disabled="disabled"><span class="button-label">RETRY</span></button>
+        <button id="online-queue-discard" data-action="online-queue-discard" class="quiet" disabled="disabled"><span class="button-label">DISCARD</span></button>
+      </div>
+      <div id="online-queue-confirm">
+        <div class="meta">Permanently delete this local replay? This cannot undo a server score. An unsubmitted replay may be lost.</div>
+        <div id="online-queue-confirm-actions">
+          <button id="online-queue-confirm-discard" data-action="online-queue-confirm-discard" class="quiet" disabled="disabled"><span class="button-label">DELETE REPLAY</span></button>
+          <button id="online-queue-cancel-discard" data-action="online-queue-cancel-discard" class="secondary"><span class="button-label">CANCEL</span></button>
+        </div>
+      </div>
     </div>
   </div>
 </div>

@@ -83,7 +83,8 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [x] Completed online replay capture, worker persistence and automatic owner-scoped outbox resumption/submission.
 - [x] Strict owner-bound live score polling, native verified PP/grades/timing and separate rank approval.
 - [x] Native online mod selection using shared PlayMods and modifier registry; fixed rates and server-issued Random seed.
-- [ ] Queue recovery/discard UI and leaderboard/profile integration before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
+- [x] Owner-scoped native replay queue view, explicit retry and confirmed local discard.
+- [ ] Leaderboard/profile integration before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
   implement the actual rights/reporting workflow described in the [README](../README.md#community-chart-packs-with-music--future-hosting-policy).
 
 No pre-release compatibility guarantee: report every incompatible format

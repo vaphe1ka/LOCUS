@@ -118,10 +118,13 @@ bool ListPendingReplays(const fs::path& root,std::string_view owner,OutboxIndex&
             if(!AttemptPath(id)||!Plain(path,fs::file_type::regular))
                 return Fail(error,"Invalid outbox record path.");
             const auto size=fs::file_size(path,ec);
-            if(ec||size<HeaderBytes||size>RecordLimit||
-                result.requestIds.size()>=OutboxMaxRecords||size>OutboxMaxBytes-result.bytes)
-                return Fail(error,"Outbox record budget exceeded or invalid.");
-            result.bytes+=size;result.requestIds.push_back(id);
+            if(ec||result.requestIds.size()>=OutboxMaxRecords)
+                return Fail(error,"Outbox record count exceeded or inaccessible.");
+            // A corrupt regular file must remain visible for explicit
+            // recovery. Saturation prevents new saves over the byte budget;
+            // the payload reader independently enforces its record limit.
+            result.bytes+=std::min<std::uint64_t>(size,OutboxMaxBytes-result.bytes);
+            result.requestIds.push_back(id);
         }
         if(ec)return Fail(error,"Cannot enumerate outbox.");
         std::sort(result.requestIds.begin(),result.requestIds.end());
@@ -174,6 +177,16 @@ OutboxStatus SavePendingReplay(const fs::path& root,std::string_view owner,const
     const auto saved=AtomicCreateTextFile(path,record,error); // byte-exact, including NUL
     if(saved==AtomicTextWriteStatus::AlreadyExists)return existing();
     return saved==AtomicTextWriteStatus::Published?OutboxStatus::Saved:OutboxStatus::LocalFailure;
+}
+bool DiscardPendingReplay(const fs::path& root,std::string_view owner,std::string_view id,std::string& error){
+    fs::path dir;bool missing=false;
+    if(!AttemptPath(id)||!Queue(root,owner,false,dir,missing,error)||missing)
+        return Fail(error,"Invalid or missing outbox scope.");
+    const auto path=dir/(std::string(id)+".pending");
+    if(!Plain(path,fs::file_type::regular))return Fail(error,"Not a regular pending record.");
+    std::error_code ec;
+    if(!fs::remove(path,ec)||ec)return Fail(error,"Cannot discard pending replay.");
+    error.clear();return true;
 }
 bool AcceptedReplay(const PendingReplay& pending,const net::HttpResult& response){
     const auto receipt=ParseAttemptReceipt(response,pending.attempt.request);
