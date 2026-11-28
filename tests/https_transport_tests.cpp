@@ -47,6 +47,28 @@ int main(int argc, char** argv) {
               result.body == "{}" && result.contentType == "application/json", "trusted HTTPS GET");
         result = client->PostForm("/form", "code=" + FormEncode("a+b&c"), 64, cancel);
         Check(result.error == HttpError::None && result.status == 200 && result.body == "{}", "HTTPS POST form");
+        const auto id=GenerateRequestId(), other=GenerateRequestId();
+        Check(id&&other&&id->size()==36&&(*id)[14]=='4'&&
+            std::string_view("89ab").find((*id)[19])!=std::string_view::npos&&*id!=*other,
+            "CNG UUID v4");
+        const std::string json=R"({"revisionId":"10000000-0000-0000-0000-000000000001","ratePercent":125,"modFlags":32})";
+        result=client->PutJson("/attempt","fixture.token",json,64,cancel);
+        Check(result.error==HttpError::None&&result.status==201&&result.body=="{}","authenticated JSON PUT");
+        result=client->PutJson("/attempt","fixture.token",json,64,cancel);
+        Check(result.error==HttpError::None&&result.status==200,"idempotent JSON PUT");
+        result=client->PutJson("/redirect","fixture.token",json,64,cancel);
+        Check(result.error==HttpError::Redirect&&result.status==307,"PUT redirect refused");
+        Check(client->PutJson("/attempt",{},json,64,cancel).error==HttpError::InvalidInput&&
+            client->PutJson("/attempt","bad token",json,64,cancel).error==HttpError::InvalidInput&&
+            client->PutJson("/attempt","fixture.token",std::string(1025,'x'),64,cancel).error==HttpError::InvalidInput&&
+            client->PutJson("/attempt","fixture.token","",64,cancel).error==HttpError::InvalidInput&&
+            client->PutJson("/attempt","fixture.token","{}\n",64,cancel).error==HttpError::InvalidInput,
+            "invalid PUT input rejected");
+        cancel=true;
+        Check(client->PutJson("/attempt","fixture.token",json,64,cancel).error==HttpError::Cancelled,"pre-cancelled PUT");
+        cancel=false;
+        Check(untrusted->PutJson("/attempt","fixture.token",json,64,cancel).error==HttpError::Transport,
+            "untrusted PUT TLS");
         result = client->Get("/redirect", "fixture.token", 64, cancel);
         Check(result.error == HttpError::Redirect && result.status == 302 && result.body.empty(), "redirect followed");
         result = client->Get("/large", {}, 64, cancel);

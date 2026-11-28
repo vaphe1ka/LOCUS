@@ -74,7 +74,8 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [x] Authenticated downloadable catalog API and native paginated account-worker model.
 - [x] Native responsive ONLINE catalog, revision selection, download and cancel controls.
 - [x] Verified prepared-revision lease and transactional online chart/audio activation adapter.
-- [ ] Complete application playback-stage lifecycle, online gameplay and leaderboard/profile integration before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
+- [x] Strict client attempt request/receipt contract, cryptographic request IDs and authenticated JSON PUT.
+- [ ] Complete application playback-stage lifecycle, account-worker attempt orchestration, online gameplay and leaderboard/profile integration before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
   implement the actual rights/reporting workflow described in the [README](../README.md#community-chart-packs-with-music--future-hosting-policy).
 
 No pre-release compatibility guarantee: report every incompatible format

@@ -119,6 +119,21 @@ bool Header(HINTERNET request, DWORD query, std::string& value,
 }
 }
 
+std::optional<std::string> GenerateRequestId() {
+    std::array<unsigned char,16> bytes{};
+    if (BCryptGenRandom(nullptr,bytes.data(),static_cast<ULONG>(bytes.size()),
+        BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0) return {};
+    bytes[6]=static_cast<unsigned char>((bytes[6]&0x0f)|0x40);
+    bytes[8]=static_cast<unsigned char>((bytes[8]&0x3f)|0x80);
+    constexpr char hex[]="0123456789abcdef";
+    std::string id;
+    id.reserve(36);
+    for(std::size_t i=0;i<bytes.size();++i) {
+        if(i==4||i==6||i==8||i==10) id+='-';
+        id+=hex[bytes[i]>>4];id+=hex[bytes[i]&15];
+    }
+    return id;
+}
 struct HttpsTransport::DownloadTarget {
     const DownloadIdentity& expected;
     const std::filesystem::path& destination;
@@ -158,11 +173,16 @@ std::unique_ptr<HttpsTransport> HttpsTransport::Open(std::string_view trustedOri
 
 HttpResult HttpsTransport::Get(std::string_view path, std::string_view bearer,
                                std::size_t maxResponse, const std::atomic_bool& cancel) {
-    return Request(false, path, bearer, {}, maxResponse, cancel);
+    return Request(Method::Get, path, bearer, {}, maxResponse, cancel);
 }
 HttpResult HttpsTransport::PostForm(std::string_view path, std::string_view encodedForm,
                                     std::size_t maxResponse, const std::atomic_bool& cancel) {
-    return Request(true, path, {}, encodedForm, maxResponse, cancel);
+    return Request(Method::PostForm, path, {}, encodedForm, maxResponse, cancel);
+}
+HttpResult HttpsTransport::PutJson(std::string_view path,std::string_view bearer,
+                                  std::string_view body,std::size_t maxResponse,const std::atomic_bool& cancel) {
+    if(!ValidBearer(bearer)||body.empty()||body.size()>1024) return Failure(HttpError::InvalidInput);
+    return Request(Method::PutJson,path,bearer,body,maxResponse,cancel);
 }
 HttpResult HttpsTransport::Download(std::string_view path, std::string_view bearer,
                                     const DownloadIdentity& expected,
@@ -172,17 +192,17 @@ HttpResult HttpsTransport::Download(std::string_view path, std::string_view bear
         destination.empty() || !destination.is_absolute() || !destination.has_filename())
         return Failure(HttpError::InvalidInput);
     const DownloadTarget target{expected, destination};
-    return Request(false, path, bearer, {}, 0, cancel, &target);
+    return Request(Method::Get, path, bearer, {}, 0, cancel, &target);
 }
 
-HttpResult HttpsTransport::Request(bool post, std::string_view path, std::string_view bearer,
+HttpResult HttpsTransport::Request(Method method, std::string_view path, std::string_view bearer,
                                    std::string_view body, std::size_t maxResponse,
                                    const std::atomic_bool& cancel, const DownloadTarget* download) {
     if (!ValidRequestPath(path) || (!bearer.empty() && !ValidBearer(bearer)) ||
         (!download && (maxResponse == 0 || maxResponse > MaxBody)) || body.size() > 65536 ||
-        (post && body.empty())) return Failure(HttpError::InvalidInput);
+        (method != Method::Get && body.empty())) return Failure(HttpError::InvalidInput);
     for (unsigned char c : body)
-        if (c < 0x21 || c > 0x7e) return Failure(HttpError::InvalidInput);
+        if (c < (method==Method::PutJson?0x20:0x21) || c > 0x7e) return Failure(HttpError::InvalidInput);
     const auto deadline = Clock::now() + (download ? 180s : 20s);
     auto stopped = [&]() -> HttpError {
         if (cancel.load(std::memory_order_relaxed)) return HttpError::Cancelled;
@@ -192,7 +212,8 @@ HttpResult HttpsTransport::Request(bool post, std::string_view path, std::string
     if (auto error = stopped(); error != HttpError::None) return Failure(error);
     Handle request;
     const auto target = WideAscii(path);
-    request.value = WinHttpOpenRequest(impl_->connection.value, post ? L"POST" : L"GET",
+    const auto verb=method==Method::PutJson?L"PUT":method==Method::PostForm?L"POST":L"GET";
+    request.value = WinHttpOpenRequest(impl_->connection.value, verb,
         target.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
     if (!request.value) return LastFailure();
     const auto r = request.value;
@@ -206,7 +227,8 @@ HttpResult HttpsTransport::Request(bool post, std::string_view path, std::string
 
     std::wstring headers = download ? L"Accept: application/octet-stream\r\n" : L"Accept: application/json\r\n";
     headers += L"Accept-Encoding: identity\r\nCache-Control: no-store\r\n";
-    if (post) headers += L"Content-Type: application/x-www-form-urlencoded\r\n";
+    if (method==Method::PostForm) headers += L"Content-Type: application/x-www-form-urlencoded\r\n";
+    if (method==Method::PutJson) headers += L"Content-Type: application/json\r\n";
     if (!bearer.empty()) headers += L"Authorization: Bearer " + WideAscii(bearer) + L"\r\n";
     const auto size = static_cast<DWORD>(body.size());
     const BOOL sent = WinHttpSendRequest(r, headers.c_str(), static_cast<DWORD>(headers.size()),

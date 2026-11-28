@@ -38,6 +38,9 @@ struct DownloadIdentity {
 bool ValidDownloadIdentity(const DownloadIdentity& identity);
 
 #ifdef _WIN32
+// Cryptographic UUID v4 for idempotent request identities; no fallback RNG.
+std::optional<std::string> GenerateRequestId();
+
 // Single-owner synchronous transport, for a background account/network worker.
 // Reuses the WinHTTP session/connection. No concurrent use, no UI-thread I/O.
 class HttpsTransport {
@@ -51,6 +54,10 @@ public:
                    std::size_t maxResponse, const std::atomic_bool& cancel);
     HttpResult PostForm(std::string_view path, std::string_view encodedForm,
                         std::size_t maxResponse, const std::atomic_bool& cancel);
+    // Compact JSON, authenticated, bounded to the server issue contract.
+    HttpResult PutJson(std::string_view path, std::string_view bearer,
+                       std::string_view body, std::size_t maxResponse,
+                       const std::atomic_bool& cancel);
     // On success (None, 200), a new verified file exists at destination.
     // Never replaces an existing file. The caller exclusively owns the
     // staging directory and handles crash-leftovers before installation.
@@ -62,7 +69,8 @@ private:
     struct Impl;
     struct DownloadTarget;
     explicit HttpsTransport(std::unique_ptr<Impl> impl);
-    HttpResult Request(bool post, std::string_view path, std::string_view bearer,
+    enum class Method { Get, PostForm, PutJson };
+    HttpResult Request(Method method, std::string_view path, std::string_view bearer,
                        std::string_view body, std::size_t maxResponse,
                        const std::atomic_bool& cancel, const DownloadTarget* download = nullptr);
     std::unique_ptr<Impl> impl_;

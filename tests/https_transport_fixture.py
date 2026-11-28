@@ -73,6 +73,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         else:
             self.reply(403)
 
+    def do_PUT(self):
+        seen.append(self.path)
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        assert self.headers.get("Authorization") == "Bearer fixture.token"
+        assert self.headers.get("Content-Type") == "application/json"
+        assert self.headers.get("Accept") == "application/json"
+        assert self.headers.get("Accept-Encoding") == "identity"
+        assert body == b'{"revisionId":"10000000-0000-0000-0000-000000000001","ratePercent":125,"modFlags":32}'
+        if self.path == "/redirect":
+            self.reply(307, headers=[("Location", "/must-not-follow")])
+        elif self.path == "/attempt":
+            self.reply(201 if seen.count("/attempt") == 1 else 200)
+        else:
+            self.reply(400)
+
     def do_POST(self):
         seen.append(self.path)
         body = self.rfile.read(int(self.headers["Content-Length"]))
@@ -116,7 +131,7 @@ with tempfile.TemporaryDirectory() as tmp:
         destination.mkdir()
         subprocess.run([str(exe), *[f"https://127.0.0.1:{s.server_port}" for s in servers],
                         str(destination), large_hash], check=True, timeout=90)
-        assert seen == ["/ok", "/form", "/redirect", "/large", "/encoded", "/denied",
+        assert seen == ["/ok", "/form", "/attempt", "/attempt", "/redirect", "/redirect", "/large", "/encoded", "/denied",
                         "/binary", "/binary", "/binary-wrong-bytes", "/binary-wrong-hash",
                         "/binary-wrong-size", "/binary-no-hash", "/binary-duplicate", "/binary-encoded",
                         "/binary-type", "/redirect", "/denied", "/binary-short", "/binary-slow"], seen
