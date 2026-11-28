@@ -52,8 +52,10 @@ SubmissionResult SubmitPendingReplay(ReplaySource& source,const std::filesystem:
         if(cancel.load())return {Status::Cancelled,{}};
         result=Inspect(pending,response,true);
     }
-    if(result.status==Status::Accepted&&
-        !RemoveAcceptedReplay(root,pending,response,error))result.status=Status::LocalFailure;
+    if(result.status==Status::Accepted){
+        if(!RemoveAcceptedReplay(root,pending,response,error))result.status=Status::LocalFailure;
+        else result.acceptedReplay=std::move(pending.identity);
+    }
     return result;
 }
 #ifdef _WIN32

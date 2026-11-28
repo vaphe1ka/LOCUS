@@ -79,7 +79,7 @@ public:
     MenuEvents UpdateSkin(Skin& draft, SkinUi& ui, FrameInput& input);
     MenuEvents UpdateResults(FrameInput& input, const RunResult* selected,
         const core::GradeCounts& grades, int total, const std::string& chartTitle,
-        bool historical, const SongSelectUi& history);
+        bool historical, const SongSelectUi& history,const online::VerifiedScore* verified=nullptr);
 
     // Poll only while SongSelect is visible. Other screens keep raylib input.
     MenuEvents Update(const SongLibrary& library, SongSelectUi& ui,

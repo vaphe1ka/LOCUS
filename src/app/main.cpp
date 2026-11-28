@@ -446,15 +446,27 @@ int main(int argc, char** argv) try {
         if (state.screen==Screen::Home || state.screen==Screen::Profile)
             playerSummary.Update(homeUi.profile);
         std::string onlineResultStatus;
+        std::shared_ptr<const locus::app::online::VerifiedScore> verifiedOnlineScore;
         if(onlineRun&&onlineAccount&&state.screen==Screen::Results){
             using P=locus::app::account::ReplaySavePhase;
             using S=locus::app::online::SubmissionStatus;
             const auto save=onlineAccount->ReplaySaveSnapshot();
             const auto queue=onlineAccount->ReplayQueueSnapshot();
+            const auto verified=onlineAccount->ScoreSnapshot();
+            using V=locus::app::online::ScoreStatus;
+            const bool sameScore=verified.playerId==onlineRun->PlayerId()&&
+                verified.requestId==onlineRun->Attempt().request.requestId;
             if(judge.Failed())onlineResultStatus="ONLINE FAILED";
             else if(onlineCaptureFailed)onlineResultStatus="REPLAY NOT CAPTURED";
             else if(save.phase==P::Failed)onlineResultStatus="SAVE FAILED / RETRYING";
             else if(save.phase!=P::Saved)onlineResultStatus="SAVING REPLAY";
+            else if(sameScore&&verified.status==V::Verified&&verified.score){
+                verifiedOnlineScore=verified.score;onlineResultStatus="SERVER VERIFIED";
+            }else if(sameScore&&verified.status==V::Rejected)onlineResultStatus="SERVER REJECTED";
+            else if(sameScore&&verified.status==V::Failed)onlineResultStatus="SERVER FAILED";
+            else if(sameScore&&verified.status==V::Expired)onlineResultStatus="ATTEMPT EXPIRED";
+            else if(sameScore&&verified.accepted)onlineResultStatus=verified.status==V::Waiting?
+                "SERVER ACCEPTED / VERIFYING":"SERVER ACCEPTED / CHECKING STATUS";
             else if(queue.playerId==onlineRun->PlayerId()&&queue.requestId==onlineRun->Attempt().request.requestId&&
                     queue.status==S::Accepted&&!queue.submitting)onlineResultStatus="SERVER ACCEPTED / NOT VERIFIED";
             else onlineResultStatus="REPLAY SAVED / PENDING";
@@ -650,7 +662,7 @@ int main(int argc, char** argv) try {
                         static_cast<int>(judge.ScorableCount()),
                     onlineRun ? chartTitle + " / " + onlineResultStatus :
                     !displayedResult && judge.Failed() ? chartTitle + " / FAILED" :
-                    !displayedResult && locus::core::HasMod(judge.Mods(),locus::core::PlayMod::Autoplay) ? chartTitle + " / AUTOPLAY (NOT SAVED)" : chartTitle, historicalResult, libraryUi);
+                    !displayedResult && locus::core::HasMod(judge.Mods(),locus::core::PlayMod::Autoplay) ? chartTitle + " / AUTOPLAY (NOT SAVED)" : chartTitle, historicalResult, libraryUi,verifiedOnlineScore.get());
             else if (state.screen == Screen::Editor && nativeMenu.EditorAvailable()) {
                 nativeMenu.UpdateEditor(editorUi, input, editor.Data().title,
                     editor.Dirty(), chartPlayback.Speed(),
@@ -1335,7 +1347,7 @@ int main(int argc, char** argv) try {
                 // the account currently signed in when the song ends.
                 auto trace=judge.TakeCompletedReplay();
                 onlineCaptureFailed=!trace||judge.Failed()||gameSession.VariablePracticeRate()||
-                    !onlineAccount->CaptureOnlineReplay(*onlineRun,std::move(*trace));
+                    !onlineAccount->CaptureOnlineReplay(*onlineRun,std::move(*trace),judge.ScorableCount());
                 if(onlineCaptureFailed)std::cerr<<"ONLINE_REPLAY_CAPTURE_FAILED\n";
             } else if (!alreadyCompleted && sessionCompleted && !onlineRun) {
                 const auto scoredTransport=playActions.Transport(now);

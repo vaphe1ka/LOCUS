@@ -34,9 +34,10 @@ void NativeResultsUi::BeginFrame(
     const RunResult* selected, const core::GradeCounts& grades,
     int /*total*/, const std::string& title, bool historical,
     const SongSelectUi& history, FrameInput& input,
-    MenuEvents& events) noexcept {
-    selected_ = selected;
-    grades_ = &grades;
+    MenuEvents& events,const online::VerifiedScore* verified) noexcept {
+    verified_=verified;
+    selected_ = verified?nullptr:selected;
+    grades_ = verified?&verified->grades:&grades;
     chartTitle_ = title;
     historical_ = historical;
     history_ = &history;
@@ -45,6 +46,7 @@ void NativeResultsUi::BeginFrame(
 }
 void NativeResultsUi::EndFrame() noexcept {
     selected_ = nullptr;
+    verified_=nullptr;
     grades_ = nullptr;
     history_ = nullptr;
     input_ = nullptr;
@@ -65,7 +67,7 @@ void NativeResultsUi::Sync() {
     SetText("results-chart", selected_ ? selected_->chartTitle : chartTitle_);
     SetText("results-date", selected_
         ? FormatRunTimestamp(selected_->completedAtMs) : "");
-    const double accuracy=selected_ ? selected_->accuracyPercent : grades_->AccuracyPercent();
+    const double accuracy=verified_?verified_->accuracyPercent:selected_ ? selected_->accuracyPercent : grades_->AccuracyPercent();
     SetText("results-accuracy", Percent(accuracy));
     const auto rank=core::RankForAccuracy(accuracy,grades_->Resolved());
     if (!rankValid_ || rank!=lastRank_) {
@@ -81,7 +83,7 @@ void NativeResultsUi::Sync() {
     SetText("results-bad", std::to_string(grades_->bad));
     SetText("results-miss", std::to_string(grades_->miss));
     // No inferred combo/zero timing for historical records without telemetry.
-    const auto* statistics = selected_ && selected_->statistics
+    const auto* statistics = verified_?&verified_->statistics:selected_ && selected_->statistics
         ? &*selected_->statistics : nullptr;
     SetText("results-max-combo", statistics
         ? std::to_string(statistics->maxCombo) + "x" : "--");
@@ -112,9 +114,12 @@ void NativeResultsUi::Sync() {
                 ? "OLDER CHART REVISION" : "OLDER JUDGEMENT RULES";
         }
     }
+    if(verified_)detail=core::FormatMods(verified_->ratePercent,verified_->modFlags)+
+        (verified_->rankApproved?" / RANK APPROVED":" / NOT RANK APPROVED");
     SetText("results-practice", detail);
     const auto pp=selected_?RunPerformance(*selected_):std::nullopt;
-    SetText("results-performance",pp ? timing(*pp,false," PP (V1 / LOCAL)") : "");
+    SetText("results-performance",verified_?timing(verified_->pp,false," PP / SERVER VERIFIED"):
+        pp ? timing(*pp,false," PP (V1 / LOCAL)") : "");
     SetText("results-replay-status",history_->replayNotice);
     if (auto* error=document_->GetElementById("results-replay-status"))
         error->SetProperty("display",history_->replayNotice.empty() ? "none" : "block");
@@ -129,19 +134,20 @@ void NativeResultsUi::Sync() {
 void NativeResultsUi::SyncHistogram() {
     auto* graph = document_->GetElementById("results-hit-histogram");
     if (!graph) return;
-    const std::string id = selected_ ? selected_->id : "";
+    const std::string id = verified_?verified_->attemptId:selected_ ? selected_->id : "";
     const RunKey key = selected_ ? RunKey{selected_->songSetId,selected_->difficultyId}
                                  : RunKey{};
     if (histogramValid_ && id==lastHistogramId_ && key==lastHistogramKey_) return;
     histogramValid_=true;
     lastHistogramId_=id;
     lastHistogramKey_=key;
-    const auto* bins = selected_ && selected_->statistics &&
-        selected_->statistics->histogram ? &*selected_->statistics->histogram : nullptr;
+    const auto* stats=verified_?&verified_->statistics:
+        selected_&&selected_->statistics?&*selected_->statistics:nullptr;
+    const auto* bins=stats&&stats->histogram?&*stats->histogram:nullptr;
     // Old scoring rules may use a different window. Do not give those bins
     // current timing labels until a matching renderer is defined.
-    if (!bins || selected_->judgementVersion!=core::kJudgementRulesVersion ||
-        selected_->statistics->timedHits==0) {
+    if (!bins || (!verified_&&selected_->judgementVersion!=core::kJudgementRulesVersion) ||
+        stats->timedHits==0) {
         graph->SetInnerRML("<div class='results-muted'>NO TIMING DISTRIBUTION</div>");
         SetText("results-histogram-axis","");
         return;
@@ -161,7 +167,7 @@ void NativeResultsUi::SyncHistogram() {
     }
     graph->SetInnerRML(html.str());
     std::ostringstream axis;
-    const double limitMs = core::kBadWindowSeconds*core::WindowScale(selected_->modFlags)*1000.0;
+    const double limitMs = core::kBadWindowSeconds*core::WindowScale(verified_?verified_->modFlags:selected_->modFlags)*1000.0;
     axis << "-" << limitMs << " ms   /   0   /   +" << limitMs << " ms";
     SetText("results-histogram-axis",axis.str());
 }

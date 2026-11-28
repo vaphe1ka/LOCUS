@@ -3,6 +3,7 @@
 #include "app/online_catalog.h"
 #include "app/online_attempt.h"
 #include "app/replay_submission.h"
+#include "app/online_score.h"
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -41,6 +42,10 @@ public:
     }
     virtual online::SubmissionResult SubmitReplay(const Session&,std::string_view,const std::atomic_bool&) {
         return {online::SubmissionStatus::Unavailable,{}};
+    }
+    virtual online::ScoreResult PollScore(const Session&,const online::AttemptReceipt&,
+        std::size_t,const std::atomic_bool&) {
+        return {online::ScoreStatus::Unavailable,{}};
     }
     virtual online::CatalogResult FetchCatalog(const Session&, std::string_view, const std::atomic_bool&) {
         return {online::FetchStatus::Unavailable,{}};
@@ -126,6 +131,15 @@ struct ReplayQueueView {
     std::uint64_t revision=0;
 };
 
+// One live result only; account history will use its own paged API.
+struct OnlineScoreView {
+    std::string playerId,requestId;
+    bool accepted=false,polling=false;
+    online::ScoreStatus status=online::ScoreStatus::Waiting;
+    std::shared_ptr<const online::VerifiedScore> score;
+    std::uint64_t revision=0;
+};
+
 // One sleeping worker owns credentials and all network operations. The UI
 // sees a credential-free copy, never waits for I/O, and can invalidate a
 // pending operation immediately. Destruction cancels and joins the worker.
@@ -158,7 +172,8 @@ public:
     bool ReturnOnlineLaunch(std::unique_ptr<OnlineLaunch>& launch);
     // Called only for a completed nonfailed live run. Moves the replay on
     // success, retaining its original owner even if the account signed out.
-    bool CaptureOnlineReplay(OnlineLaunch& launch,core::ReplayTrace&& trace);
+    bool CaptureOnlineReplay(OnlineLaunch& launch,core::ReplayTrace&& trace,std::size_t expectedKeys=0);
+    OnlineScoreView ScoreSnapshot() const;
     ReplaySaveView ReplaySaveSnapshot() const;
     ReplayQueueView ReplayQueueSnapshot() const;
 private:
@@ -178,6 +193,9 @@ private:
     bool SaveDueLocked() const;
     bool QueueEligibleLocked() const;
     void ServiceQueueLocked(std::unique_lock<std::mutex>& lock,const Session& session);
+    bool ScoreEligibleLocked() const;
+    void PollScoreLocked(std::unique_lock<std::mutex>& lock,const Session& session);
+    void ClearScoreLocked();
     void Publish(SessionPhase phase, std::optional<Player> player = {},
                  SignInStatus error = SignInStatus::Success, bool unconfirmed = false);
     std::unique_ptr<SessionBackend> backend_;
@@ -199,6 +217,10 @@ private:
     ReplayQueueView queueView_;
     std::chrono::steady_clock::time_point saveAfter_{},queueAfter_{};
     std::string queueCursor_;
+    OnlineScoreView scoreView_;
+    std::optional<online::AttemptReceipt> scoreAttempt_;
+    std::size_t scoreKeys_=0;
+    std::chrono::steady_clock::time_point scoreAfter_{};
     std::atomic_bool catalogCancel_{false};
     std::atomic_bool mapCancel_{false};
     bool shutdown_ = false;

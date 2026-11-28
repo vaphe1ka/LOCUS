@@ -112,6 +112,7 @@ void SessionManager::ClearContentLocked() {
     catalog_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},catalog_.revision+1};
     ResetLaunchLocked(LaunchPhase::Idle);
     queueView_={};queueCursor_.clear();queueAfter_={};
+    ClearScoreLocked();
 }
 bool SessionManager::BeginMapFetch(std::string_view id) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -256,12 +257,13 @@ bool SessionManager::ReturnOnlineLaunch(std::unique_ptr<OnlineLaunch>& launch) {
     std::lock_guard<std::mutex> lock(mutex_);
     if(!launch||launch.get()!=outstanding_||retired_)return false;
     retired_=std::move(launch);outstanding_=nullptr;
+    ClearScoreLocked();
     if(launch_.phase==LaunchPhase::Taken)ResetLaunchLocked(LaunchPhase::Idle);
     wake_.notify_one();
     return true;
 }
 
-bool SessionManager::CaptureOnlineReplay(OnlineLaunch& launch,core::ReplayTrace&& trace) {
+bool SessionManager::CaptureOnlineReplay(OnlineLaunch& launch,core::ReplayTrace&& trace,std::size_t expectedKeys) {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto& a=launch.Attempt();
     const double offset=launch.Map().Chart().offsetSeconds;
@@ -272,6 +274,10 @@ bool SessionManager::CaptureOnlineReplay(OnlineLaunch& launch,core::ReplayTrace&
     // Copy only small identity fields, then move the potentially large trace.
     saveJob_.emplace(SaveJob{launch.PlayerId(),a,offset,std::move(trace)});
     launch.completionCaptured_=true;
+    if(expectedKeys>0&&expectedKeys<=2000000&&view_.player&&view_.player->id==launch.PlayerId()){
+        scoreAttempt_=a;scoreKeys_=expectedKeys;
+        scoreView_={launch.PlayerId(),a.request.requestId,false,false,online::ScoreStatus::Waiting,{},scoreView_.revision+1};
+    }
     saveView_={ReplaySavePhase::Queued,launch.PlayerId(),a.request.requestId,
         online::OutboxStatus::Saved,saveView_.revision+1};
     saveAfter_=Clock::now();
@@ -356,6 +362,55 @@ void SessionManager::ServiceQueueLocked(std::unique_lock<std::mutex>& lock,const
     queueView_.submitting=false;queueView_.status=result.status;++queueView_.revision;
     if(result.status==online::SubmissionStatus::Accepted&&queueView_.pending) --queueView_.pending;
     queueAfter_=Clock::now()+(result.status==online::SubmissionStatus::Accepted?1s:15s);
+    if(scoreAttempt_&&scoreView_.playerId==owner&&scoreView_.requestId==id){
+        if(result.status==online::SubmissionStatus::Accepted&&result.acceptedReplay){
+            scoreAttempt_->replay=std::move(result.acceptedReplay);
+            scoreView_.accepted=true;scoreView_.status=online::ScoreStatus::Waiting;
+            scoreAfter_=Clock::now();++scoreView_.revision;
+        }else if(result.status==online::SubmissionStatus::Terminal&&result.state){
+            using A=online::AttemptState;using S=online::ScoreStatus;
+            scoreView_.status=*result.state==A::Expired?S::Expired:*result.state==A::Rejected?S::Rejected:S::Failed;
+            ++scoreView_.revision;
+        }
+    }
+}
+
+OnlineScoreView SessionManager::ScoreSnapshot() const {
+    std::lock_guard<std::mutex> lock(mutex_);return scoreView_;
+}
+void SessionManager::ClearScoreLocked(){
+    scoreAttempt_.reset();scoreKeys_=0;
+    const auto revision=scoreView_.revision+1;
+    scoreView_={};scoreView_.revision=revision;
+}
+bool SessionManager::ScoreEligibleLocked() const{
+    using S=online::ScoreStatus;
+    return outstanding_&&scoreAttempt_&&scoreAttempt_->replay&&scoreView_.accepted&&
+        view_.player&&view_.player->id==scoreView_.playerId&&QueueEligibleLocked()&&
+        scoreView_.status!=S::Verified&&scoreView_.status!=S::Rejected&&
+        scoreView_.status!=S::Failed&&scoreView_.status!=S::Expired;
+}
+void SessionManager::PollScoreLocked(std::unique_lock<std::mutex>& lock,const Session& session){
+    const auto attempt=*scoreAttempt_;
+    const auto keys=scoreKeys_;
+    const auto owner=scoreView_.playerId;
+    scoreView_.polling=true;++scoreView_.revision;
+    lock.unlock();
+    online::ScoreResult result{online::ScoreStatus::TransportFailed,{}};
+    try{result=backend_->PollScore(session,attempt,keys,cancel_);}catch(...){}
+    lock.lock();
+    // Returning a launch or logging out invalidates a late response.
+    if(shutdown_||!desired_||!scoreAttempt_||scoreView_.playerId!=owner||
+        scoreView_.requestId!=attempt.request.requestId)return;
+    using S=online::ScoreStatus;
+    scoreView_.polling=false;
+    if(result.status==S::Verified&&(!result.score||result.score->attemptId!=attempt.id||
+        result.score->grades.Resolved()!=static_cast<int>(keys)))result.status=S::InvalidResponse;
+    scoreView_.status=result.status;
+    if(result.status==S::Verified)
+        scoreView_.score=std::make_shared<const online::VerifiedScore>(std::move(*result.score));
+    ++scoreView_.revision;
+    scoreAfter_=Clock::now()+(result.status==S::Waiting?3s:15s);
 }
 
 void SessionManager::Run() {
@@ -419,9 +474,11 @@ void SessionManager::Run() {
             auto wakeAt=launch_.phase==LaunchPhase::Ready?std::min(RefreshAt(*session),readyUntil_):RefreshAt(*session);
             if(saveJob_)wakeAt=std::min(wakeAt,saveAfter_);
             if(QueueEligibleLocked())wakeAt=std::min(wakeAt,queueAfter_);
+            if(ScoreEligibleLocked())wakeAt=std::min(wakeAt,scoreAfter_);
             const auto runnable=[this] {
                 return shutdown_ || !desired_ || LaunchCleanupNeededLocked() || SaveDueLocked() ||
                     (QueueEligibleLocked()&&Clock::now()>=queueAfter_) ||
+                    (ScoreEligibleLocked()&&Clock::now()>=scoreAfter_) ||
                     launch_.phase==LaunchPhase::QueuedPrepare||launch_.phase==LaunchPhase::QueuedIssue||
                     mapFetch_.phase==MapFetchPhase::Queued || catalog_.phase==MapFetchPhase::Queued;
             };
@@ -513,6 +570,9 @@ void SessionManager::Run() {
                 } else launch_.phase=result.status==online::AttemptStatus::Cancelled?LaunchPhase::Cancelled:LaunchPhase::Failed;
                 ++launch_.revision;
                 continue;
+            }
+            if(Clock::now()<RefreshAt(*session)&&ScoreEligibleLocked()&&Clock::now()>=scoreAfter_){
+                PollScoreLocked(lock,*session);continue;
             }
             if(Clock::now()<RefreshAt(*session)&&QueueEligibleLocked()&&Clock::now()>=queueAfter_){
                 ServiceQueueLocked(lock,*session);continue;

@@ -937,7 +937,7 @@ MenuEvents NativeMenuUi::UpdateSkin(Skin& draft, SkinUi& ui,
 
 MenuEvents NativeMenuUi::UpdateResults(FrameInput& input,
     const RunResult* selected, const core::GradeCounts& grades, int total,
-    const std::string& chartTitle, bool historical, const SongSelectUi& history) {
+    const std::string& chartTitle, bool historical, const SongSelectUi& history,const online::VerifiedScore* verified) {
     MenuEvents events;
     if (!ResultsAvailable()) return events;
     Activate(Page::Results);
@@ -950,7 +950,7 @@ MenuEvents NativeMenuUi::UpdateResults(FrameInput& input,
     }
     const auto keyboard = TakeResultsKeyboard(input);
     resultsPresenter_.BeginFrame(selected, grades, total, chartTitle,
-                                 historical, history, input, events);
+                                 historical, history, input, events, verified);
     resultsPresenter_.Sync();
     PumpInput(true,true,false);
     bool consumed = input.startPressed || input.openEditorPressed ||

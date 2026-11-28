@@ -69,7 +69,9 @@ struct Control {
     bool blockPrepare=false,blockIssue=false,failFirstIssue=false,wrongReceipt=false;
     bool outbox=false;
     std::atomic_bool failSave{false},failSubmit{false};
-    std::atomic_int saves{0},submits{0};
+    std::atomic_int saves{0},submits{0},scorePolls{0};
+    bool blockScore=false;
+    std::atomic_bool scoreEntered{false},scoreRelease{false};
     std::vector<online::AttemptRequest> requests; // inspect after terminal synchronized snapshot
 
     std::atomic_bool catalogEntered{false}, catalogRelease{false}, catalogCancelled{false};
@@ -185,7 +187,16 @@ public:
         // its own integration tests in replay_outbox_tests.
         Check(fs::remove(c.fixture->store/"outbox"/pending.playerId/(std::string(requestId)+".pending")),
             "remove confirmed fixture");
-        return {online::SubmissionStatus::Accepted,online::AttemptState::Queued};
+        return {online::SubmissionStatus::Accepted,online::AttemptState::Queued,pending.identity};
+    }
+    online::ScoreResult PollScore(const Session& current,const online::AttemptReceipt& attempt,
+        std::size_t keys,const std::atomic_bool&) override {
+        Check(current.player.id=="player-a"&&attempt.replay&&keys==3,"score owner and accepted replay");
+        ++c.scorePolls;c.scoreEntered=true;
+        while(c.blockScore&&!c.scoreRelease.load())std::this_thread::sleep_for(1ms);
+        online::VerifiedScore score;score.attemptId=attempt.id;
+        score.grades.perfect=static_cast<int>(keys);score.pp=12.5;score.accuracyPercent=100;
+        return {online::ScoreStatus::Verified,std::move(score)};
     }
     online::FetchStatus FetchMap(const Session& current,std::string_view id,
                                  const std::atomic_bool& cancel) override {
@@ -492,6 +503,39 @@ int main() {
             Check(resumed.BeginSignIn(),"resume login");Wait(resumed,SessionPhase::SignedIn);
             Until([&]{return resumed.ReplayQueueSnapshot().status==online::SubmissionStatus::Accepted;},"automatic resumption");
             Check(resumed.ReplayQueueSnapshot().pending==0,"pending decremented");
+        }
+    }
+    for(bool late:{false,true}){
+        LaunchFixture fixture;Control c;c.fixture=&fixture;c.outbox=true;c.blockScore=late;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(manager.BeginSignIn(),"score login");Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginCatalog(),"score catalog");
+        Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"score page");
+        Check(manager.BeginOnlineLaunch(id,manager.CatalogSnapshot().revision,125,32),"score launch");
+        Until([&]{return manager.LaunchSnapshot().phase==LaunchPhase::Ready;},"score ready");
+        auto launch=manager.TakeOnlineLaunch(manager.LaunchSnapshot().revision);
+        Check(bool(launch),"score take");
+        core::ReplayTrace trace;
+        trace.judgementVersion=core::kJudgementRulesVersion;
+        trace.offsetSeconds=launch->Map().Chart().offsetSeconds;
+        trace.ratePercent=125;trace.modFlags=32;trace.modSeed=1234;
+        trace.events={{core::ReplayAction::Up,1.0},{core::ReplayAction::Finish,0.0}};
+        Check(manager.CaptureOnlineReplay(*launch,std::move(trace),3),"score capture");
+        Until([&]{return c.scoreEntered.load();},"score poll after accept");
+        if(late){
+            Check(manager.ReturnOnlineLaunch(launch),"leave during poll");
+            c.scoreRelease=true;
+            Until([&]{return fixture.Empty();},"late score drained");
+            Check(!manager.ScoreSnapshot().score&&manager.ScoreSnapshot().requestId.empty(),"late score discarded");
+        }else{
+            Until([&]{return manager.ScoreSnapshot().status==online::ScoreStatus::Verified;},"verified result");
+            const auto score=manager.ScoreSnapshot();
+            Check(score.accepted&&score.score&&score.score->attemptId==launch->Attempt().id&&
+                score.requestId==launch->Attempt().request.requestId&&score.score->pp==12.5&&
+                c.scorePolls==1,"verified score published once");
+            manager.SignOut();Wait(manager,SessionPhase::SignedOut);
+            Check(!manager.ScoreSnapshot().score,"logout clears private score");
+            Check(manager.ReturnOnlineLaunch(launch),"release after logout");
         }
     }
     for (bool wrongOwner : {false, true}) {

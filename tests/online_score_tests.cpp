@@ -1,0 +1,71 @@
+#include "app/online_score.h"
+#include "core/performance.h"
+#include <nlohmann/json.hpp>
+#include <cstdlib>
+#include <iostream>
+using namespace locus;
+using namespace locus::app;
+using namespace locus::app::online;
+using Json=nlohmann::json;
+namespace {
+void Check(bool ok,const char* message){if(!ok){std::cerr<<message<<'\n';std::exit(1);}}
+net::HttpResult Response(const Json& j){return {net::HttpError::None,200,j.dump(),"application/json"};}
+struct Source:ScoreSource{
+    net::HttpResult attempt,score;
+    int reads=0;
+    std::string path;
+    net::HttpResult Get(std::string_view p,const std::atomic_bool&) override{
+        ++reads;path=std::string(p);
+        return p.substr(p.size()-6)=="/score"?score:attempt;
+    }
+};
+}
+int main(){
+    AttemptReceipt a;
+    a.id="10000000-0000-0000-0000-000000000001";
+    a.request={"20000000-0000-4000-8000-000000000001","30000000-0000-0000-0000-000000000001",std::string(64,'a'),3000,100,0};
+    a.issuedAt="2026-01-01T00:00:00Z";a.expiresAt="2026-01-04T00:00:00Z";
+    a.judgementVersion=core::kJudgementRulesVersion;a.difficultyVersion=core::kChartDifficultyVersion;
+    a.performanceVersion=core::kPerformanceVersion;
+    a.replay=net::DownloadIdentity{36,std::string(64,'b')};
+    Json bins=Json::array();for(int i=0;i<36;++i)bins.push_back(i==18?3:0);
+    Json score={{"attemptId",a.id},{"perfect",2},{"good",1},{"bad",0},{"miss",1},{"maxCombo",2},
+        {"accuracyPercent",68.75},{"difficultyVersion",a.difficultyVersion},{"performanceVersion",a.performanceVersion},
+        {"pp",12.5},{"rankApproved",false},{"stars",2.0},{"timedHits",3},{"meanErrorMs",2.5},{"unstableRate",8.0},{"histogram",bins}};
+    auto parsed=ParseVerifiedScore(Response(score),a,4);
+    Check(parsed&&parsed->pp==12.5&&!parsed->rankApproved&&parsed->grades.Resolved()==4&&
+        parsed->statistics.histogram&&(*parsed->statistics.histogram)[18]==3,"score contract");
+    for(auto field:{"attemptId","perfect","good","bad","miss","maxCombo","accuracyPercent","difficultyVersion",
+        "performanceVersion","pp","rankApproved","stars","timedHits","meanErrorMs","unstableRate","histogram"}){
+        auto bad=score;bad[field]=nullptr;Check(!ParseVerifiedScore(Response(bad),a,4),"null field");
+    }
+    auto bad=score;bad["accuracyPercent"]=100;Check(!ParseVerifiedScore(Response(bad),a,4),"wrong accuracy");
+    bad=score;bad["histogram"][18]=2;Check(!ParseVerifiedScore(Response(bad),a,4),"wrong histogram");
+    bad=score;bad["maxCombo"]=4;Check(!ParseVerifiedScore(Response(bad),a,4),"wrong combo");
+    bad=score;bad["pp"]=-1;Check(!ParseVerifiedScore(Response(bad),a,4),"negative pp");
+    bad=score;bad["attemptId"]=a.request.requestId;Check(!ParseVerifiedScore(Response(bad),a,4),"wrong attempt");
+    bad=score;bad["rankApproved"]=true;Check(ParseVerifiedScore(Response(bad),a,4)->rankApproved,"approval separate");
+    Check(!ParseVerifiedScore(Response(score),a,5),"wrong scorable count");
+    auto duplicate=Response(score);duplicate.body="{\"pp\":0,"+duplicate.body.substr(1);
+    Check(!ParseVerifiedScore(duplicate,a,4),"duplicate property");
+    Json receipt={{"id",a.id},{"requestId",a.request.requestId},{"revisionId",a.request.revisionId},
+        {"gameplaySha256",a.request.gameplaySha256},{"audioDurationMs",a.request.audioDurationMs},
+        {"ratePercent",100},{"modFlags",0},{"modSeed",0},{"judgementVersion",a.judgementVersion},
+        {"difficultyVersion",a.difficultyVersion},{"performanceVersion",a.performanceVersion},
+        {"issuedAt",a.issuedAt},{"expiresAt",a.expiresAt},{"state","queued"},
+        {"replaySha256",a.replay->sha256},{"replayBytes",a.replay->bytes}};
+    Source source;source.attempt=Response(receipt);source.score=Response(score);
+    std::atomic_bool cancel{false};
+    using S=ScoreStatus;
+    Check(PollVerifiedScore(source,a,4,cancel).status==S::Waiting&&source.reads==1,"queued no score");
+    receipt["state"]="rejected";source.attempt=Response(receipt);
+    Check(PollVerifiedScore(source,a,4,cancel).status==S::Rejected&&source.reads==2,"rejected no score");
+    receipt["state"]="verified";receipt["replaySha256"]=std::string(64,'c');source.attempt=Response(receipt);
+    Check(PollVerifiedScore(source,a,4,cancel).status==S::InvalidResponse&&source.reads==3,"wrong replay");
+    receipt["replaySha256"]=a.replay->sha256;source.attempt=Response(receipt);
+    auto result=PollVerifiedScore(source,a,4,cancel);
+    Check(result.status==S::Verified&&result.score&&result.score->pp==12.5&&source.reads==5&&
+        source.path==*AttemptPath(a.request.requestId)+"/score","verified fetch");
+    cancel=true;Check(PollVerifiedScore(source,a,4,cancel).status==S::Cancelled&&source.reads==5,"cancelled");
+    return 0;
+}

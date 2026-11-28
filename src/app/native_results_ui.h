@@ -1,5 +1,6 @@
 #pragma once
 #include "app/run_results.h"
+#include "app/online_score.h"
 #include "app/library_virtual_list.h"
 #include <cstdint>
 #include <string>
@@ -19,7 +20,7 @@ public:
     void BeginFrame(const RunResult* selected, const core::GradeCounts& grades,
                     int total, const std::string& title, bool historical,
                     const SongSelectUi& history, FrameInput& input,
-                    MenuEvents& events) noexcept;
+                    MenuEvents& events,const online::VerifiedScore* verified=nullptr) noexcept;
     void Sync();
     float ReadScrollDp(float density) const;
     void RestoreScrollDp(float position, float density);
@@ -30,6 +31,7 @@ private:
     void SyncHistogram();
     Rml::ElementDocument* document_ = nullptr;
     const RunResult* selected_ = nullptr;
+    const online::VerifiedScore* verified_ = nullptr;
     const core::GradeCounts* grades_ = nullptr;
     const SongSelectUi* history_ = nullptr;
     FrameInput* input_ = nullptr;

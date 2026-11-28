@@ -142,6 +142,15 @@ public:
         if(!api_)return {S::TransportFailed,{}};
         return online::SubmitPendingReplay(*api_,current.tokens.access,*root,current.player.id,requestId,cancel);
     }
+    online::ScoreResult PollScore(const Session& current,const online::AttemptReceipt& attempt,
+        std::size_t expectedKeys,const std::atomic_bool& cancel) override {
+        using S=online::ScoreStatus;
+        if(cancel.load())return {S::Cancelled,{}};
+        if(!leased_)return {S::Unauthorized,{}};
+        if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if(!api_)return {S::TransportFailed,{}};
+        return online::PollVerifiedScore(*api_,current.tokens.access,attempt,expectedKeys,cancel);
+    }
     std::optional<std::string> NewAttemptRequestId() override {return net::GenerateRequestId();}
     online::AttemptResult Issue(const Session& current,const online::AttemptRequest& request,
                                 const std::atomic_bool& cancel) override {

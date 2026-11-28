@@ -16,6 +16,7 @@ enum class SubmissionStatus { Accepted, Waiting, Cancelled, Unauthorized, Unavai
 struct SubmissionResult {
     SubmissionStatus status=SubmissionStatus::TransportFailed;
     std::optional<AttemptState> state;
+    std::optional<net::DownloadIdentity> acceptedReplay;
 };
 // One bounded operation for one existing owner-scoped record. No implicit
 // retry, no replacement attempt, and never discard on a failed upload.
