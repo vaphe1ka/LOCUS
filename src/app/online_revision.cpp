@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <fstream>
 
 namespace locus::app::online {
@@ -159,7 +160,14 @@ std::optional<Revision> ParseRevision(const net::HttpResult& response,std::strin
         (response.contentType!="application/json" && response.contentType!="application/json; charset=utf-8")) return {};
     return Decode(response.body,expectedId);
 }
-bool InstallRevision(const fs::path& root,const Revision& r,const fs::path& archive,std::string& error,const std::atomic_bool* cancel) {
+PreparedRevision::~PreparedRevision() {
+    if (!stage_.empty()) {
+        std::error_code ec;
+        fs::remove_all(stage_,ec);
+    }
+}
+bool InstallRevision(const fs::path& root,const Revision& r,const fs::path& archive,std::string& error,
+                     const std::atomic_bool* cancel,std::unique_ptr<PreparedRevision>* prepared) {
     if (cancel && cancel->load()) return Fail(error,"Install cancelled.");
     if (!ValidRevision(r) || !Store(root,true,error)) return Fail(error,"Invalid online revision or store.");
     const auto receipt=root/"revisions"/(r.revisionId+".json");
@@ -181,6 +189,23 @@ bool InstallRevision(const fs::path& root,const Revision& r,const fs::path& arch
     }
     ValidatedPackage validated;
     if (!ExtractVerified(cached?target:candidate,r,stage.path/"files",validated,error)) return false;
+    std::unique_ptr<PreparedRevision> lease;
+    if (prepared) {
+        // DescribePackageRevision already applied authoritative set timing.
+        // Preserve only the selected chart, not every difficulty's notes.
+        auto selected=validated.difficulties.find(r.authoringDifficultyId);
+        if (selected==validated.difficulties.end() ||
+            !core::PrepareChartForSong(selected->second.chart,r.audioDurationMs/1000.0,error))
+            return Fail(error,"Online chart is not playable at the server duration.");
+        lease.reset(new PreparedRevision);
+        lease->revision_=r;
+        lease->chart_=std::move(selected->second.chart);
+        lease->audio_=std::move(validated.audio);
+        lease->title_=std::move(validated.manifest.title);
+        lease->artist_=std::move(validated.manifest.artist);
+        if (!validated.manifest.backgroundFile.empty())
+            lease->background_=stage.path/"files"/fs::u8path(validated.manifest.backgroundFile);
+    }
     if (cancel && cancel->load()) return Fail(error,"Install cancelled.");
     if (!cached && !MovePathNoReplace(candidate,target,ec)) {
         // A competing installer may have committed the same immutable blob.
@@ -191,6 +216,18 @@ bool InstallRevision(const fs::path& root,const Revision& r,const fs::path& arch
     if (status!=AtomicTextWriteStatus::Published &&
         !(status==AtomicTextWriteStatus::AlreadyExists && SameReceipt(receipt,r)))
         return Fail(error,"Cannot commit immutable revision receipt.");
+    if (cancel && cancel->load()) return Fail(error,"Install cancelled.");
+    if (lease) {
+        lease->stage_.swap(stage.path);
+        *prepared=std::move(lease);
+    }
+    error.clear();
+    return true;
+}
+bool ValidatePlaybackDuration(const PreparedRevision& prepared,double actualSeconds,std::string& error) {
+    if (!std::isfinite(actualSeconds) || actualSeconds<=0 ||
+        std::abs(actualSeconds*1000.0-static_cast<double>(prepared.Identity().audioDurationMs))>1.0)
+        return Fail(error,"Audio decoder duration disagrees with the server.");
     error.clear();
     return true;
 }
@@ -224,8 +261,9 @@ FetchStatus TransportStatus(const net::HttpResult& result) {
     }
 }
 }
-FetchStatus FetchRevision(RevisionSource& source,const fs::path& root,std::string_view id,
-                          const std::atomic_bool& cancel) {
+namespace {
+FetchStatus FetchRevisionImpl(RevisionSource& source,const fs::path& root,std::string_view id,
+                              const std::atomic_bool& cancel,std::unique_ptr<PreparedRevision>* prepared) {
     if (cancel.load()) return FetchStatus::Cancelled;
     const auto path=PackagePath(id);
     if (!path) return FetchStatus::InvalidDescriptor;
@@ -251,11 +289,26 @@ FetchStatus FetchRevision(RevisionSource& source,const fs::path& root,std::strin
         if (received!=FetchStatus::Success) return received;
     }
     if (cancel.load()) return FetchStatus::Cancelled;
-    const bool installed=InstallRevision(root,*revision,archive,error,&cancel);
-    if (cancel.load()) return FetchStatus::Cancelled;
+    const bool installed=InstallRevision(root,*revision,archive,error,&cancel,prepared);
+    if (cancel.load()) {
+        if (prepared) prepared->reset();
+        return FetchStatus::Cancelled;
+    }
     // Validation/storage faults fail closed; never automatically replace a
     // corrupt cached object. Detailed internal paths do not enter UI.
     return installed?FetchStatus::Success:FetchStatus::LocalFailure;
+}
+}
+FetchStatus FetchRevision(RevisionSource& source,const fs::path& root,std::string_view id,
+                          const std::atomic_bool& cancel) {
+    return FetchRevisionImpl(source,root,id,cancel,nullptr);
+}
+PrepareResult PrepareRevision(RevisionSource& source,const fs::path& root,std::string_view id,
+                              const std::atomic_bool& cancel) {
+    PrepareResult result;
+    result.status=FetchRevisionImpl(source,root,id,cancel,&result.lease);
+    if (result.status!=FetchStatus::Success) result.lease.reset();
+    return result;
 }
 bool MaterializeRevision(const fs::path& root,std::string_view id,const fs::path& stage,
                          Revision& revision,ValidatedPackage& package,std::string& error) {

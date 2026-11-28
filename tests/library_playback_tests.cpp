@@ -1,4 +1,6 @@
 #include "app/library_playback.h"
+#include "app/online_revision.h"
+#include "app/song_archive.h"
 
 #include "app/chart_playback.h"
 #include "app/demo_transport.h"
@@ -21,6 +23,33 @@
 using namespace locus;
 
 namespace {
+class FakeStream final : public app::MusicOutputStream {
+public:
+    explicit FakeStream(double duration):duration_(duration){}
+    double DurationSeconds() const override { return duration_; }
+    double PlayedSeconds() const override { return 0; }
+    bool Playing() const override { return false; }
+    void SetVolume(float) override {}
+    void SetPitch(float) override {}
+    void Play() override {}
+    void Seek(float) override {}
+    void Pause() override {}
+    void Resume() override {}
+    void Stop() override {}
+    void Update() override {}
+private:
+    double duration_;
+};
+class FakeBackend final : public app::MusicOutputBackend {
+public:
+    double duration=3;
+    bool fail=false;
+    bool Ready() const override { return true; }
+    std::unique_ptr<app::MusicOutputStream> Open(const char*,const std::uint8_t*,int) override {
+        if(fail) return {};
+        return std::make_unique<FakeStream>(duration);
+    }
+};
 bool Check(bool condition, const char* message) {
     if (!condition) std::cerr << "LIBRARY_PLAYBACK_FAIL " << message << '\n';
     return condition;
@@ -151,6 +180,54 @@ int main() {
                 loadedAudioPath == L"old-audio.wav" &&
                 !customChart && session.IsEditorTest(),
                 "missing revision cannot mutate current session");
+
+    // Build an actual immutable online lease; the fake decoder isolates
+    // duration parity and transaction semantics from the Windows device.
+    app::PackageRevisionContent contents;
+    app::ContentDigest archiveDigest;
+    const auto archive=root/"online.locuspack";
+    if(!Check(app::DescribePackageRevision(root,contents,error)&&
+        app::ExportSongSetArchive(root,{chartPath},archive,error)&&
+        app::HashContentFile(archive,app::kMaxPackageBytes,archiveDigest,error),"online fixture")) {
+        std::cerr<<error<<'\n';return 1;
+    }
+    const auto& digest=contents.difficulties.at(authored.difficultyId);
+    app::online::Revision revision{
+        "10000000-0000-0000-0000-000000000001","20000000-0000-0000-0000-000000000001",
+        "30000000-0000-0000-0000-000000000001","40000000-0000-0000-0000-000000000001",
+        authored.difficultyId,digest.gameplaySha256,contents.manifest.sha256,digest.file.sha256,
+        contents.audio.sha256,{archiveDigest.bytes,archiveDigest.sha256},3000,core::kChartDifficultyVersion};
+    std::unique_ptr<app::online::PreparedRevision> lease;
+    if(!Check(app::online::InstallRevision(root/"online",revision,archive,error,nullptr,&lease)&&lease,
+        "prepared online lease")){std::cerr<<error<<'\n';return 1;}
+    FakeBackend backend;
+    app::LocalMusic onlineSong(backend);
+    app::ChartPlayback onlinePlayback(onlineSong);
+    core::Chart onlineActive=core::MakeDemoChart();
+    core::TurnJudge onlineJudge(onlineActive);
+    app::GameSession onlineSession(onlineActive,onlineJudge,demo,onlinePlayback);
+    std::wstring onlinePath=audio.wstring();
+    std::string onlineTitle="previous";
+    bool onlineCustom=false;
+    ok &= Check(onlineSong.LoadFromFile(onlinePath),"previous decoder");
+    const auto previousRevision=onlineSong.SourceRevision();
+    onlineSession.SetTestOrigin({0.0,0});
+    const app::LibraryPlaybackContext onlineContext{
+        onlineSong,onlinePath,onlineActive,onlineTitle,onlinePlayback,onlineJudge,onlineSession,onlineCustom};
+    backend.duration=3.010;
+    ok &= Check(!app::ActivateOnlineDifficulty(*lease,onlineContext,1.0,error)&&
+        onlinePath==audio.wstring()&&onlineTitle=="previous"&&onlineSession.IsEditorTest()&&
+        onlineSong.SourceRevision()==previousRevision&&!onlineCustom,"decoder mismatch preserves state");
+    backend.duration=3;
+    backend.fail=true;
+    ok &= Check(!app::ActivateOnlineDifficulty(*lease,onlineContext,1.0,error)&&
+        onlineSong.SourceRevision()==previousRevision&&!onlineCustom,"decoder failure preserves state");
+    backend.fail=false;
+    ok &= Check(app::ActivateOnlineDifficulty(*lease,onlineContext,1.0,error)&&onlineCustom&&
+        onlinePath==lease->Audio().wstring()&&onlineTitle==lease->Chart().title&&
+        onlineActive.lengthBeats==lease->Chart().route.lengthBeats&&!onlineSession.IsEditorTest()&&
+        onlineSong.Ready()&&onlineSong.DurationSeconds()==3,"online activation commits exact revision");
+    onlineSong.Shutdown();lease.reset();
 
     if (!ok) return 1;
     std::cout << "LIBRARY_PLAYBACK_PASS validation=1 audio-reuse=1 failure-atomic=1\n";

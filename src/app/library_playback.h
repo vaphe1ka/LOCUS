@@ -4,6 +4,7 @@
 
 #include <string>
 
+namespace locus::app::online { class PreparedRevision; }
 namespace locus::core { class TurnJudge; struct ReplayTrace; }
 namespace locus::app {
 class LocalMusic;
@@ -46,5 +47,14 @@ bool ActivateLibraryDifficulty(const LibraryChart& selected,
                                const LibraryPlaybackContext& context,
                                double now, std::string& error,
                                const ReplayLaunchValidation* replay = nullptr);
+
+// Use only with an owned prepared revision lease. Caller retains the lease
+// until all consumers release it and separately authorizes server attempts.
+// No local-library identity is synthesized. Decode/validation failure leaves
+// the active chart/audio unchanged; the authoritative server duration fixes
+// the route bounds, not a desktop decoder's estimate.
+bool ActivateOnlineDifficulty(const online::PreparedRevision& selected,
+                              const LibraryPlaybackContext& context,
+                              double now,std::string& error);
 
 } // namespace locus::app

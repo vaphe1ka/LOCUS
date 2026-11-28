@@ -1,4 +1,5 @@
 #include "app/library_playback.h"
+#include "app/online_revision.h"
 
 #include "app/chart_playback.h"
 #include "app/game_session.h"
@@ -11,6 +12,23 @@
 #include <utility>
 
 namespace locus::app {
+namespace {
+void CommitDifficulty(core::LoadedChart prepared,const std::wstring& audioPath,
+                      LocalMusic* replacement,const LibraryPlaybackContext& context,double now) {
+    if (replacement) {
+        context.song.SwapWith(*replacement);
+        context.loadedAudioPath = audioPath;
+    }
+    context.activeChart = std::move(prepared.route);
+    context.chartTitle = std::move(prepared.title);
+    context.playback.Configure(context.activeChart.bpm, prepared.offsetSeconds,
+        context.activeChart.tempoMap, context.activeChart.ticksPerBeat);
+    context.playback.SetSpeed(1.0, now);
+    context.session.ClearTestOrigin();
+    context.judge.SetOffsetSeconds(prepared.offsetSeconds);
+    context.customChart = true;
+}
+}
 
 bool PrepareLibraryDifficulty(const LibraryChart& selected, double audioDuration,
                               core::LoadedChart& prepared, std::string& error) {
@@ -73,19 +91,31 @@ bool ActivateLibraryDifficulty(const LibraryChart& selected,
 
     // No visible state is changed until both audio and chart are valid.
     // Keep the Chart object's ADDRESS stable for TurnJudge and GameSession.
-    if (loadAudio) {
-        context.song.SwapWith(replacement);
-        context.loadedAudioPath = audioPath;
+    CommitDifficulty(std::move(prepared),audioPath,loadAudio?&replacement:nullptr,context,now);
+    error.clear();
+    return true;
+}
+
+bool ActivateOnlineDifficulty(const online::PreparedRevision& selected,
+                              const LibraryPlaybackContext& context,double now,std::string& error) {
+    // Never reuse a decoder based only on a path for a remote revision.
+    // Audio device calls remain on the device owner thread.
+    LocalMusic replacement(context.song.Backend());
+    replacement.SetVolume(context.song.Volume());
+    const auto path=selected.Audio().wstring();
+    if (!replacement.LoadFromFile(path)) {
+        error=replacement.Error();
+        return false;
     }
-    context.activeChart = std::move(prepared.route);
-    context.chartTitle = std::move(prepared.title);
-    context.playback.Configure(
-        context.activeChart.bpm, prepared.offsetSeconds,
-        context.activeChart.tempoMap, context.activeChart.ticksPerBeat);
-    context.playback.SetSpeed(1.0, now);
-    context.session.ClearTestOrigin();
-    context.judge.SetOffsetSeconds(prepared.offsetSeconds);
-    context.customChart = true;
+    if (!online::ValidatePlaybackDuration(selected,replacement.DurationSeconds(),error)) return false;
+    // Check the real decoder range too; a note at the duration boundary
+    // must be valid on both the client and the trusted server.
+    auto actual=selected.Chart();
+    if (!core::PrepareChartForSong(actual,replacement.DurationSeconds(),error)) return false;
+    actual.route.firstBeat=selected.Chart().route.firstBeat;
+    actual.route.lengthBeats=selected.Chart().route.lengthBeats;
+    CommitDifficulty(std::move(actual),path,&replacement,context,now);
+    context.session.ClearReplay();
     error.clear();
     return true;
 }

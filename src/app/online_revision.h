@@ -16,6 +16,32 @@ bool ValidRevision(const Revision& revision);
 std::optional<std::string> PackagePath(std::string_view revisionId);
 std::optional<Revision> ParseRevision(const net::HttpResult& response, std::string_view expectedId);
 
+// Move-only lease for one verified, extracted revision. The directory is
+// private to this lease. Destroy it off the UI thread after all audio/image
+// consumers release paths. A crash can leave staging entries for later GC.
+// This is a content capability, NOT permission to submit an online score.
+class PreparedRevision final {
+public:
+    ~PreparedRevision();
+    PreparedRevision(const PreparedRevision&)=delete;
+    PreparedRevision& operator=(const PreparedRevision&)=delete;
+    const Revision& Identity() const noexcept { return revision_; }
+    const core::LoadedChart& Chart() const noexcept { return chart_; }
+    const std::filesystem::path& Audio() const noexcept { return audio_; }
+    const std::filesystem::path& Background() const noexcept { return background_; }
+    const std::string& Title() const noexcept { return title_; }
+    const std::string& Artist() const noexcept { return artist_; }
+private:
+    PreparedRevision()=default;
+    friend bool InstallRevision(const std::filesystem::path&,const Revision&,
+        const std::filesystem::path&,std::string&,const std::atomic_bool*,
+        std::unique_ptr<PreparedRevision>*);
+    std::filesystem::path stage_,audio_,background_;
+    Revision revision_;
+    core::LoadedChart chart_;
+    std::string title_,artist_;
+};
+
 // A store root is exclusively controlled by the application, separate from
 // Songs and scoped to one trusted API origin. All paths passed by callers
 // are trusted local paths, never names obtained from HTTP. No UI-thread I/O.
@@ -26,7 +52,8 @@ std::optional<Revision> ParseRevision(const net::HttpResult& response, std::stri
 // A power-loss or filesystem failure is detected by revalidation on open.
 bool InstallRevision(const std::filesystem::path& root, const Revision& revision,
                      const std::filesystem::path& archive, std::string& error,
-                     const std::atomic_bool* cancel = nullptr);
+                     const std::atomic_bool* cancel = nullptr,
+                     std::unique_ptr<PreparedRevision>* prepared = nullptr);
 
 // Trusted API origin namespace; no server-supplied paths. Parent is the
 // application's private data directory; create only on the worker.
@@ -46,6 +73,21 @@ enum class FetchStatus { Success, Cancelled, Unauthorized, Unavailable, RateLimi
     TransportFailed, InvalidDescriptor, IntegrityFailed, LocalFailure };
 FetchStatus FetchRevision(RevisionSource& source, const std::filesystem::path& root,
                           std::string_view id, const std::atomic_bool& cancel);
+
+struct PrepareResult {
+    FetchStatus status=FetchStatus::TransportFailed;
+    std::unique_ptr<PreparedRevision> lease;
+};
+// Same authenticated fetch/install pipeline, retaining the validated
+// extraction instead of parsing/unpacking the archive a second time.
+PrepareResult PrepareRevision(RevisionSource& source,const std::filesystem::path& root,
+                              std::string_view id,const std::atomic_bool& cancel);
+
+// Fail closed when the desktop decoder disagrees with the server duration.
+// One millisecond accounts for server integer quantization/float rounding.
+// The authoritative chart range is always derived from server milliseconds.
+bool ValidatePlaybackDuration(const PreparedRevision& prepared,double actualSeconds,
+                              std::string& error);
 
 // Materialize into an exclusively owned, empty directory outside the store
 // and Songs. Caller cleans it even on failure. Revalidates archive identity

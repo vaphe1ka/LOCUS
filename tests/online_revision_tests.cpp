@@ -139,6 +139,51 @@ int main() {
     Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::InvalidDescriptor,"malformed descriptor");
     Check(fs::is_empty(*scoped/"staging"),"staging cleanup");
 
+    // Prepare uses freshly authorized metadata and retains exactly the
+    // validated extraction, with no redundant archive transfer or unpack.
+    remote.description={net::HttpError::None,200,Encode(r).dump(),"application/json"};
+    auto ready=PrepareRevision(remote,*scoped,r.revisionId,cancel);
+    Check(ready.status==FetchStatus::Success&&ready.lease&&remote.downloads==3,
+        "prepare cached revision");
+    const auto firstStage=ready.lease->Audio().parent_path().parent_path();
+    Check(fs::is_regular_file(ready.lease->Audio())&&Read(ready.lease->Audio())=="abc"&&
+        ready.lease->Identity().revisionId==r.revisionId&&ready.lease->Chart().difficultyId==r.authoringDifficultyId&&
+        ready.lease->Chart().route.lengthBeats>4&&ready.lease->Chart().title=="Hard"&&
+        ready.lease->Title()=="Online"&&ready.lease->Artist()=="Test","prepared content binding");
+    Check(ValidatePlaybackDuration(*ready.lease,3.0,error)&&
+        ValidatePlaybackDuration(*ready.lease,3.0005,error)&&
+        !ValidatePlaybackDuration(*ready.lease,3.002,error)&&
+        !ValidatePlaybackDuration(*ready.lease,0,error),"duration parity gate");
+    auto another=PrepareRevision(remote,*scoped,r.revisionId,cancel);
+    Check(another.status==FetchStatus::Success&&another.lease&&
+        another.lease->Audio()!=ready.lease->Audio(),"exclusive preparation stages");
+    const auto secondStage=another.lease->Audio().parent_path().parent_path();
+    ready.lease.reset();
+    Check(!fs::exists(firstStage)&&fs::exists(secondStage),"independent stage lifetime");
+    another.lease.reset();
+    Check(fs::is_empty(*scoped/"staging")&&fs::exists(*scoped/"packages"/(hash.sha256+".locuspack")),
+        "lease cleanup preserves cache");
+    remote.description.status=404;
+    auto withdrawn=PrepareRevision(remote,*scoped,r.revisionId,cancel);
+    Check(withdrawn.status==FetchStatus::Unavailable&&!withdrawn.lease&&fs::is_empty(*scoped/"staging"),
+        "withdrawn revision cannot prepare from cache");
+    remote.description={net::HttpError::None,200,Encode(r).dump(),"application/json"};
+    auto conflicting=r;conflicting.audioDurationMs=2000;
+    remote.description.body=Encode(conflicting).dump();
+    auto changed=PrepareRevision(remote,*scoped,r.revisionId,cancel);
+    Check(changed.status!=FetchStatus::Success&&!changed.lease&&fs::is_empty(*scoped/"staging"),
+        "conflicting server descriptor rejected");
+    auto invalidDuration=r;invalidDuration.revisionId="10000000-0000-0000-0000-000000000099";
+    invalidDuration.audioDurationMs=1000;
+    std::unique_ptr<PreparedRevision> rejected;
+    Check(!InstallRevision(*scoped,invalidDuration,{},error,&cancel,&rejected)&&!rejected&&
+        !fs::exists(*scoped/"revisions"/(invalidDuration.revisionId+".json"))&&fs::is_empty(*scoped/"staging"),
+        "out of bounds chart cannot publish prepared lease");
+    cancel=true;
+    auto cancelled=PrepareRevision(remote,*scoped,r.revisionId,cancel);
+    Check(cancelled.status==FetchStatus::Cancelled&&!cancelled.lease,"pre-cancelled prepare");
+    cancel=false;
+
     auto bad=r;bad.gameplaySha256=std::string(64,'0');
     Check(!InstallRevision(store,bad,archive,error),"wrong gameplay digest");
     Check(fs::is_empty(store/"packages")&&fs::is_empty(store/"revisions")&&fs::is_empty(store/"staging"),"no partial install");
