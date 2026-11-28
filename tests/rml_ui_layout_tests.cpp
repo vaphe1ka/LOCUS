@@ -706,9 +706,12 @@ int main(int argc, char** argv) {
         auto* next=onlineDoc->GetElementById("online-next");
         auto* cancel=onlineDoc->GetElementById("online-cancel-map");
         auto* scroll=onlineDoc->GetElementById("online-scroll");
+        auto* play=onlineDoc->GetElementById("online-play");
+        auto* cancelLaunch=onlineDoc->GetElementById("online-cancel-launch");
+        ok &= Check(play&&cancelLaunch,"online launch controls exist");
         ok &= Check(rows&&rows->GetNumChildren()==1&&download&&download->HasAttribute("disabled")&&
             next&&!next->HasAttribute("disabled"),"initial selection and cursor controls");
-        if(rows&&rows->GetNumChildren()==1&&download&&next&&cancel&&scroll) {
+        if(rows&&rows->GetNumChildren()==1&&download&&next&&cancel&&scroll&&play&&cancelLaunch) {
             auto* row=rows->GetChild(0);
             ok &= Check(row->GetNumChildren()==1&&row->GetChild(0)->GetNumChildren()==1,
                 "external text cannot inject controls");
@@ -728,6 +731,25 @@ int main(int argc, char** argv) {
             ok &= Check(presenter.TakeCommand().action==CatalogAction::CancelMap,"cancel command");
             fetch.phase=P::Succeeded;++fetch.revision;presenter.Sync(session,catalog,fetch);
             ok &= Check(!download->HasAttribute("disabled")&&cancel->HasAttribute("disabled"),"installed controls");
+            using LP=account::LaunchPhase;
+            ok &= Check(!play->HasAttribute("disabled")&&cancelLaunch->HasAttribute("disabled"),"play enabled");
+            presenter.Click(play);
+            const auto launchCommand=presenter.TakeCommand();
+            ok &= Check(launchCommand.action==CatalogAction::Play&&launchCommand.revisionId==entry.revisionId&&
+                launchCommand.pageRevision==7,"play bound to catalog generation");
+            account::LaunchView launch;
+            launch.playerId="player-a";launch.revisionId=entry.revisionId;launch.revision=1;launch.phase=LP::Preparing;
+            presenter.Sync(session,catalog,fetch,launch);
+            ok &= Check(play->HasAttribute("disabled")&&download->HasAttribute("disabled")&&
+                next->HasAttribute("disabled")&&!cancelLaunch->HasAttribute("disabled"),"launch exclusive");
+            launch.phase=LP::Retryable;++launch.revision;
+            presenter.Sync(session,catalog,fetch,launch);
+            presenter.Click(play);
+            const auto retry=presenter.TakeCommand();
+            ok &= Check(retry.action==CatalogAction::RetryLaunch&&retry.launchRevision==launch.revision,"retry exact generation");
+            presenter.Click(cancelLaunch);
+            ok &= Check(presenter.TakeCommand().action==CatalogAction::CancelLaunch,"cancel launch");
+            launch.phase=LP::Idle;++launch.revision;presenter.Sync(session,catalog,fetch,launch);
             for(const auto dimensions:{Rml::Vector2i{1280,720},Rml::Vector2i{800,450},Rml::Vector2i{480,640}}) {
                 context->SetDimensions(dimensions);
                 context->SetDensityIndependentPixelRatio(1.0f);

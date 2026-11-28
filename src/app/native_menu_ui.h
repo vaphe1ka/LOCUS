@@ -40,7 +40,8 @@ public:
     bool OnlineAvailable() const noexcept { return onlineDocument_ != nullptr; }
     bool ShowingOnline() const noexcept { return visiblePage_==Page::Online; }
     CatalogCommand UpdateOnline(FrameInput& input,const account::SessionView& session,
-        const account::CatalogView& catalog,const account::MapFetchView& fetch);
+        const account::CatalogView& catalog,const account::MapFetchView& fetch,
+        const account::LaunchView& launch,std::string_view playbackError);
     bool HomeAvailable() const noexcept { return homeDocument_ != nullptr; }
     bool SettingsAvailable() const noexcept { return settingsDocument_ != nullptr; }
     bool EditorAvailable() const noexcept { return editorDocument_ != nullptr; }

@@ -28,7 +28,7 @@ struct LaunchFixture {
         store=root/"store";archive=root/"map.locuspack";
         app::SongSetManifest manifest;
         manifest.id="launch-fixture";manifest.title="Song";manifest.audioFile="song.wav";
-        manifest.bpm=120;manifest.tempoMap={{0,120}};
+        manifest.bpm=120;manifest.offsetMs=0;manifest.tempoMap={{0,120}};
         core::LoadedChart chart;
         chart.title="Hard";chart.difficultyId=std::string(32,'a');chart.audioPath=manifest.audioFile;
         chart.route.tempoMap=manifest.tempoMap;
@@ -38,7 +38,7 @@ struct LaunchFixture {
             std::ofstream file(path,std::ios::binary);file<<bytes;file.close();return bool(file);
         };
         Check(app::EncodeSongSetManifest(manifest,m,error)&&core::SerializeChartJson(chart,c,error)&&
-            write(source/"set.locus.json",m)&&write(source/"song.wav","abc")&&write(source/"hard.json",c),"launch fixture");
+            write(source/"set.locus.json",m)&&write(source/"song.wav","abc")&&write(source/"hard.json",c),error.empty()?"launch fixture":error.c_str());
         app::PackageRevisionContent content;app::ContentDigest digest;
         Check(app::DescribePackageRevision(source,content,error)&&
             app::ExportSongSetArchive(source,{source/"hard.json"},archive,error)&&
@@ -129,7 +129,7 @@ public:
         std::unique_ptr<online::PreparedRevision> lease;
         std::string error;
         Check(online::InstallRevision(c.fixture->store,c.fixture->revision,c.fixture->archive,error,nullptr,&lease),
-            "fixture lease");
+            error.empty()?"fixture lease":error.c_str());
         return {online::FetchStatus::Success,std::move(lease)};
     }
     std::optional<std::string> NewAttemptRequestId() override {

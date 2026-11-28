@@ -53,6 +53,7 @@
 #include "core/chart_revision.h"
 #include "app/library_browser.h"
 #include "app/library_launch_actions.h"
+#include "app/library_playback.h"
 #include "app/game_settings.h"
 #include "app/skin.h"
 #include "app/skin_menu.h"
@@ -387,6 +388,8 @@ int main(int argc, char** argv) try {
     std::unique_ptr<locus::app::account::SessionManager> onlineAccount;
     std::uint64_t onlineRevision = ~std::uint64_t(0);
     locus::app::account::SessionView onlineSession;
+    std::unique_ptr<locus::app::account::OnlineLaunch> onlineRun;
+    std::string onlinePlaybackError;
 #ifdef _WIN32
     if (!smokeWindow && !debugScreens) {
         const auto* issuer = std::getenv("LOCUS_ONLINE_ISSUER");
@@ -441,7 +444,7 @@ int main(int argc, char** argv) try {
     while (state.running) {
         if (state.screen==Screen::Home || state.screen==Screen::Profile)
             playerSummary.Update(homeUi.profile);
-        if (onlineAccount && (state.screen==Screen::Home || state.screen==Screen::Online)) {
+        if (onlineAccount && (state.screen==Screen::Home || state.screen==Screen::Online || onlineRun)) {
             onlineSession=onlineAccount->Snapshot();
             if (onlineRevision != onlineSession.revision) {
                 homeUi.account = locus::app::account::Present(onlineSession);
@@ -592,7 +595,8 @@ int main(int argc, char** argv) try {
                     onlineAccount && onlineSession.phase==locus::app::account::SessionPhase::SignedIn);
             else if (state.screen == Screen::Online && nativeMenu.OnlineAvailable() && onlineAccount) {
                 const auto command=nativeMenu.UpdateOnline(input,onlineSession,
-                    onlineAccount->CatalogSnapshot(),onlineAccount->MapFetchSnapshot());
+                    onlineAccount->CatalogSnapshot(),onlineAccount->MapFetchSnapshot(),
+                    onlineAccount->LaunchSnapshot(),onlinePlaybackError);
                 using locus::app::CatalogAction;
                 switch(command.action) {
                     case CatalogAction::First: onlineAccount->BeginCatalog(); break;
@@ -601,6 +605,13 @@ int main(int argc, char** argv) try {
                     case CatalogAction::Download:
                         onlineAccount->BeginCatalogMapFetch(command.revisionId,command.pageRevision); break;
                     case CatalogAction::CancelMap: onlineAccount->CancelMapFetch(); break;
+                    case CatalogAction::Play:
+                        onlinePlaybackError.clear();
+                        onlineAccount->BeginOnlineLaunch(command.revisionId,command.pageRevision,100,0); break;
+                    case CatalogAction::RetryLaunch:
+                        onlinePlaybackError.clear();
+                        onlineAccount->RetryOnlineLaunch(command.launchRevision); break;
+                    case CatalogAction::CancelLaunch: onlineAccount->CancelOnlineLaunch(); break;
                     default: break;
                 }
             }
@@ -616,6 +627,7 @@ int main(int argc, char** argv) try {
                     displayedResult ? displayedResult->grades : judge.Counts(),
                     displayedResult ? displayedResult->notesJudged :
                         static_cast<int>(judge.ScorableCount()),
+                    onlineRun ? chartTitle + (judge.Failed()?" / ONLINE FAILED":" / ONLINE — NOT SUBMITTED") :
                     !displayedResult && judge.Failed() ? chartTitle + " / FAILED" :
                     !displayedResult && locus::core::HasMod(judge.Mods(),locus::core::PlayMod::Autoplay) ? chartTitle + " / AUTOPLAY (NOT SAVED)" : chartTitle, historicalResult, libraryUi);
             else if (state.screen == Screen::Editor && nativeMenu.EditorAvailable()) {
@@ -648,7 +660,7 @@ int main(int argc, char** argv) try {
             else if (menuEvents.accountAction == locus::app::account::Action::SignOut)
                 onlineAccount->SignOut();
         }
-        if ((state.screen == Screen::SongSelect || state.screen == Screen::Results) &&
+        if (!onlineRun && (state.screen == Screen::SongSelect || state.screen == Screen::Results) &&
             menuEvents.viewResultIndex >= 0 &&
             menuEvents.viewResultIndex <
                 static_cast<int>(libraryUi.results.size())) {
@@ -906,11 +918,28 @@ int main(int argc, char** argv) try {
                 persistSettings();
             }
         }
+        // Online attempts are one-shot: no local restart/replay/edit path.
+        // Retrying means returning to the catalog and obtaining a new attempt.
+        if(onlineRun && previousScreen==Screen::Play) {
+            if(input.restartPressed||(input.requestedScreen&&*input.requestedScreen==Screen::Play)) {
+                input.restartPressed=false;input.requestedScreen.reset();
+                if(!wasAnyModal&&!input.closeRequested)input.leaveRequested=true;
+            }
+            if(input.levelExitConfirmed)input.requestedScreen=Screen::Online;
+            else if(input.requestedScreen)input.requestedScreen.reset();
+        } else if(onlineRun && previousScreen==Screen::Results) {
+            if(input.startPressed||input.restartPressed||input.openEditorPressed||input.backPressed||
+                input.homePressed||input.requestedScreen) {
+                input.requestedScreen=Screen::Online;
+                input.startPressed=input.restartPressed=input.openEditorPressed=false;
+                menuEvents.watchReplay=false;
+            }
+        }
         if (input.levelExitConfirmed && playCameFromEditor)
             input.requestedScreen = Screen::Editor;
         UpdateState(state, input, smokeWindow);
 #ifdef LOCUS_WITH_RMLUI
-        if(state.screen==Screen::Online && previousScreen!=Screen::Online) {
+        if(state.screen==Screen::Online && previousScreen!=Screen::Online && !onlineRun) {
             if(!onlineAccount || !nativeMenu.OnlineAvailable() ||
                 onlineAccount->Snapshot().phase!=locus::app::account::SessionPhase::SignedIn)
                 state.screen=Screen::Home;
@@ -919,6 +948,7 @@ int main(int argc, char** argv) try {
         if(previousScreen==Screen::Online && state.screen!=Screen::Online && onlineAccount) {
             onlineAccount->CancelCatalog();
             onlineAccount->CancelMapFetch();
+            onlineAccount->CancelOnlineLaunch();
         }
 #endif
         // The metronome is owned by the settings overlay. Never let it
@@ -1034,6 +1064,41 @@ int main(int argc, char** argv) try {
         }
 
         bool loadedNewChart = false;
+        if(onlineRun && state.screen!=Screen::Play && state.screen!=Screen::Results) {
+            // Stop consumers before transferring the lease for worker cleanup.
+            gameSession.Stop(true);
+            localSong.Shutdown();
+            loadedAudioPath.clear();
+            playedChartPath.clear();playedBackgroundPath.clear();displayedResultBackgroundPath.clear();
+            songBackground.Shutdown();
+            onlineAccount->ReturnOnlineLaunch(onlineRun);
+            drainingGameplayAudio=false;
+        }
+#ifdef LOCUS_WITH_RMLUI
+        if(state.screen==Screen::Online&&previousScreen==Screen::Online&&!anyModal&&onlineAccount&&!onlineRun) {
+            const auto launch=onlineAccount->LaunchSnapshot();
+            if(launch.phase==locus::app::account::LaunchPhase::Ready) {
+                auto candidate=onlineAccount->TakeOnlineLaunch(launch.revision);
+                if(candidate) {
+                    const locus::app::LibraryPlaybackContext playback{
+                        localSong,loadedAudioPath,activeChart,chartTitle,chartPlayback,judge,gameSession,customChart};
+                    if(locus::app::ActivateOnlineDifficulty(candidate->Map(),playback,now,musicError)) {
+                        gameSession.SetMods(candidate->Attempt().Mods());
+                        onlineRun=std::move(candidate);
+                        replaySource.reset();
+                        loadedNewChart=true;
+                        onlinePlaybackError.clear();
+                        state.screen=Screen::Play;
+                        now=MonotonicSeconds(); // Audio decode may have taken time.
+                        input=FrameInput{};
+                    } else {
+                        onlinePlaybackError="PLAY FAILED: "+musicError;
+                        onlineAccount->ReturnOnlineLaunch(candidate);
+                    }
+                }
+            }
+        }
+#endif
         if (previousScreen==Screen::Results && state.screen==Screen::Results &&
             menuEvents.watchReplay && displayedResult && !anyModal) {
             locus::app::ReplayLaunchInfo replayInfo;
@@ -1119,7 +1184,7 @@ int main(int argc, char** argv) try {
                 // The editor and Listen share the scored decoder; stop
                 // immediately there rather than a delayed drain that could
                 // stop a newly loaded authoring stream.
-                drainingGameplayAudio = state.screen != Screen::Editor &&
+                drainingGameplayAudio = state.screen != Screen::Online && state.screen != Screen::Editor &&
                                         state.screen != Screen::Listen;
                 drainingCustomAudio = customChart;
                 gameplayVolume.FadeOut(now);
@@ -1138,7 +1203,11 @@ int main(int argc, char** argv) try {
                 demoSnapshot.route = activeChart;
                 playedGameplayRevision = locus::core::ChartGameplayRevision(demoSnapshot);
                 playedSongTitle = "BUILT-IN DEMO";
-                if (customChart) {
+                if(onlineRun) {
+                    playedRunKey={};playedGameplayRevision.clear();
+                    playedSongTitle=onlineRun->Map().Title();
+                    playedBackgroundPath=onlineRun->Map().Background();
+                } else if (customChart) {
                     if (previousScreen == Screen::Editor)
                         playedChartPath = std::filesystem::path(editorChartPath);
                     else if (const auto* picked = libraryUi.Selected(library))
@@ -1238,7 +1307,7 @@ int main(int argc, char** argv) try {
                 displayedResultBackgroundPath=playedBackgroundPath;
                 gameSession.Stop(customChart);
                 gameSession.ClearReplay();
-            } else if (!alreadyCompleted && sessionCompleted) {
+            } else if (!alreadyCompleted && sessionCompleted && !onlineRun) {
                 const auto scoredTransport=playActions.Transport(now);
                 locus::app::CompletedRunContext completion{
                     true, gameSession.IsEditorTest(), playCameFromEditor,
@@ -1461,6 +1530,10 @@ int main(int argc, char** argv) try {
                     );
     }
 
+    if(onlineRun) {
+        gameSession.Stop(true);localSong.Shutdown();songBackground.Shutdown();
+        onlineAccount->ReturnOnlineLaunch(onlineRun);
+    }
     onlineAccount.reset(); // Cancel and join before destroying the UI/window.
     playerSummary.CancelAndJoin();
     historyReader.CancelAndJoin(); // Both readers finish before teardown.

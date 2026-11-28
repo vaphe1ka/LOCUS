@@ -25,6 +25,27 @@ const char* Status(online::FetchStatus s) {
     }
     return "Request failed";
 }
+using LP=account::LaunchPhase;
+bool LaunchActive(LP phase){
+    return phase==LP::QueuedPrepare||phase==LP::Preparing||phase==LP::QueuedIssue||
+        phase==LP::Issuing||phase==LP::Ready||phase==LP::Retryable||phase==LP::Taken;
+}
+const char* AttemptStatus(online::AttemptStatus status) {
+    using S=online::AttemptStatus;
+    switch(status){
+    case S::Success:return "Ready";
+    case S::Cancelled:return "Cancelled";
+    case S::Unauthorized:return "Authorization required";
+    case S::Unavailable:return "Revision unavailable";
+    case S::Conflict:return "Attempt conflict";
+    case S::RateLimited:return "Server busy";
+    case S::TransportFailed:return "Network request failed";
+    case S::InvalidResponse:return "Invalid attempt receipt";
+    case S::NotIssued:return "Attempt no longer usable";
+    case S::InvalidRequest:return "Invalid attempt request";
+    }
+    return "Attempt failed";
+}
 std::string Stars(double stars) {
     std::ostringstream out; out<<std::fixed<<std::setprecision(2)<<stars;
     return out.str();
@@ -32,22 +53,25 @@ std::string Stars(double stars) {
 }
 void NativeCatalogUi::Attach(Rml::ElementDocument* document) {
     document_=document; page_.reset(); selected_.clear(); owner_.clear();
-    catalog_={};fetch_={};signedIn_=false;pending_={};
-    sessionRevision_=catalogRevision_=fetchRevision_=~std::uint64_t(0);
+    catalog_={};fetch_={};launch_={};playbackError_.clear();signedIn_=false;pending_={};
+    sessionRevision_=catalogRevision_=fetchRevision_=launchRevision_=~std::uint64_t(0);
     if(document_) {
         if(auto* e=document_->GetElementById("online-rows")) e->SetInnerRML("");
     }
 }
 bool NativeCatalogUi::Sync(const account::SessionView& session,const account::CatalogView& catalog,
-                           const account::MapFetchView& fetch) {
+                           const account::MapFetchView& fetch,const account::LaunchView& launch,std::string_view playbackError) {
     if(!document_) return false;
-    if(sessionRevision_==session.revision&&catalogRevision_==catalog.revision&&fetchRevision_==fetch.revision) return false;
+    if(sessionRevision_==session.revision&&catalogRevision_==catalog.revision&&fetchRevision_==fetch.revision&&
+        launchRevision_==launch.revision&&playbackError_==playbackError) return false;
     sessionRevision_=session.revision;catalogRevision_=catalog.revision;fetchRevision_=fetch.revision;
+    launchRevision_=launch.revision;playbackError_=std::string(playbackError);
     const auto owner=session.player?session.player->id:std::string{};
     signedIn_=session.phase==account::SessionPhase::SignedIn&&!owner.empty();
     const bool sameOwner=!owner.empty()&&owner==catalog.playerId;
     catalog_=sameOwner?catalog:account::CatalogView{};
     fetch_=(!owner.empty()&&owner==fetch.playerId)?fetch:account::MapFetchView{};
+    launch_=(!owner.empty()&&owner==launch.playerId)?launch:account::LaunchView{};
     auto page=sameOwner?catalog.page:nullptr;
     if(owner!=owner_){selected_.clear();owner_=owner;}
     if(page!=page_) {
@@ -80,7 +104,8 @@ void NativeCatalogUi::Details() {
     const online::CatalogEntry* row=nullptr;
     if(page_) for(const auto& e:page_->items)if(e.revisionId==selected_){row=&e;break;}
     const bool catalogBusy=Busy(catalog_.phase), mapBusy=Busy(fetch_.phase);
-    const bool allowed=signedIn_&&!catalogBusy&&!mapBusy;
+    const bool launchBusy=LaunchActive(launch_.phase);
+    const bool allowed=signedIn_&&!catalogBusy&&!mapBusy&&!launchBusy;
     std::string catalogStatus;
     if(!signedIn_) catalogStatus="Account unavailable or refreshing";
     else if(catalogBusy) catalogStatus="Loading catalog...";
@@ -96,12 +121,25 @@ void NativeCatalogUi::Details() {
     text("online-ranked",row?(row->ranked?"RANKED":"UNRANKED"):"");
     text("online-id",row?row->revisionId:"");
     const bool supported=row&&row->difficultyVersion==core::kChartDifficultyVersion;
-    std::string status="Gameplay preparation not available yet";
+    std::string status="PLAY (NM) downloads and prepares the revision";
     if(mapBusy)status="Downloading / validating...";
     else if(row&&row->revisionId==fetch_.revisionId&&fetch_.phase==Phase::Succeeded)status="Installed — verified archive";
     else if(row&&row->revisionId==fetch_.revisionId&&(fetch_.phase==Phase::Failed||fetch_.phase==Phase::Cancelled))status=Status(fetch_.status);
     else if(row&&!supported)status="Unsupported difficulty version";
+    if(!playbackError_.empty())status=playbackError_;
+    switch(launch_.phase){
+    case LP::QueuedPrepare:case LP::Preparing:status="Preparing verified revision...";break;
+    case LP::QueuedIssue:case LP::Issuing:status="Requesting server attempt...";break;
+    case LP::Ready:status="Starting game...";break;
+    case LP::Retryable:status=std::string(AttemptStatus(launch_.attemptStatus))+" / retry same attempt";break;
+    case LP::Failed:status=launch_.preparationStatus!=online::FetchStatus::Success?
+        Status(launch_.preparationStatus):AttemptStatus(launch_.attemptStatus);break;
+    default:break;
+    }
     text("online-install-status",status);
+    text("online-play-label",launch_.phase==LP::Retryable?"RETRY":"PLAY (NM)");
+    disable("online-play",!(allowed&&supported)&&!(signedIn_&&launch_.phase==LP::Retryable));
+    disable("online-cancel-launch",!launchBusy||launch_.phase==LP::Taken);
     disable("online-first",!allowed);
     disable("online-next",!allowed||!page_||page_->next.empty());
     disable("online-cancel-page",!catalogBusy);
@@ -130,7 +168,9 @@ void NativeCatalogUi::Click(Rml::Element* target) {
     else if(action=="online-cancel-page")type=CatalogAction::CancelPage;
     else if(action=="online-download"&&!selected_.empty())type=CatalogAction::Download;
     else if(action=="online-cancel-map")type=CatalogAction::CancelMap;
-    pending_={type,selected_,catalog_.revision};
+    else if(action=="online-play")type=launch_.phase==LP::Retryable?CatalogAction::RetryLaunch:CatalogAction::Play;
+    else if(action=="online-cancel-launch")type=CatalogAction::CancelLaunch;
+    pending_={type,selected_,catalog_.revision,launch_.revision};
 }
 CatalogCommand NativeCatalogUi::TakeCommand(){
     auto result=std::move(pending_);pending_={};return result;

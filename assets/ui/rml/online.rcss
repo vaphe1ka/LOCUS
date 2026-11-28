@@ -14,9 +14,9 @@
 .online-row .button-label { left:9dp; right:9dp; text-align:left; }
 .online-row.selected { border-color:#b5a4f3; background-color:#59517d; }
 #online-install-status { min-height:28dp; word-break:break-word; }
-#online-install-actions, #online-page-actions { display:flex; flex-direction:row; gap:6dp; flex-shrink:0; }
+#online-launch-actions, #online-install-actions, #online-page-actions { display:flex; flex-direction:row; gap:6dp; flex-shrink:0; }
 #online-page-actions { padding:9dp 10dp; border-top:1dp #505571; }
-#online-install-actions button, #online-page-actions button { flex:1; min-width:0; height:38dp; font-size:11dp; padding:0; }
+#online-launch-actions button, #online-install-actions button, #online-page-actions button { flex:1; min-width:0; height:38dp; font-size:11dp; padding:0; }
 @media (max-width:750dp) {
   #online-workspace { gap:8dp; padding:8dp; }
   #online-details { flex-basis:40%; padding:8dp; }
