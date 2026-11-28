@@ -107,7 +107,7 @@ target_include_directories(locus_https_transport PUBLIC "${PROJECT_SOURCE_DIR}/s
 set_target_properties(locus_https_transport PROPERTIES CXX_EXTENSIONS OFF)
 if(WIN32)
     target_sources(locus_https_transport PRIVATE src/app/https_transport_win32.cpp)
-    target_link_libraries(locus_https_transport PRIVATE winhttp)
+    target_link_libraries(locus_https_transport PRIVATE winhttp bcrypt)
 endif()
 if(MSVC)
     target_compile_options(locus_https_transport PRIVATE /W4 /permissive- /utf-8)

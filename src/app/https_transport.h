@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,13 +20,22 @@ bool ValidRequestPath(std::string_view path);
 bool ValidBearer(std::string_view token);
 std::string FormEncode(std::string_view value);
 
-enum class HttpError { None, InvalidInput, Cancelled, TimedOut, Transport, Redirect, ResponseTooLarge, UnsupportedEncoding };
+enum class HttpError { None, InvalidInput, Cancelled, TimedOut, Transport, Redirect, ResponseTooLarge, UnsupportedEncoding, InvalidResponse, IntegrityMismatch, LocalIo };
 struct HttpResult {
     HttpError error = HttpError::Transport;
     unsigned int status = 0;
     std::string body;
     std::string contentType;
 };
+
+// Independent expected identity from authenticated revision metadata.
+// The file is a private staging path, not an installed song.
+inline constexpr std::uint64_t MaxDownloadBytes = 320ULL * 1024 * 1024;
+struct DownloadIdentity {
+    std::uint64_t bytes = 0;
+    std::string sha256;
+};
+bool ValidDownloadIdentity(const DownloadIdentity& identity);
 
 #ifdef _WIN32
 // Single-owner synchronous transport, for a background account/network worker.
@@ -41,12 +51,20 @@ public:
                    std::size_t maxResponse, const std::atomic_bool& cancel);
     HttpResult PostForm(std::string_view path, std::string_view encodedForm,
                         std::size_t maxResponse, const std::atomic_bool& cancel);
+    // On success (None, 200), a new verified file exists at destination.
+    // Never replaces an existing file. The caller exclusively owns the
+    // staging directory and handles crash-leftovers before installation.
+    HttpResult Download(std::string_view path, std::string_view bearer,
+                        const DownloadIdentity& expected,
+                        const std::filesystem::path& destination,
+                        const std::atomic_bool& cancel);
 private:
     struct Impl;
+    struct DownloadTarget;
     explicit HttpsTransport(std::unique_ptr<Impl> impl);
     HttpResult Request(bool post, std::string_view path, std::string_view bearer,
                        std::string_view body, std::size_t maxResponse,
-                       const std::atomic_bool& cancel);
+                       const std::atomic_bool& cancel, const DownloadTarget* download = nullptr);
     std::unique_ptr<Impl> impl_;
 };
 #endif

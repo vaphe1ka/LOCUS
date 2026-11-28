@@ -1,5 +1,9 @@
 #include "app/https_transport.h"
 #include <cstdlib>
+#include <fstream>
+#include <filesystem>
+#include <thread>
+#include <chrono>
 #include <iostream>
 #include <string>
 using namespace locus::app::net;
@@ -27,8 +31,13 @@ int main(int argc, char** argv) {
         Check(!ValidBearer(bad), "invalid bearer");
     Check(FormEncode("a +&=%/") == "a+%2B%26%3D%25%2F", "form encoding");
     Check(FormEncode("\xC3\xA9") == "%C3%A9", "UTF-8 form encoding");
+    const DownloadIdentity tiny{3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"};
+    Check(ValidDownloadIdentity(tiny), "valid download identity");
+    Check(!ValidDownloadIdentity({0, tiny.sha256}), "empty download identity");
+    Check(!ValidDownloadIdentity({MaxDownloadBytes + 1, tiny.sha256}), "oversized download identity");
+    Check(!ValidDownloadIdentity({3, std::string(64, 'A')}), "invalid digest accepted");
 #ifdef _WIN32
-    if (argc == 3) {
+    if (argc == 5) {
         std::atomic_bool cancel{false};
         auto client = HttpsTransport::Open(argv[1]);
         auto untrusted = HttpsTransport::Open(argv[2]);
@@ -48,7 +57,58 @@ int main(int argc, char** argv) {
         Check(result.error == HttpError::None && result.status == 403, "HTTP status lost");
         result = untrusted->Get("/ok", "fixture.token", 64, cancel);
         Check(result.error == HttpError::Transport, "untrusted TLS accepted");
+        const auto folder = std::filesystem::u8path(argv[3]);
+        const auto target = folder / std::filesystem::u8path("Проверено.locuspack");
+        const DownloadIdentity large{5ULL * 1024 * 1024, argv[4]};
+        Check(ValidDownloadIdentity(large), "large identity");
+        result = client->Download("/binary", "fixture.token", large, target, cancel);
+        Check(result.error == HttpError::None && result.status == 200 && result.body.empty() &&
+              std::filesystem::file_size(target) == large.bytes, "streamed download");
+        {
+            std::ifstream file(target, std::ios::binary);
+            char c = 0;
+            while (file.get(c)) Check(c == 'x', "downloaded bytes differ");
+            Check(file.eof(), "download read");
+        }
+        result = client->Download("/binary", "fixture.token", large, target, cancel);
+        Check(result.error == HttpError::LocalIo && std::filesystem::file_size(target) == large.bytes,
+              "existing file replaced");
+        const auto failed = folder / "failed.locuspack";
+        auto reject = [&](const char* path, HttpError expected) {
+            const auto response = client->Download(path, "fixture.token", tiny, failed, cancel);
+            Check(response.error == expected && !std::filesystem::exists(failed), path);
+        };
+        reject("/binary-wrong-bytes", HttpError::IntegrityMismatch);
+        reject("/binary-wrong-hash", HttpError::InvalidResponse);
+        reject("/binary-wrong-size", HttpError::InvalidResponse);
+        reject("/binary-no-hash", HttpError::InvalidResponse);
+        reject("/binary-duplicate", HttpError::InvalidResponse);
+        reject("/binary-encoded", HttpError::UnsupportedEncoding);
+        reject("/binary-type", HttpError::InvalidResponse);
+        reject("/redirect", HttpError::Redirect);
+        result = client->Download("/denied", "fixture.token", tiny, failed, cancel);
+        Check(result.error == HttpError::None && result.status == 403 && !std::filesystem::exists(failed),
+              "error downloaded");
+        result = client->Download("/binary-short", "fixture.token", tiny, failed, cancel);
+        Check(result.error != HttpError::None && !std::filesystem::exists(failed), "truncated download");
+        result = untrusted->Download("/binary", "fixture.token", large, failed, cancel);
+        Check(result.error == HttpError::Transport && !std::filesystem::exists(failed), "untrusted download");
+        // Cancel a live transfer after the first chunk. The blocking read has
+        // a finite WinHTTP timeout; no partial file may survive normal exit.
+        std::thread stop([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            cancel.store(true);
+        });
+        result = client->Download("/binary-slow", "fixture.token", large, failed, cancel);
+        stop.join();
+        Check(result.error == HttpError::Cancelled && !std::filesystem::exists(failed), "live cancellation");
         cancel.store(true);
+        Check(client->Download("/binary", "fixture.token", large, failed, cancel).error == HttpError::Cancelled &&
+              !std::filesystem::exists(failed), "pre-cancelled download");
+        Check(client->Download("/binary", "fixture.token", {0, large.sha256}, failed, cancel).error ==
+              HttpError::InvalidInput, "invalid download size");
+        Check(client->Download("/binary", {}, large, failed, cancel).error == HttpError::InvalidInput,
+              "anonymous binary transfer");
         Check(client->Get("/ok", {}, 64, cancel).error == HttpError::Cancelled, "cancelled request");
         Check(client->Get("//evil.example", {}, 64, cancel).error == HttpError::InvalidInput, "absolute target accepted");
     }

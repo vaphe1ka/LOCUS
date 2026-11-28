@@ -70,6 +70,14 @@ bool ValidBearer(std::string_view token) {
     return data;
 }
 
+bool ValidDownloadIdentity(const DownloadIdentity& identity) {
+    if (identity.bytes == 0 || identity.bytes > MaxDownloadBytes || identity.sha256.size() != 64)
+        return false;
+    for (char c : identity.sha256)
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    return true;
+}
+
 std::string FormEncode(std::string_view value) {
     constexpr char hex[] = "0123456789ABCDEF";
     std::string encoded;

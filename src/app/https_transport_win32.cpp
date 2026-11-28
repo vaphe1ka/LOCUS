@@ -3,6 +3,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <winhttp.h>
+#include <bcrypt.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -30,12 +31,76 @@ HttpResult Failure(HttpError error) { return {error, 0, {}, {}}; }
 HttpResult LastFailure() {
     return Failure(GetLastError() == ERROR_WINHTTP_TIMEOUT ? HttpError::TimedOut : HttpError::Transport);
 }
+// An exclusive new staging file. Delete by handle on every normal failure
+// (including cancellation), never unlink a path which we did not create.
+struct DownloadFile {
+    HANDLE value = INVALID_HANDLE_VALUE;
+    bool keep = false;
+    ~DownloadFile() {
+        if (value == INVALID_HANDLE_VALUE) return;
+        if (!keep) {
+            FILE_DISPOSITION_INFO disposition{};
+            disposition.DeleteFile = TRUE;
+            SetFileInformationByHandle(value, FileDispositionInfo, &disposition, sizeof(disposition));
+        }
+        CloseHandle(value);
+    }
+    bool Open(const std::filesystem::path& path) {
+        value = CreateFileW(path.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW,
+                            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        if (value == INVALID_HANDLE_VALUE || GetFileType(value) != FILE_TYPE_DISK) return false;
+        // Mark the file for deletion while it is incomplete. A process
+        // crash also closes the handle. Clear only after verified flush.
+        FILE_DISPOSITION_INFO disposition{};
+        disposition.DeleteFile = TRUE;
+        return SetFileInformationByHandle(value, FileDispositionInfo, &disposition, sizeof(disposition)) != FALSE;
+    }
+    bool Write(const char* data, DWORD count) {
+        DWORD written = 0;
+        return WriteFile(value, data, count, &written, nullptr) && written == count;
+    }
+    bool Commit() {
+        if (!FlushFileBuffers(value)) return false;
+        FILE_DISPOSITION_INFO disposition{};
+        disposition.DeleteFile = FALSE;
+        if (!SetFileInformationByHandle(value, FileDispositionInfo, &disposition, sizeof(disposition))) return false;
+        keep = true;
+        return true;
+    }
+};
+
+// Windows CNG: incremental SHA-256 without whole-object allocation.
+struct DownloadHash {
+    BCRYPT_ALG_HANDLE algorithm = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    ~DownloadHash() {
+        if (hash) BCryptDestroyHash(hash);
+        if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
+    }
+    bool Open() {
+        return BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0 &&
+            BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0) >= 0;
+    }
+    bool Add(char* data, DWORD count) {
+        return BCryptHashData(hash, reinterpret_cast<PUCHAR>(data), count, 0) >= 0;
+    }
+    bool Finish(std::string_view expected) {
+        std::array<unsigned char, 32> bytes{};
+        if (BCryptFinishHash(hash, bytes.data(), static_cast<ULONG>(bytes.size()), 0) < 0) return false;
+        constexpr char hex[] = "0123456789abcdef";
+        for (std::size_t i = 0; i < bytes.size(); ++i)
+            if (expected[2*i] != hex[bytes[i] >> 4] || expected[2*i+1] != hex[bytes[i] & 15]) return false;
+        return true;
+    }
+};
+
 // Query an optional, bounded ASCII response header. Reject malformed values.
-bool Header(HINTERNET request, DWORD query, std::string& value) {
+bool Header(HINTERNET request, DWORD query, std::string& value,
+            LPCWSTR name = WINHTTP_HEADER_NAME_BY_INDEX, bool unique = false) {
     std::array<wchar_t, 512> buffer{};
-    DWORD bytes = static_cast<DWORD>(sizeof(buffer));
-    if (!WinHttpQueryHeaders(request, query, WINHTTP_HEADER_NAME_BY_INDEX,
-                             buffer.data(), &bytes, WINHTTP_NO_HEADER_INDEX)) {
+    DWORD bytes = static_cast<DWORD>(sizeof(buffer)), index = 0;
+    if (!WinHttpQueryHeaders(request, query, name,
+                             buffer.data(), &bytes, unique ? &index : WINHTTP_NO_HEADER_INDEX)) {
         return GetLastError() == ERROR_WINHTTP_HEADER_NOT_FOUND;
     }
     if (bytes % sizeof(wchar_t) != 0 || bytes >= sizeof(buffer)) return false;
@@ -44,10 +109,20 @@ bool Header(HINTERNET request, DWORD query, std::string& value) {
         if (c < 0x20 || c > 0x7e) return false;
         value.push_back(static_cast<char>(c));
     }
+    if (unique) {
+        // A second field is ambiguous, even if it has the same value.
+        bytes = static_cast<DWORD>(sizeof(buffer));
+        if (WinHttpQueryHeaders(request, query, name, buffer.data(), &bytes, &index) ||
+            GetLastError() != ERROR_WINHTTP_HEADER_NOT_FOUND) return false;
+    }
     return true;
 }
 }
 
+struct HttpsTransport::DownloadTarget {
+    const DownloadIdentity& expected;
+    const std::filesystem::path& destination;
+};
 struct HttpsTransport::Impl {
     Handle session;
     Handle connection;
@@ -89,15 +164,26 @@ HttpResult HttpsTransport::PostForm(std::string_view path, std::string_view enco
                                     std::size_t maxResponse, const std::atomic_bool& cancel) {
     return Request(true, path, {}, encodedForm, maxResponse, cancel);
 }
+HttpResult HttpsTransport::Download(std::string_view path, std::string_view bearer,
+                                    const DownloadIdentity& expected,
+                                    const std::filesystem::path& destination,
+                                    const std::atomic_bool& cancel) {
+    if (!ValidDownloadIdentity(expected) || !ValidBearer(bearer) ||
+        destination.empty() || !destination.is_absolute() || !destination.has_filename())
+        return Failure(HttpError::InvalidInput);
+    const DownloadTarget target{expected, destination};
+    return Request(false, path, bearer, {}, 0, cancel, &target);
+}
+
 HttpResult HttpsTransport::Request(bool post, std::string_view path, std::string_view bearer,
                                    std::string_view body, std::size_t maxResponse,
-                                   const std::atomic_bool& cancel) {
+                                   const std::atomic_bool& cancel, const DownloadTarget* download) {
     if (!ValidRequestPath(path) || (!bearer.empty() && !ValidBearer(bearer)) ||
-        maxResponse == 0 || maxResponse > MaxBody || body.size() > 65536 ||
+        (!download && (maxResponse == 0 || maxResponse > MaxBody)) || body.size() > 65536 ||
         (post && body.empty())) return Failure(HttpError::InvalidInput);
     for (unsigned char c : body)
         if (c < 0x21 || c > 0x7e) return Failure(HttpError::InvalidInput);
-    const auto deadline = Clock::now() + 20s;
+    const auto deadline = Clock::now() + (download ? 180s : 20s);
     auto stopped = [&]() -> HttpError {
         if (cancel.load(std::memory_order_relaxed)) return HttpError::Cancelled;
         if (Clock::now() >= deadline) return HttpError::TimedOut;
@@ -118,7 +204,8 @@ HttpResult HttpsTransport::Request(bool post, std::string_view path, std::string
         !Option(r, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, 10000))
         return LastFailure();
 
-    std::wstring headers = L"Accept: application/json\r\nAccept-Encoding: identity\r\nCache-Control: no-store\r\n";
+    std::wstring headers = download ? L"Accept: application/octet-stream\r\n" : L"Accept: application/json\r\n";
+    headers += L"Accept-Encoding: identity\r\nCache-Control: no-store\r\n";
     if (post) headers += L"Content-Type: application/x-www-form-urlencoded\r\n";
     if (!bearer.empty()) headers += L"Authorization: Bearer " + WideAscii(bearer) + L"\r\n";
     const auto size = static_cast<DWORD>(body.size());
@@ -137,9 +224,47 @@ HttpResult HttpsTransport::Request(bool post, std::string_view path, std::string
 
     HttpResult result{HttpError::None, status, {}, {}};
     std::string encoding;
-    if (!Header(r, WINHTTP_QUERY_CONTENT_ENCODING, encoding) ||
+    if (!Header(r, WINHTTP_QUERY_CONTENT_ENCODING, encoding, WINHTTP_HEADER_NAME_BY_INDEX, download != nullptr) ||
         (!encoding.empty() && encoding != "identity")) return Failure(HttpError::UnsupportedEncoding);
-    if (!Header(r, WINHTTP_QUERY_CONTENT_TYPE, result.contentType)) return Failure(HttpError::Transport);
+    if (!Header(r, WINHTTP_QUERY_CONTENT_TYPE, result.contentType, WINHTTP_HEADER_NAME_BY_INDEX, download != nullptr))
+        return Failure(HttpError::Transport);
+    if (download) {
+        // Error responses have no file and no buffered body.
+        if (status != 200) return result;
+        std::string length, digest, transfer;
+        if (result.contentType != "application/octet-stream" ||
+            !Header(r, WINHTTP_QUERY_CONTENT_LENGTH, length, WINHTTP_HEADER_NAME_BY_INDEX, true) ||
+            !Header(r, WINHTTP_QUERY_CUSTOM, digest, L"X-Content-SHA256", true) ||
+            !Header(r, WINHTTP_QUERY_TRANSFER_ENCODING, transfer, WINHTTP_HEADER_NAME_BY_INDEX, true) ||
+            !transfer.empty() || length != std::to_string(download->expected.bytes) ||
+            digest != download->expected.sha256)
+            return Failure(HttpError::InvalidResponse);
+
+        DownloadHash hash;
+        if (!hash.Open()) return Failure(HttpError::IntegrityMismatch);
+        DownloadFile file;
+        if (!file.Open(download->destination)) return Failure(HttpError::LocalIo);
+        std::array<char, 65536> buffer{};
+        std::uint64_t total = 0;
+        while (true) {
+            if (auto error = stopped(); error != HttpError::None) return Failure(error);
+            DWORD received = 0;
+            const auto want = static_cast<DWORD>(std::min<std::uint64_t>(
+                buffer.size(), download->expected.bytes - total + 1));
+            if (!WinHttpReadData(r, buffer.data(), want, &received)) return LastFailure();
+            if (auto error = stopped(); error != HttpError::None) return Failure(error);
+            if (!received) break;
+            if (received > download->expected.bytes - total) return Failure(HttpError::ResponseTooLarge);
+            if (!hash.Add(buffer.data(), received)) return Failure(HttpError::IntegrityMismatch);
+            if (!file.Write(buffer.data(), received)) return Failure(HttpError::LocalIo);
+            total += received;
+        }
+        if (total != download->expected.bytes || !hash.Finish(download->expected.sha256))
+            return Failure(HttpError::IntegrityMismatch);
+        if (auto error = stopped(); error != HttpError::None) return Failure(error);
+        if (!file.Commit()) return Failure(HttpError::LocalIo);
+        return result;
+    }
     std::array<char, 8192> buffer{};
     while (true) {
         if (auto error = stopped(); error != HttpError::None) return Failure(error);

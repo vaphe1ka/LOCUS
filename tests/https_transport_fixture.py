@@ -1,5 +1,7 @@
 """Windows-only local TLS smoke. No external network or production credentials."""
 import http.server
+import hashlib
+import time
 from pathlib import Path
 import ssl
 import subprocess
@@ -10,6 +12,9 @@ import threading
 exe = Path(sys.argv[1]).resolve()
 openssl = sys.argv[2]
 seen = []
+large = b'x' * (5 * 1024 * 1024)
+large_hash = hashlib.sha256(large).hexdigest()
+tiny_hash = hashlib.sha256(b'abc').hexdigest()
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -25,7 +30,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         seen.append(self.path)
-        if self.path == "/ok":
+        if self.path.startswith("/binary"):
+            assert self.headers.get("Authorization") == "Bearer fixture.token"
+            assert self.headers.get("Accept") == "application/octet-stream"
+            assert self.headers.get("Accept-Encoding") == "identity"
+            data = large if self.path in ("/binary", "/binary-slow") else b"abc"
+            digest = large_hash if data is large else tiny_hash
+            if self.path == "/binary-wrong-bytes":
+                data = b"xyz"
+            if self.path == "/binary-wrong-hash":
+                digest = "0" * 64
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json" if self.path == "/binary-type" else "application/octet-stream")
+            self.send_header("Content-Length", str(len(data) + (1 if self.path == "/binary-wrong-size" else 0)))
+            if self.path != "/binary-no-hash":
+                self.send_header("X-Content-SHA256", digest)
+            if self.path == "/binary-duplicate":
+                self.send_header("X-Content-SHA256", digest)
+            if self.path == "/binary-encoded":
+                self.send_header("Content-Encoding", "gzip")
+            self.end_headers()
+            try:
+                if self.path == "/binary-short":
+                    self.wfile.write(data[:1])
+                elif self.path == "/binary-slow":
+                    self.wfile.write(data[:65536])
+                    self.wfile.flush()
+                    time.sleep(1.5)
+                    self.wfile.write(data[65536:])
+                else:
+                    self.wfile.write(data)
+            except (OSError, ssl.SSLError):
+                pass  # Client deliberately rejects or cancels the response.
+        elif self.path == "/ok":
             self.reply(200 if self.headers.get("Authorization") == "Bearer fixture.token" else 403)
         elif self.path == "/redirect":
             self.reply(302, headers=[("Location", "/must-not-follow")])
@@ -75,9 +112,16 @@ with tempfile.TemporaryDirectory() as tmp:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             threads.append(thread)
-        subprocess.run([str(exe), *[f"https://127.0.0.1:{s.server_port}" for s in servers]],
-                       check=True, timeout=90)
-        assert seen == ["/ok", "/form", "/redirect", "/large", "/encoded", "/denied"], seen
+        destination = root / "maps"
+        destination.mkdir()
+        subprocess.run([str(exe), *[f"https://127.0.0.1:{s.server_port}" for s in servers],
+                        str(destination), large_hash], check=True, timeout=90)
+        assert seen == ["/ok", "/form", "/redirect", "/large", "/encoded", "/denied",
+                        "/binary", "/binary", "/binary-wrong-bytes", "/binary-wrong-hash",
+                        "/binary-wrong-size", "/binary-no-hash", "/binary-duplicate", "/binary-encoded",
+                        "/binary-type", "/redirect", "/denied", "/binary-short", "/binary-slow"], seen
+        assert list(destination.iterdir()) == [destination / "Проверено.locuspack"]
+        assert (destination / "Проверено.locuspack").read_bytes() == large
     finally:
         for server in servers:
             server.shutdown()
@@ -86,4 +130,4 @@ with tempfile.TemporaryDirectory() as tmp:
             thread.join(timeout=5)
         if fingerprint:
             run("certutil", "-f", "-delstore", "Root", fingerprint)
-print("WinHTTP TLS, redirect and response limits passed.")
+print("WinHTTP TLS, redirect, bounded responses and verified streaming downloads passed.")
