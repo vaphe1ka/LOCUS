@@ -1,9 +1,16 @@
 #include "app/account_session.h"
+#include "app/song_archive.h"
+#include "core/performance.h"
+#include <fstream>
+#include <filesystem>
 #include <cstdlib>
 #include <iostream>
 #include <thread>
 
 using namespace locus::app::account;
+namespace app=locus::app;
+namespace core=locus::core;
+namespace fs=std::filesystem;
 namespace online = locus::app::online;
 using namespace std::chrono_literals;
 namespace {
@@ -11,6 +18,44 @@ void Check(bool ok, const char* message) {
     if (!ok) { std::cerr << message << '\n'; std::exit(1); }
 }
 using Clock = std::chrono::steady_clock;
+struct LaunchFixture {
+    fs::path root,store,archive;
+    online::Revision revision;
+    LaunchFixture() {
+        root=fs::temp_directory_path()/("locus-launch-"+std::to_string(Clock::now().time_since_epoch().count()));
+        Check(fs::create_directory(root),"launch root");
+        auto source=root/"source";fs::create_directory(source);
+        store=root/"store";archive=root/"map.locuspack";
+        app::SongSetManifest manifest;
+        manifest.id="launch-fixture";manifest.title="Song";manifest.audioFile="song.wav";
+        manifest.bpm=120;manifest.tempoMap={{0,120}};
+        core::LoadedChart chart;
+        chart.title="Hard";chart.difficultyId=std::string(32,'a');chart.audioPath=manifest.audioFile;
+        chart.route.tempoMap=manifest.tempoMap;
+        chart.route.turns={{2,core::Heading::UpRight,1000},{4,core::Heading::Left,2000}};
+        std::string error,m,c;
+        const auto write=[](const fs::path& path,const std::string& bytes){
+            std::ofstream file(path,std::ios::binary);file<<bytes;file.close();return bool(file);
+        };
+        Check(app::EncodeSongSetManifest(manifest,m,error)&&core::SerializeChartJson(chart,c,error)&&
+            write(source/"set.locus.json",m)&&write(source/"song.wav","abc")&&write(source/"hard.json",c),"launch fixture");
+        app::PackageRevisionContent content;app::ContentDigest digest;
+        Check(app::DescribePackageRevision(source,content,error)&&
+            app::ExportSongSetArchive(source,{source/"hard.json"},archive,error)&&
+            app::HashContentFile(archive,app::kMaxPackageBytes,digest,error),"launch archive");
+        const auto& d=content.difficulties.at(chart.difficultyId);
+        revision={"10000000-0000-0000-0000-000000000001","20000000-0000-0000-0000-000000000001",
+            "30000000-0000-0000-0000-000000000001","40000000-0000-0000-0000-000000000001",chart.difficultyId,
+            d.gameplaySha256,content.manifest.sha256,d.file.sha256,content.audio.sha256,
+            {digest.bytes,digest.sha256},3000,core::kChartDifficultyVersion};
+    }
+    ~LaunchFixture(){std::error_code ec;fs::remove_all(root,ec);}
+    bool Empty() const {
+        std::error_code ec;
+        const bool empty=fs::is_empty(store/"staging",ec);
+        return !ec&&empty;
+    }
+};
 struct Control {
     std::atomic_bool entered{false}, release{false};
     std::atomic_int logins{0}, refreshes{0}, revokes{0}, restores{0}, remembers{0}, forgets{0};
@@ -18,6 +63,12 @@ struct Control {
     std::atomic_bool mapEntered{false}, mapRelease{false}, mapCancelled{false};
     std::atomic_int mapCalls{0};
     bool blockMap = false;
+    LaunchFixture* fixture=nullptr;
+    std::atomic_int prepares{0},issues{0},keys{0};
+    std::atomic_bool prepareEntered{false},prepareRelease{false},issueEntered{false},issueRelease{false};
+    bool blockPrepare=false,blockIssue=false,failFirstIssue=false,wrongReceipt=false;
+    std::vector<online::AttemptRequest> requests; // inspect after terminal synchronized snapshot
+
     std::atomic_bool catalogEntered{false}, catalogRelease{false}, catalogCancelled{false};
     std::atomic_int catalogCalls{0};
     bool blockCatalog=false;
@@ -64,9 +115,43 @@ public:
         online::CatalogEntry row;
         row.revisionId=after.empty()?"10000000-0000-0000-0000-000000000001":
             "10000000-0000-0000-0000-000000000002";
+        row.difficultyVersion=core::kChartDifficultyVersion;
         page.items.push_back(row);
         if(after.empty()) page.next=row.revisionId;
         return {online::FetchStatus::Success,std::move(page)};
+    }
+    online::PrepareResult PrepareMap(const Session& current,std::string_view id,
+                                     const std::atomic_bool&) override {
+        Check(c.fixture&&current.player.id=="player-a"&&id==c.fixture->revision.revisionId,"prepare binding");
+        ++c.prepares;
+        c.prepareEntered=true;
+        while(c.blockPrepare&&!c.prepareRelease.load())std::this_thread::sleep_for(1ms);
+        std::unique_ptr<online::PreparedRevision> lease;
+        std::string error;
+        Check(online::InstallRevision(c.fixture->store,c.fixture->revision,c.fixture->archive,error,nullptr,&lease),
+            "fixture lease");
+        return {online::FetchStatus::Success,std::move(lease)};
+    }
+    std::optional<std::string> NewAttemptRequestId() override {
+        return "60000000-0000-4000-8000-00000000000"+std::to_string(++c.keys);
+    }
+    online::AttemptResult Issue(const Session& current,const online::AttemptRequest& request,
+                                const std::atomic_bool&) override {
+        Check(current.player.id=="player-a","issue owner");
+        c.requests.push_back(request);
+        const int count=++c.issues;
+        c.issueEntered=true;
+        while(c.blockIssue&&!c.issueRelease.load())std::this_thread::sleep_for(1ms);
+        if(c.failFirstIssue&&count==1)return {online::AttemptStatus::TransportFailed,{}};
+        online::AttemptReceipt receipt;
+        receipt.request=request;
+        if(c.wrongReceipt)receipt.request.ratePercent=100;
+        receipt.id="70000000-0000-4000-8000-000000000001";
+        receipt.modSeed=1234;
+        receipt.judgementVersion=core::kJudgementRulesVersion;
+        receipt.difficultyVersion=core::kChartDifficultyVersion;
+        receipt.performanceVersion=core::kPerformanceVersion;
+        return {online::AttemptStatus::Success,std::move(receipt)};
     }
     online::FetchStatus FetchMap(const Session& current,std::string_view id,
                                  const std::atomic_bool& cancel) override {
@@ -266,6 +351,72 @@ int main() {
                 "catalog cancellation");
         }
         Check(c.catalogCancelled,"catalog cancel flag");
+    }
+    {
+        LaunchFixture fixture;
+        Control c;c.fixture=&fixture;c.failFirstIssue=true;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(!manager.BeginOnlineLaunch(id,0,125,32),"anonymous launch");
+        Check(manager.BeginSignIn(),"login");Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginCatalog(),"catalog");
+        Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"launch catalog");
+        const auto page=manager.CatalogSnapshot().revision;
+        Check(!manager.BeginOnlineLaunch(id,page-1,125,32)&&!manager.BeginOnlineLaunch(id,page,100,64)&&
+            !manager.BeginOnlineLaunch(id,page,100,3),"stale or assisted launch");
+        Check(manager.BeginOnlineLaunch(id,page,125,32),"launch queued");
+        Until([&]{return manager.LaunchSnapshot().phase==LaunchPhase::Retryable;},"ambiguous failure");
+        const auto retry=manager.LaunchSnapshot();
+        Check(retry.attemptStatus==online::AttemptStatus::TransportFailed&&c.prepares==1&&c.keys==1&&
+            c.issues==1&&!manager.BeginCatalog()&&!manager.BeginMapFetch(id)&&
+            !manager.BeginOnlineLaunch(id,page,125,32)&&!manager.RetryOnlineLaunch(retry.revision-1),
+            "retry holds exact operation");
+        Check(manager.RetryOnlineLaunch(retry.revision),"retry");
+        Until([&]{return manager.LaunchSnapshot().phase==LaunchPhase::Ready;},"launch ready");
+        const auto ready=manager.LaunchSnapshot();
+        Check(c.prepares==1&&c.keys==1&&c.issues==2&&c.requests[0].requestId==c.requests[1].requestId&&
+            c.requests[0].gameplaySha256==c.requests[1].gameplaySha256&&c.requests[1].ratePercent==125,
+            "retry reuses key and verified resources");
+        Check(!manager.TakeOnlineLaunch(ready.revision-1),"stale take");
+        auto launch=manager.TakeOnlineLaunch(ready.revision);
+        Check(launch&&launch->PlayerId()=="player-a"&&launch->Map().Identity().revisionId==id&&
+            launch->Attempt().Mods().randomSeed==1234&&launch->Attempt().Mods().RatePercent()==125&&
+            !manager.TakeOnlineLaunch(ready.revision)&&!manager.BeginOnlineLaunch(id,page,125,32),
+            "one shot handoff");
+        const auto audio=launch->Map().Audio();
+        manager.SignOut();Wait(manager,SessionPhase::SignedOut);
+        Check(manager.LaunchSnapshot().phase==LaunchPhase::Idle&&fs::exists(audio),"logout preserves leased resources");
+        Check(manager.ReturnOnlineLaunch(launch)&&!launch,"return lease after logout");
+        Until([&]{return fixture.Empty();},"worker cleans returned resources");
+        Check(!fs::exists(audio),"stage removed");
+    }
+    for(bool duringIssue:{false,true}) for(bool logout:{false,true}) {
+        LaunchFixture fixture;Control c;c.fixture=&fixture;c.blockPrepare=!duringIssue;c.blockIssue=duringIssue;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(manager.BeginSignIn(),"login");Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginCatalog(),"catalog");
+        Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"catalog");
+        Check(manager.BeginOnlineLaunch(id,manager.CatalogSnapshot().revision,125,32),"launch");
+        Until([&]{return duringIssue?c.issueEntered.load():c.prepareEntered.load();},"operation entered");
+        if(logout)manager.SignOut();else manager.CancelOnlineLaunch();
+        c.prepareRelease=true;c.issueRelease=true;
+        if(logout)Wait(manager,SessionPhase::SignedOut);
+        else Until([&]{return manager.LaunchSnapshot().phase==LaunchPhase::Cancelled;},"cancelled launch");
+        Until([&]{return fixture.Empty();},"late resources cleaned");
+        Check(!manager.TakeOnlineLaunch(manager.LaunchSnapshot().revision)&&
+            c.issues==(duringIssue?1:0),"late launch cannot publish");
+    }
+    {
+        LaunchFixture fixture;Control c;c.fixture=&fixture;c.wrongReceipt=true;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(manager.BeginSignIn(),"login");Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginCatalog(),"catalog");
+        Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"catalog");
+        Check(manager.BeginOnlineLaunch(id,manager.CatalogSnapshot().revision,125,32),"launch");
+        Until([&]{return manager.LaunchSnapshot().phase==LaunchPhase::Retryable;},"mismatched response");
+        Check(manager.LaunchSnapshot().attemptStatus==online::AttemptStatus::InvalidResponse&&
+            !manager.TakeOnlineLaunch(manager.LaunchSnapshot().revision),"no mismatched attempt");
+        manager.CancelOnlineLaunch();
+        Until([&]{return fixture.Empty();},"discard retry resources");
     }
     for (bool wrongOwner : {false, true}) {
         Control c; c.due = true; c.wrongOwner = wrongOwner;

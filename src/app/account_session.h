@@ -1,6 +1,7 @@
 #pragma once
 #include "app/account_protocol.h"
 #include "app/online_catalog.h"
+#include "app/online_attempt.h"
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -20,6 +21,13 @@ public:
     virtual void Close() noexcept {}
     virtual SignInResult Refresh(const Session& current, const std::atomic_bool& cancel) = 0;
     virtual bool Revoke(const Session& current, const std::atomic_bool& cancel) = 0;
+    virtual online::PrepareResult PrepareMap(const Session&,std::string_view,const std::atomic_bool&) {
+        return {online::FetchStatus::Unavailable,{}};
+    }
+    virtual std::optional<std::string> NewAttemptRequestId() { return {}; }
+    virtual online::AttemptResult Issue(const Session&,const online::AttemptRequest&,const std::atomic_bool&) {
+        return {online::AttemptStatus::Unavailable,{}};
+    }
     virtual online::CatalogResult FetchCatalog(const Session&, std::string_view, const std::atomic_bool&) {
         return {online::FetchStatus::Unavailable,{}};
     }
@@ -57,6 +65,37 @@ struct CatalogView {
     std::uint64_t revision = 0;
 };
 
+enum class LaunchPhase { Idle, QueuedPrepare, Preparing, QueuedIssue, Issuing, Ready, Retryable,
+    Failed, Cancelled, Taken };
+struct LaunchView {
+    LaunchPhase phase=LaunchPhase::Idle;
+    std::string playerId, revisionId;
+    int ratePercent=100;
+    core::ModFlags flags=0;
+    online::FetchStatus preparationStatus=online::FetchStatus::Success;
+    online::AttemptStatus attemptStatus=online::AttemptStatus::Success;
+    std::uint64_t revision=0;
+};
+// One-shot capability. The application owns it after Take, and must return
+// it after stopping all audio/art consumers, before destroying the manager.
+// No credential or arbitrary mutable server request is carried to gameplay.
+class OnlineLaunch final {
+public:
+    const online::PreparedRevision& Map() const noexcept { return *map_; }
+    const online::AttemptReceipt& Attempt() const noexcept { return receipt_; }
+    const std::string& PlayerId() const noexcept { return playerId_; }
+    ~OnlineLaunch()=default;
+    OnlineLaunch(const OnlineLaunch&)=delete;
+    OnlineLaunch& operator=(const OnlineLaunch&)=delete;
+private:
+    friend class SessionManager;
+    OnlineLaunch(std::unique_ptr<online::PreparedRevision> map,online::AttemptReceipt receipt,std::string playerId)
+        :map_(std::move(map)),receipt_(std::move(receipt)),playerId_(std::move(playerId)) {}
+    std::unique_ptr<online::PreparedRevision> map_;
+    online::AttemptReceipt receipt_;
+    std::string playerId_;
+};
+
 // One sleeping worker owns credentials and all network operations. The UI
 // sees a credential-free copy, never waits for I/O, and can invalidate a
 // pending operation immediately. Destruction cancels and joins the worker.
@@ -78,10 +117,22 @@ public:
     CatalogView CatalogSnapshot() const;
     // Selection is a revision UUID from the current visible page, not a row index.
     bool BeginCatalogMapFetch(std::string_view revisionId, std::uint64_t catalogRevision);
+    bool BeginOnlineLaunch(std::string_view revisionId,std::uint64_t catalogRevision,
+                           int ratePercent,core::ModFlags flags);
+    bool RetryOnlineLaunch(std::uint64_t launchRevision);
+    void CancelOnlineLaunch();
+    LaunchView LaunchSnapshot() const;
+    std::unique_ptr<OnlineLaunch> TakeOnlineLaunch(std::uint64_t launchRevision);
+    // Leaves the caller's pointer intact on a mismatch; success transfers
+    // destruction to the account worker (even after sign-out).
+    bool ReturnOnlineLaunch(std::unique_ptr<OnlineLaunch>& launch);
 private:
     void Run();
     bool QueueMapLocked(std::string_view id);
     void ClearContentLocked();
+    bool LaunchBusyLocked() const;
+    bool LaunchCleanupNeededLocked() const;
+    void ResetLaunchLocked(LaunchPhase phase);
     void Publish(SessionPhase phase, std::optional<Player> player = {},
                  SignInStatus error = SignInStatus::Success, bool unconfirmed = false);
     std::unique_ptr<SessionBackend> backend_;
@@ -90,6 +141,13 @@ private:
     SessionView view_;
     MapFetchView mapFetch_;
     CatalogView catalog_;
+    LaunchView launch_;
+    std::atomic_bool launchCancel_{false};
+    std::unique_ptr<online::PreparedRevision> prepared_;
+    std::optional<online::AttemptRequest> launchRequest_;
+    std::unique_ptr<OnlineLaunch> ready_, retired_;
+    const OnlineLaunch* outstanding_=nullptr;
+    std::chrono::steady_clock::time_point readyUntil_{};
     std::atomic_bool catalogCancel_{false};
     std::atomic_bool mapCancel_{false};
     bool shutdown_ = false;

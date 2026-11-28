@@ -112,14 +112,32 @@ public:
     }
     online::FetchStatus FetchMap(const Session& current,std::string_view id,
                                  const std::atomic_bool& cancel) override {
-        if (cancel.load()) return online::FetchStatus::Cancelled;
-        if (!leased_) return online::FetchStatus::Unauthorized;
+        return Map(current,id,cancel,false).status;
+    }
+    online::PrepareResult PrepareMap(const Session& current,std::string_view id,
+                                     const std::atomic_bool& cancel) override {
+        return Map(current,id,cancel,true);
+    }
+    std::optional<std::string> NewAttemptRequestId() override {return net::GenerateRequestId();}
+    online::AttemptResult Issue(const Session& current,const online::AttemptRequest& request,
+                                const std::atomic_bool& cancel) override {
+        if(cancel.load())return {online::AttemptStatus::Cancelled,{}};
+        if(!leased_)return {online::AttemptStatus::Unauthorized,{}};
+        if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if(!api_)return {online::AttemptStatus::TransportFailed,{}};
+        return online::IssueAttempt(*api_,current.tokens.access,request,cancel);
+    }
+private:
+    online::PrepareResult Map(const Session& current,std::string_view id,
+                               const std::atomic_bool& cancel,bool prepare) {
+        if (cancel.load()) return {online::FetchStatus::Cancelled,{}};
+        if (!leased_) return {online::FetchStatus::Unauthorized,{}};
         const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);
-        if (!root) return online::FetchStatus::LocalFailure;
+        if (!root) return {online::FetchStatus::LocalFailure,{}};
         // Interactive sign-in uses its own transport; lazy API connection
         // is independent of discovery/refresh and always uses trusted origin.
         if (!api_) api_=net::HttpsTransport::Open(config_.apiOrigin);
-        if (!api_) return online::FetchStatus::TransportFailed;
+        if (!api_) return {online::FetchStatus::TransportFailed,{}};
         class Source final : public online::RevisionSource {
         public:
             Source(net::HttpsTransport& transport,const std::string& bearer):transport_(transport),bearer_(bearer){}
@@ -134,8 +152,10 @@ public:
             net::HttpsTransport& transport_;
             const std::string& bearer_;
         } source(*api_,current.tokens.access);
-        return online::FetchRevision(source,*root,id,cancel);
+        if(prepare)return online::PrepareRevision(source,*root,id,cancel);
+        return {online::FetchRevision(source,*root,id,cancel),{}};
     }
+public:
     bool Revoke(const Session& current, const std::atomic_bool& cancel) override {
         if (!Connect(cancel)) return false;
         auto form = RevocationForm(config_, current.tokens.refresh);

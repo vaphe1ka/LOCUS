@@ -1,4 +1,5 @@
 #include "app/account_session.h"
+#include "core/performance.h"
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
@@ -47,6 +48,7 @@ SessionManager::~SessionManager() {
         stop_.store(true, std::memory_order_relaxed);
         mapCancel_.store(true);
         catalogCancel_.store(true);
+        launchCancel_.store(true);
     }
     wake_.notify_one();
     worker_.join();
@@ -106,6 +108,7 @@ void SessionManager::ClearContentLocked() {
     catalogCancel_.store(true);
     mapFetch_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,mapFetch_.revision+1};
     catalog_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},catalog_.revision+1};
+    ResetLaunchLocked(LaunchPhase::Idle);
 }
 bool SessionManager::BeginMapFetch(std::string_view id) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -113,7 +116,7 @@ bool SessionManager::BeginMapFetch(std::string_view id) {
 }
 bool SessionManager::QueueMapLocked(std::string_view id) {
     if (!online::PackagePath(id) || shutdown_ || !desired_ || view_.phase!=SessionPhase::SignedIn || !view_.player ||
-        Busy(mapFetch_.phase) || Busy(catalog_.phase)) return false;
+        Busy(mapFetch_.phase) || Busy(catalog_.phase) || LaunchBusyLocked()) return false;
     mapCancel_.store(false);
     mapFetch_={MapFetchPhase::Queued,std::string(id),view_.player->id,
         online::FetchStatus::Success,mapFetch_.revision+1};
@@ -139,7 +142,7 @@ MapFetchView SessionManager::MapFetchSnapshot() const {
 bool SessionManager::BeginCatalog(bool nextPage) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (shutdown_ || !desired_ || view_.phase!=SessionPhase::SignedIn || !view_.player ||
-        Busy(mapFetch_.phase) || Busy(catalog_.phase)) return false;
+        Busy(mapFetch_.phase) || Busy(catalog_.phase) || LaunchBusyLocked()) return false;
     if (nextPage && (!catalog_.page || catalog_.page->next.empty() ||
         catalog_.playerId!=view_.player->id)) return false;
     auto after=nextPage?catalog_.page->next:std::string{};
@@ -173,6 +176,87 @@ bool SessionManager::BeginCatalogMapFetch(std::string_view id,std::uint64_t revi
     return QueueMapLocked(id);
 }
 
+bool SessionManager::LaunchBusyLocked() const {
+    switch(launch_.phase) {
+    case LaunchPhase::QueuedPrepare: case LaunchPhase::Preparing:
+    case LaunchPhase::QueuedIssue: case LaunchPhase::Issuing:
+    case LaunchPhase::Ready: case LaunchPhase::Retryable: case LaunchPhase::Taken:
+        return true;
+    default:return prepared_||ready_||outstanding_||retired_;
+    }
+}
+bool SessionManager::LaunchCleanupNeededLocked() const {
+    const bool inactive=launch_.phase==LaunchPhase::Idle||launch_.phase==LaunchPhase::Cancelled||
+        launch_.phase==LaunchPhase::Failed;
+    return retired_||(inactive&&(prepared_||ready_||launchRequest_));
+}
+void SessionManager::ResetLaunchLocked(LaunchPhase phase) {
+    launchCancel_.store(true);
+    launch_={phase,{},{},100,0,online::FetchStatus::Success,online::AttemptStatus::Success,launch_.revision+1};
+}
+bool SessionManager::BeginOnlineLaunch(std::string_view id,std::uint64_t pageRevision,int rate,core::ModFlags flags) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
+        Busy(mapFetch_.phase)||Busy(catalog_.phase)||LaunchBusyLocked()||
+        !online::PackagePath(id)||!core::ValidModRate(rate)||!core::ValidModFlags(flags)||core::Assisted(flags)||
+        !catalog_.page||catalog_.revision!=pageRevision||catalog_.playerId!=view_.player->id) return false;
+    const auto& rows=catalog_.page->items;
+    if(std::none_of(rows.begin(),rows.end(),[id](const auto& row){
+        return row.revisionId==id&&row.difficultyVersion==core::kChartDifficultyVersion;
+    }))return false;
+    launchCancel_.store(false);
+    launch_={LaunchPhase::QueuedPrepare,view_.player->id,std::string(id),rate,flags,
+        online::FetchStatus::Success,online::AttemptStatus::Success,launch_.revision+1};
+    wake_.notify_one();
+    return true;
+}
+bool SessionManager::RetryOnlineLaunch(std::uint64_t revision) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
+        view_.player->id!=launch_.playerId||launch_.phase!=LaunchPhase::Retryable||
+        revision!=launch_.revision||!prepared_||!launchRequest_)return false;
+    launchCancel_.store(false);
+    launch_.phase=LaunchPhase::QueuedIssue;
+    ++launch_.revision;
+    wake_.notify_one();
+    return true;
+}
+void SessionManager::CancelOnlineLaunch() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    switch(launch_.phase) {
+    case LaunchPhase::Preparing: case LaunchPhase::Issuing:
+        // Do not reuse a cancellation flag until the running call drains.
+        launchCancel_.store(true);break;
+    case LaunchPhase::QueuedPrepare: case LaunchPhase::QueuedIssue:
+    case LaunchPhase::Retryable: case LaunchPhase::Ready:
+        ResetLaunchLocked(LaunchPhase::Cancelled);break;
+    default:return;
+    }
+    wake_.notify_one();
+}
+LaunchView SessionManager::LaunchSnapshot() const {
+    std::lock_guard<std::mutex> lock(mutex_);return launch_;
+}
+std::unique_ptr<OnlineLaunch> SessionManager::TakeOnlineLaunch(std::uint64_t revision) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
+        launch_.phase!=LaunchPhase::Ready||revision!=launch_.revision||!ready_||outstanding_||
+        view_.player->id!=launch_.playerId||Clock::now()>=readyUntil_)return {};
+    outstanding_=ready_.get();
+    launch_.phase=LaunchPhase::Taken;
+    ++launch_.revision;
+    wake_.notify_one();
+    return std::move(ready_);
+}
+bool SessionManager::ReturnOnlineLaunch(std::unique_ptr<OnlineLaunch>& launch) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!launch||launch.get()!=outstanding_||retired_)return false;
+    retired_=std::move(launch);outstanding_=nullptr;
+    if(launch_.phase==LaunchPhase::Taken)ResetLaunchLocked(LaunchPhase::Idle);
+    wake_.notify_one();
+    return true;
+}
+
 void SessionManager::Run() {
     std::optional<Session> session;
     std::unique_lock<std::mutex> lock(mutex_);
@@ -185,6 +269,20 @@ void SessionManager::Run() {
         catch (...) { return false; }
     };
     while (!shutdown_) {
+        if(launch_.phase==LaunchPhase::Ready&&Clock::now()>=readyUntil_)
+            ResetLaunchLocked(LaunchPhase::Cancelled);
+        if(LaunchCleanupNeededLocked()) {
+            auto retired=std::move(retired_);
+            std::unique_ptr<online::PreparedRevision> abandoned;
+            std::unique_ptr<OnlineLaunch> unused;
+            if(launch_.phase==LaunchPhase::Idle||launch_.phase==LaunchPhase::Cancelled||launch_.phase==LaunchPhase::Failed) {
+                abandoned=std::move(prepared_);unused=std::move(ready_);launchRequest_.reset();
+            }
+            lock.unlock();
+            retired.reset();abandoned.reset();unused.reset();
+            lock.lock();
+            continue;
+        }
         if (!desired_) {
             if (view_.phase == SessionPhase::SigningOut) {
                 lock.unlock();
@@ -198,7 +296,7 @@ void SessionManager::Run() {
                     forgotten ? SignInStatus::Success : SignInStatus::CredentialStorageFailed, !confirmed);
                 continue;
             }
-            wake_.wait(lock, [this] { return shutdown_ || desired_ || view_.phase == SessionPhase::SigningOut; });
+            wake_.wait(lock, [this] { return shutdown_ || desired_ || view_.phase == SessionPhase::SigningOut || LaunchCleanupNeededLocked(); });
             continue;
         }
 
@@ -206,10 +304,101 @@ void SessionManager::Run() {
         const bool restoring = !refreshing && restoring_;
         restoring_ = false;
         if (refreshing) {
-            wake_.wait_until(lock, RefreshAt(*session), [this] {
-                return shutdown_ || !desired_ || mapFetch_.phase==MapFetchPhase::Queued || catalog_.phase==MapFetchPhase::Queued;
+            const auto wakeAt=launch_.phase==LaunchPhase::Ready?std::min(RefreshAt(*session),readyUntil_):RefreshAt(*session);
+            wake_.wait_until(lock, wakeAt, [this] {
+                return shutdown_ || !desired_ || LaunchCleanupNeededLocked() ||
+                    launch_.phase==LaunchPhase::QueuedPrepare||launch_.phase==LaunchPhase::QueuedIssue||
+                    mapFetch_.phase==MapFetchPhase::Queued || catalog_.phase==MapFetchPhase::Queued;
             });
-            if (shutdown_ || !desired_) continue;
+            if (shutdown_ || !desired_ || LaunchCleanupNeededLocked() ||
+                (launch_.phase==LaunchPhase::Ready&&Clock::now()>=readyUntil_)) continue;
+            if(Clock::now()<RefreshAt(*session)&&launch_.phase==LaunchPhase::QueuedPrepare) {
+                const auto id=launch_.revisionId, owner=launch_.playerId;
+                const auto rate=launch_.ratePercent;
+                const auto flags=launch_.flags;
+                launch_.phase=LaunchPhase::Preparing;++launch_.revision;
+                lock.unlock();
+                online::PrepareResult result;
+                std::optional<online::AttemptRequest> request;
+                try {
+                    result=backend_->PrepareMap(*session,id,launchCancel_);
+                    if(result.status==online::FetchStatus::Success&&result.lease&&
+                        result.lease->Identity().revisionId==id&&!launchCancel_.load()) {
+                        const auto key=backend_->NewAttemptRequestId();
+                        if(key)request=online::MakeAttemptRequest(result.lease->Identity(),*key,rate,flags);
+                    }
+                } catch(...) {result.status=online::FetchStatus::TransportFailed;}
+                lock.lock();
+                if(shutdown_||!desired_||launch_.phase!=LaunchPhase::Preparing||
+                    launch_.playerId!=owner||launch_.revisionId!=id||launchCancel_.load()) {
+                    if(!shutdown_&&desired_&&launch_.phase==LaunchPhase::Preparing)
+                        ResetLaunchLocked(LaunchPhase::Cancelled);
+                    lock.unlock();result.lease.reset();lock.lock();continue;
+                }
+                launch_.preparationStatus=result.status;
+                if(result.status!=online::FetchStatus::Success||!result.lease||!request) {
+                    if(result.status==online::FetchStatus::Success)
+                        launch_.preparationStatus=online::FetchStatus::LocalFailure;
+                    launch_.phase=result.status==online::FetchStatus::Cancelled?LaunchPhase::Cancelled:LaunchPhase::Failed;
+                    ++launch_.revision;
+                    lock.unlock();result.lease.reset();lock.lock();continue;
+                }
+                prepared_=std::move(result.lease);
+                launchRequest_=std::move(request);
+                launch_.phase=LaunchPhase::QueuedIssue;++launch_.revision;
+                // Reenter the worker loop: refresh can now take priority
+                // after a long download/extraction, before issuing a score.
+                continue;
+            }
+            if(Clock::now()<RefreshAt(*session)&&launch_.phase==LaunchPhase::QueuedIssue) {
+                const auto request=*launchRequest_;
+                const auto owner=launch_.playerId;
+                launch_.phase=LaunchPhase::Issuing;++launch_.revision;
+                lock.unlock();
+                online::AttemptResult result;
+                try {result=backend_->Issue(*session,request,launchCancel_);}catch(...){}
+                lock.lock();
+                if(shutdown_||!desired_||launch_.phase!=LaunchPhase::Issuing||
+                    launch_.playerId!=owner||launchCancel_.load()) {
+                    if(!shutdown_&&desired_&&launch_.phase==LaunchPhase::Issuing)
+                        ResetLaunchLocked(LaunchPhase::Cancelled);
+                    continue;
+                }
+                // The transport parser is authoritative; defensively check
+                // the backend handoff against the immutable request too.
+                if(result.status==online::AttemptStatus::Success) {
+                    const auto* receipt=result.receipt?&*result.receipt:nullptr;
+                    if(!receipt||receipt->state!=online::AttemptState::Issued||receipt->replay||
+                        !online::AttemptPath(receipt->id)||
+                        receipt->judgementVersion!=core::kJudgementRulesVersion||
+                        receipt->difficultyVersion!=core::kChartDifficultyVersion||
+                        receipt->performanceVersion!=core::kPerformanceVersion||
+                        (!core::HasMod(request.modFlags,core::PlayMod::Random)&&receipt->modSeed!=0)||
+                        receipt->request.requestId!=request.requestId||receipt->request.revisionId!=request.revisionId||
+                        receipt->request.gameplaySha256!=request.gameplaySha256||
+                        receipt->request.audioDurationMs!=request.audioDurationMs||
+                        receipt->request.ratePercent!=request.ratePercent||receipt->request.modFlags!=request.modFlags)
+                        result.status=online::AttemptStatus::InvalidResponse;
+                }
+                launch_.attemptStatus=result.status;
+                if(result.status==online::AttemptStatus::Success) {
+                    ready_.reset(new OnlineLaunch(std::move(prepared_),std::move(*result.receipt),owner));
+                    launchRequest_.reset();
+                    readyUntil_=Clock::now()+60s;
+                    launch_.phase=LaunchPhase::Ready;
+                } else if(result.status==online::AttemptStatus::TransportFailed||
+                    result.status==online::AttemptStatus::InvalidResponse||
+                    result.status==online::AttemptStatus::Unauthorized||
+                    result.status==online::AttemptStatus::RateLimited) {
+                    // Explicit retry uses the exact same request and lease.
+                    launch_.phase=LaunchPhase::Retryable;
+                } else launch_.phase=result.status==online::AttemptStatus::Cancelled?LaunchPhase::Cancelled:LaunchPhase::Failed;
+                ++launch_.revision;
+                continue;
+            }
+            // A wake for cleanup/ready expiry is not a refresh deadline.
+            if(Clock::now()<RefreshAt(*session)&&mapFetch_.phase!=MapFetchPhase::Queued&&
+                catalog_.phase!=MapFetchPhase::Queued)continue;
             // Refresh first when due, even with queued content work.
             if (Clock::now()<RefreshAt(*session) && catalog_.phase==MapFetchPhase::Queued) {
                 const auto after=catalog_.after, owner=catalog_.playerId;
@@ -331,7 +520,11 @@ void SessionManager::Run() {
             forgotten ? error : SignInStatus::CredentialStorageFailed, !confirmed);
     }
     const bool pendingLogout = logoutRequested_;
+    auto abandoned=std::move(prepared_);
+    auto unused=std::move(ready_);
+    auto retired=std::move(retired_);
     lock.unlock();
+    abandoned.reset();unused.reset();retired.reset();
     // Explicit logout followed immediately by application exit still
     // deletes the saved token. Do not block shutdown on remote revocation.
     if (pendingLogout) (void)forget();
