@@ -53,10 +53,27 @@ std::string Stars(double stars) {
 }
 void NativeCatalogUi::Attach(Rml::ElementDocument* document) {
     document_=document; page_.reset(); selected_.clear(); owner_.clear();
-    catalog_={};fetch_={};launch_={};playbackError_.clear();signedIn_=false;pending_={};
+    catalog_={};fetch_={};launch_={};playbackError_.clear();signedIn_=false;modsEditable_=false;pending_={};
+    if(!document_){mods_={};modsOwner_.clear();}
     sessionRevision_=catalogRevision_=fetchRevision_=launchRevision_=~std::uint64_t(0);
     if(document_) {
         if(auto* e=document_->GetElementById("online-rows")) e->SetInnerRML("");
+        // Generate controls from the shared core registry, not a second
+        // table of modifier bits/conflict rules. Autoplay is offline only.
+        if(auto* e=document_->GetElementById("online-mod-buttons")){
+            std::string markup;
+            unsigned count=0;
+            for(const auto& mod:core::kPlayModDefinitions){
+                if(core::Assisted(core::ModBit(mod.mod)))continue;
+                if(count%4==0)markup+="<div class='online-mod-row'>";
+                markup+="<button class='online-mod quiet' id='online-mod-"+std::string(mod.id)+
+                    "' data-action='online-toggle-mod' data-mod='"+mod.id+
+                    "' disabled='disabled'><span class='button-label'>"+mod.code+"</span></button>";
+                if(++count%4==0)markup+="</div>";
+            }
+            if(count%4)markup+="</div>";
+            e->SetInnerRML(markup);
+        }
     }
 }
 bool NativeCatalogUi::Sync(const account::SessionView& session,const account::CatalogView& catalog,
@@ -68,6 +85,7 @@ bool NativeCatalogUi::Sync(const account::SessionView& session,const account::Ca
     launchRevision_=launch.revision;playbackError_=std::string(playbackError);
     const auto owner=session.player?session.player->id:std::string{};
     signedIn_=session.phase==account::SessionPhase::SignedIn&&!owner.empty();
+    if(owner!=modsOwner_){mods_={};modsOwner_=owner;}
     const bool sameOwner=!owner.empty()&&owner==catalog.playerId;
     catalog_=sameOwner?catalog:account::CatalogView{};
     fetch_=(!owner.empty()&&owner==fetch.playerId)?fetch:account::MapFetchView{};
@@ -121,7 +139,7 @@ void NativeCatalogUi::Details() {
     text("online-ranked",row?(row->ranked?"RANKED":"UNRANKED"):"");
     text("online-id",row?row->revisionId:"");
     const bool supported=row&&row->difficultyVersion==core::kChartDifficultyVersion;
-    std::string status="PLAY (NM) downloads and prepares the revision";
+    std::string status="PLAY prepares the verified revision";
     if(mapBusy)status="Downloading / validating...";
     else if(row&&row->revisionId==fetch_.revisionId&&fetch_.phase==Phase::Succeeded)status="Installed — verified archive";
     else if(row&&row->revisionId==fetch_.revisionId&&(fetch_.phase==Phase::Failed||fetch_.phase==Phase::Cancelled))status=Status(fetch_.status);
@@ -137,7 +155,8 @@ void NativeCatalogUi::Details() {
     default:break;
     }
     text("online-install-status",status);
-    text("online-play-label",launch_.phase==LP::Retryable?"RETRY":"PLAY (NM)");
+    SyncMods(allowed&&supported,launchBusy);
+    text("online-play-label",launch_.phase==LP::Retryable?"RETRY":"PLAY");
     disable("online-play",!(allowed&&supported)&&!(signedIn_&&launch_.phase==LP::Retryable));
     disable("online-cancel-launch",!launchBusy||launch_.phase==LP::Taken);
     disable("online-first",!allowed);
@@ -151,10 +170,55 @@ void NativeCatalogUi::Details() {
             if(!allowed)e->SetAttribute("disabled",true);else e->RemoveAttribute("disabled");
         }
 }
+void NativeCatalogUi::SyncMods(bool editable,bool frozen) {
+    modsEditable_=editable;
+    const int rate=frozen?launch_.ratePercent:mods_.RatePercent();
+    const auto flags=frozen?launch_.flags:mods_.flags;
+    const auto control=[&](const std::string& id,bool active,bool enabled){
+        if(auto* element=document_->GetElementById(id)){
+            element->SetClass("selected",active);
+            if(enabled)element->RemoveAttribute("disabled");
+            else element->SetAttribute("disabled",true);
+        }
+    };
+    UpdateRmlText(document_->GetElementById("online-mod-summary"),core::FormatMods(rate,flags));
+    UpdateRmlText(document_->GetElementById("online-rate-value"),std::to_string(rate)+"%");
+    control("online-rate-ht",rate<100,editable);
+    control("online-rate-nm",rate==100,editable);
+    control("online-rate-dt",rate>100,editable);
+    control("online-rate-less",false,editable&&rate>50);
+    control("online-rate-more",false,editable&&rate<150);
+    for(const auto& mod:core::kPlayModDefinitions)
+        if(!core::Assisted(core::ModBit(mod.mod)))
+            control("online-mod-"+std::string(mod.id),core::HasMod(flags,mod.mod),editable);
+    control("online-mod-reset",false,editable&&(flags!=0||rate!=100));
+}
+bool NativeCatalogUi::ClickMod(Rml::Element* target,std::string_view action){
+    const bool modifier=action=="online-toggle-mod";
+    const bool rate=action=="online-rate-ht"||action=="online-rate-nm"||action=="online-rate-dt"||
+        action=="online-rate-less"||action=="online-rate-more";
+    const bool reset=action=="online-mod-reset";
+    if(!modifier&&!rate&&!reset)return false;
+    if(!modsEditable_)return true;
+    if(modifier){
+        const auto id=target->GetAttribute<Rml::String>("data-mod","");
+        for(const auto& mod:core::kPlayModDefinitions)
+            if(id==mod.id&&!core::Assisted(core::ModBit(mod.mod))){
+                mods_.Toggle(mod.mod);break;
+            }
+    }else if(reset)mods_={};
+    else if(action=="online-rate-ht")mods_.rateMod=core::RateMod::HalfTime;
+    else if(action=="online-rate-nm")mods_.SetRatePercent(100);
+    else if(action=="online-rate-dt")mods_.rateMod=core::RateMod::DoubleTime;
+    else mods_.SetRatePercent(mods_.RatePercent()+(action=="online-rate-less"?-1:1));
+    SyncMods(true,false);
+    return true;
+}
 void NativeCatalogUi::Click(Rml::Element* target) {
     while(target&&!target->HasAttribute("data-action"))target=target->GetParentNode();
     if(!target||target->HasAttribute("disabled")||pending_.action!=CatalogAction::None)return;
     const auto action=target->GetAttribute<Rml::String>("data-action","");
+    if(ClickMod(target,action))return;
     if(action=="online-select"){
         const auto id=target->GetAttribute<Rml::String>("data-revision","");
         if(page_&&std::any_of(page_->items.begin(),page_->items.end(),[&](const auto& e){return e.revisionId==id;})){
@@ -170,7 +234,9 @@ void NativeCatalogUi::Click(Rml::Element* target) {
     else if(action=="online-cancel-map")type=CatalogAction::CancelMap;
     else if(action=="online-play")type=launch_.phase==LP::Retryable?CatalogAction::RetryLaunch:CatalogAction::Play;
     else if(action=="online-cancel-launch")type=CatalogAction::CancelLaunch;
-    pending_={type,selected_,catalog_.revision,launch_.revision};
+    const bool retry=type==CatalogAction::RetryLaunch;
+    pending_={type,selected_,catalog_.revision,launch_.revision,
+        retry?launch_.ratePercent:mods_.RatePercent(),retry?launch_.flags:mods_.flags};
 }
 CatalogCommand NativeCatalogUi::TakeCommand(){
     auto result=std::move(pending_);pending_={};return result;

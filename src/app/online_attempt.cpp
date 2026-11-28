@@ -81,9 +81,7 @@ std::optional<std::string> EncodeAttemptRequest(const AttemptRequest& r) {
 core::PlayMods AttemptReceipt::Mods() const noexcept {
     core::PlayMods mods;
     mods.flags=request.modFlags;mods.randomSeed=modSeed;
-    mods.rateMod=core::RateModFor(request.ratePercent);
-    if(mods.rateMod==core::RateMod::HalfTime)mods.halfTimePercent=request.ratePercent;
-    if(mods.rateMod==core::RateMod::DoubleTime)mods.doubleTimePercent=request.ratePercent;
+    mods.SetRatePercent(request.ratePercent);
     return mods;
 }
 std::optional<AttemptReceipt> ParseAttemptReceipt(const net::HttpResult& response,const AttemptRequest& expected) {

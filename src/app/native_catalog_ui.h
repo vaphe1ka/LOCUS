@@ -9,6 +9,8 @@ struct CatalogCommand {
     std::string revisionId;
     std::uint64_t pageRevision=0;
     std::uint64_t launchRevision=0;
+    int ratePercent=100;
+    core::ModFlags modFlags=0;
 };
 
 // Native presenter owns DOM selection only; SessionManager owns requests,
@@ -23,6 +25,8 @@ public:
     CatalogCommand TakeCommand();
 private:
     void Details();
+    void SyncMods(bool editable,bool frozen);
+    bool ClickMod(Rml::Element* target,std::string_view action);
     Rml::ElementDocument* document_=nullptr;
     std::shared_ptr<const online::CatalogPage> page_;
     std::string selected_, owner_;
@@ -30,7 +34,9 @@ private:
     account::MapFetchView fetch_;
     account::LaunchView launch_;
     std::string playbackError_;
-    bool signedIn_=false;
+    bool signedIn_=false, modsEditable_=false;
+    core::PlayMods mods_;
+    std::string modsOwner_;
     std::uint64_t sessionRevision_=~std::uint64_t(0), catalogRevision_=~std::uint64_t(0),
         fetchRevision_=~std::uint64_t(0), launchRevision_=~std::uint64_t(0);
     CatalogCommand pending_;

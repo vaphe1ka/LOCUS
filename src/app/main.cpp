@@ -634,7 +634,7 @@ int main(int argc, char** argv) try {
                     case CatalogAction::CancelMap: onlineAccount->CancelMapFetch(); break;
                     case CatalogAction::Play:
                         onlinePlaybackError.clear();
-                        if(!onlineAccount->BeginOnlineLaunch(command.revisionId,command.pageRevision,100,0)){
+                        if(!onlineAccount->BeginOnlineLaunch(command.revisionId,command.pageRevision,command.ratePercent,command.modFlags)){
                             const auto save=onlineAccount->ReplaySaveSnapshot();
                             using P=locus::app::account::ReplaySavePhase;
                             onlinePlaybackError=(save.phase==P::Failed||save.phase==P::Queued||save.phase==P::Saving)

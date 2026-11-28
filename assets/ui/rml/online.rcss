@@ -6,6 +6,15 @@
 #online-artist, #online-difficulty, #online-meta, #online-ranked, #online-id { margin-top:6dp; word-break:break-word; }
 #online-difficulty { font-size:16dp; color:#d0c7fa; }
 #online-id { color:#929bb4; font-size:10dp; }
+#online-mods { display:flex; flex-direction:column; gap:5dp; margin:10dp 0 4dp; padding-top:8dp; border-top:1dp #505571; }
+.online-mod-heading { display:flex; flex-direction:column; gap:2dp; }
+#online-mod-summary { color:#d0c7fa; word-break:break-word; }
+#online-mod-buttons { display:flex; flex-direction:column; gap:5dp; }
+.online-mod-row { display:flex; flex-direction:row; gap:5dp; min-width:0; }
+.online-mod-row button { flex:1; min-width:0; height:30dp; padding:0; font-size:12dp; }
+.online-mod.selected { background-color:#59517d; border-color:#b5a4f3; color:#eef1fb; }
+#online-rate-value { flex:1; min-width:0; text-align:center; line-height:30dp; font-size:13dp; color:#a2d8ee; }
+#online-mod-reset { width:100%; height:30dp; font-size:11dp; padding:0; }
 #online-library { flex:1; min-width:0; overflow:hidden; }
 #online-catalog-status { padding:10dp 12dp; flex-shrink:0; color:#a2d8ee; }
 #online-scroll { flex:1; min-height:0; overflow-y:auto; padding:0 10dp; }

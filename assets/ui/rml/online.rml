@@ -14,11 +14,30 @@
       <div id="online-difficulty"></div>
       <div id="online-meta" class="meta"></div>
       <div id="online-ranked" class="meta"></div>
+      <div id="online-mods">
+        <div class="online-mod-heading">
+          <span class="eyebrow">MODIFIERS</span>
+          <span id="online-mod-summary" class="meta">NM</span>
+        </div>
+        <div class="online-mod-row">
+          <button id="online-rate-ht" data-action="online-rate-ht" class="online-mod quiet" disabled="disabled"><span class="button-label">HT</span></button>
+          <button id="online-rate-nm" data-action="online-rate-nm" class="online-mod quiet" disabled="disabled"><span class="button-label">NM</span></button>
+          <button id="online-rate-dt" data-action="online-rate-dt" class="online-mod quiet" disabled="disabled"><span class="button-label">DT</span></button>
+        </div>
+        <div class="online-mod-row">
+          <button id="online-rate-less" data-action="online-rate-less" class="online-mod quiet" disabled="disabled"><span class="button-label">−</span></button>
+          <div id="online-rate-value">100%</div>
+          <button id="online-rate-more" data-action="online-rate-more" class="online-mod quiet" disabled="disabled"><span class="button-label">+</span></button>
+        </div>
+        <div id="online-mod-buttons"></div>
+        <button id="online-mod-reset" data-action="online-mod-reset" class="quiet" disabled="disabled"><span class="button-label">RESET MODS</span></button>
+        <div class="meta">Stars above are for NM. Random seed is assigned by the server.</div>
+      </div>
       <div id="online-id" class="meta"></div>
     </div>
     <div id="online-install-status" class="meta"></div>
     <div id="online-launch-actions">
-      <button id="online-play" data-action="online-play" class="primary" disabled="disabled"><span id="online-play-label" class="button-label">PLAY (NM)</span></button>
+      <button id="online-play" data-action="online-play" class="primary" disabled="disabled"><span id="online-play-label" class="button-label">PLAY</span></button>
       <button id="online-cancel-launch" data-action="online-cancel-launch" class="quiet" disabled="disabled"><span class="button-label">CANCEL</span></button>
     </div>
     <div id="online-install-actions">

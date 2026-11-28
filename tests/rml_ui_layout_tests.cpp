@@ -733,23 +733,75 @@ int main(int argc, char** argv) {
             ok &= Check(!download->HasAttribute("disabled")&&cancel->HasAttribute("disabled"),"installed controls");
             using LP=account::LaunchPhase;
             ok &= Check(!play->HasAttribute("disabled")&&cancelLaunch->HasAttribute("disabled"),"play enabled");
+            auto* ht=onlineDoc->GetElementById("online-rate-ht");
+            auto* dt=onlineDoc->GetElementById("online-rate-dt");
+            auto* less=onlineDoc->GetElementById("online-rate-less");
+            auto* more=onlineDoc->GetElementById("online-rate-more");
+            auto* ez=onlineDoc->GetElementById("online-mod-ez");
+            auto* hr=onlineDoc->GetElementById("online-mod-hr");
+            auto* mr=onlineDoc->GetElementById("online-mod-mr");
+            auto* rd=onlineDoc->GetElementById("online-mod-rd");
+            auto* hd=onlineDoc->GetElementById("online-mod-hd");
+            auto* fl=onlineDoc->GetElementById("online-mod-fl");
+            auto* sd=onlineDoc->GetElementById("online-mod-sd");
+            auto* pf=onlineDoc->GetElementById("online-mod-pf");
+            auto* reset=onlineDoc->GetElementById("online-mod-reset");
+            ok &= Check(ht&&dt&&less&&more&&ez&&hr&&mr&&rd&&hd&&fl&&sd&&pf&&reset&&
+                !onlineDoc->GetElementById("online-mod-at"),"shared modifier registry excludes assisted play");
+            presenter.Click(ht);
+            for(int i=0;i<110;++i)presenter.Click(less);
+            ok &= Check(less&&less->HasAttribute("disabled"),"minimum online rate");
+            presenter.Click(dt);
+            for(int i=0;i<110;++i)presenter.Click(more);
+            ok &= Check(more&&more->HasAttribute("disabled"),"maximum online rate");
+            presenter.Click(reset);
+            presenter.Click(dt);presenter.Click(less);
+            presenter.Click(ez);presenter.Click(hr);
+            presenter.Click(mr);presenter.Click(rd);
+            presenter.Click(hd);presenter.Click(fl);
+            presenter.Click(sd);presenter.Click(pf);
+            ok &= Check(hr&&hr->IsClassSet("selected")&&ez&&!ez->IsClassSet("selected")&&
+                rd&&rd->IsClassSet("selected")&&mr&&!mr->IsClassSet("selected")&&
+                fl&&fl->IsClassSet("selected")&&hd&&!hd->IsClassSet("selected")&&
+                pf&&pf->IsClassSet("selected")&&sd&&!sd->IsClassSet("selected"),"core conflict rules applied");
             presenter.Click(play);
             const auto launchCommand=presenter.TakeCommand();
             ok &= Check(launchCommand.action==CatalogAction::Play&&launchCommand.revisionId==entry.revisionId&&
-                launchCommand.pageRevision==7,"play bound to catalog generation");
+                launchCommand.pageRevision==7&&launchCommand.ratePercent==124&&launchCommand.modFlags==(2u|32u|8u|256u),
+                "play freezes exact selected configuration and catalog generation");
             account::LaunchView launch;
             launch.playerId="player-a";launch.revisionId=entry.revisionId;launch.revision=1;launch.phase=LP::Preparing;
+            launch.ratePercent=launchCommand.ratePercent;launch.flags=launchCommand.modFlags;
             presenter.Sync(session,catalog,fetch,launch);
             ok &= Check(play->HasAttribute("disabled")&&download->HasAttribute("disabled")&&
-                next->HasAttribute("disabled")&&!cancelLaunch->HasAttribute("disabled"),"launch exclusive");
+                next->HasAttribute("disabled")&&!cancelLaunch->HasAttribute("disabled")&&
+                hr->HasAttribute("disabled")&&dt->HasAttribute("disabled")&&reset->HasAttribute("disabled"),
+                "launch exclusive including modifier controls");
+            presenter.Click(reset);presenter.Click(ez);presenter.Click(more);
             launch.phase=LP::Retryable;++launch.revision;
             presenter.Sync(session,catalog,fetch,launch);
             presenter.Click(play);
             const auto retry=presenter.TakeCommand();
-            ok &= Check(retry.action==CatalogAction::RetryLaunch&&retry.launchRevision==launch.revision,"retry exact generation");
+            ok &= Check(retry.action==CatalogAction::RetryLaunch&&retry.launchRevision==launch.revision&&
+                retry.ratePercent==launchCommand.ratePercent&&retry.modFlags==launchCommand.modFlags,
+                "retry exact generation and frozen settings");
             presenter.Click(cancelLaunch);
             ok &= Check(presenter.TakeCommand().action==CatalogAction::CancelLaunch,"cancel launch");
             launch.phase=LP::Idle;++launch.revision;presenter.Sync(session,catalog,fetch,launch);
+            presenter.Click(play);
+            const auto unchanged=presenter.TakeCommand();
+            ok &= Check(unchanged.ratePercent==124&&unchanged.modFlags==launchCommand.modFlags,"busy clicks cannot modify draft");
+            presenter.Click(reset);
+            presenter.Click(play);
+            const auto normal=presenter.TakeCommand();
+            ok &= Check(normal.ratePercent==100&&normal.modFlags==0,"reset restores NM");
+            presenter.Click(hr);presenter.Click(ht);
+            // Re-entering the page after a game keeps the same owner's
+            // draft, but not selection or stale command generations.
+            presenter.Attach(onlineDoc);presenter.Sync(session,catalog,fetch);
+            row=rows->GetChild(0);presenter.Click(row);presenter.Click(play);
+            const auto persisted=presenter.TakeCommand();
+            ok &= Check(persisted.ratePercent==75&&persisted.modFlags==2,"same owner retains mod draft");
             for(const auto dimensions:{Rml::Vector2i{1280,720},Rml::Vector2i{800,450},Rml::Vector2i{480,640}}) {
                 context->SetDimensions(dimensions);
                 context->SetDensityIndependentPixelRatio(1.0f);
@@ -768,6 +820,12 @@ int main(int argc, char** argv) {
             presenter.Sync(session,catalog,fetch);
             ok &= Check(rows->GetNumChildren()==0&&download->HasAttribute("disabled")&&next->HasAttribute("disabled"),
                 "logout clears stale online page");
+            session.player=account::Player{"player-b","Beta"};session.phase=account::SessionPhase::SignedIn;++session.revision;
+            catalog.playerId="player-b";++catalog.revision;
+            presenter.Sync(session,catalog,fetch);
+            presenter.Click(rows->GetChild(0));presenter.Click(play);
+            const auto fresh=presenter.TakeCommand();
+            ok &= Check(fresh.ratePercent==100&&fresh.modFlags==0,"another owner starts with NM");
         }
         presenter.Attach(nullptr);
         onlineDoc->Hide();

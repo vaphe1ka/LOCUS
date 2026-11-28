@@ -76,13 +76,14 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [x] Verified prepared-revision lease and transactional online chart/audio activation adapter.
 - [x] Strict client attempt request/receipt contract, cryptographic request IDs and authenticated JSON PUT.
 - [x] Authenticated account-worker preparation/issuance, in-memory idempotent retry and one-shot launch handoff.
-- [x] Native online NM launch, server settings, one-shot navigation and resource cleanup; no local score mixing.
+- [x] Native online launch, server settings, one-shot navigation and resource cleanup; no local score mixing.
 - [x] Portable immutable owner/origin-scoped replay outbox and matching server-receipt removal contract.
 - [x] Authenticated bounded binary replay PUT, GET reconciliation and Windows backend outbox adapters.
 - [x] Bounded replay upload retry admission with immutable digest/size, client reconciliation and operator crash recovery.
 - [x] Completed online replay capture, worker persistence and automatic owner-scoped outbox resumption/submission.
 - [x] Strict owner-bound live score polling, native verified PP/grades/timing and separate rank approval.
-- [ ] Queue recovery/discard UI, online mod selection and leaderboard/profile integration before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
+- [x] Native online mod selection using shared PlayMods and modifier registry; fixed rates and server-issued Random seed.
+- [ ] Queue recovery/discard UI and leaderboard/profile integration before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
   implement the actual rights/reporting workflow described in the [README](../README.md#community-chart-packs-with-music--future-hosting-policy).
 
 No pre-release compatibility guarantee: report every incompatible format

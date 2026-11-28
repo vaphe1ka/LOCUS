@@ -76,6 +76,14 @@ struct PlayMods {
         return rateMod == RateMod::HalfTime ? std::clamp(halfTimePercent,50,99) :
                rateMod == RateMod::DoubleTime ? std::clamp(doubleTimePercent,101,150) : 100;
     }
+    // Set a concrete fixed rate without toggling an already-selected mode.
+    // Preserve the inactive HT/DT preferences, like the local mod menu.
+    void SetRatePercent(int percent) noexcept {
+        percent=std::clamp(percent,50,150);
+        rateMod=RateModFor(percent);
+        if(rateMod==RateMod::HalfTime)halfTimePercent=percent;
+        else if(rateMod==RateMod::DoubleTime)doubleTimePercent=percent;
+    }
     void Toggle(RateMod mod) noexcept { rateMod = rateMod == mod ? RateMod::None : mod; }
     void Toggle(PlayMod mod) noexcept {
         const auto bit = ModBit(mod);
