@@ -77,6 +77,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         seen.append(self.path)
         body = self.rfile.read(int(self.headers["Content-Length"]))
         assert self.headers.get("Authorization") == "Bearer fixture.token"
+        if self.path in ("/replay", "/replay-redirect"):
+            assert self.headers.get("Content-Type") == "application/octet-stream"
+            assert self.headers.get("Accept") == "application/json"
+            assert self.headers.get("Accept-Encoding") == "identity"
+            assert not self.headers.get("Transfer-Encoding")
+            assert not self.headers.get("Content-Encoding")
+            expected = bytearray(large)
+            expected[0] = expected[65536] = 0
+            assert body == (expected if self.path == "/replay" else b"abc")
+            assert self.headers.get("X-Content-SHA256") == hashlib.sha256(body).hexdigest()
+            if self.path == "/replay":
+                self.reply(202)
+            else:
+                self.reply(307, headers=[("Location", "/must-not-follow")])
+            return
         assert self.headers.get("Content-Type") == "application/json"
         assert self.headers.get("Accept") == "application/json"
         assert self.headers.get("Accept-Encoding") == "identity"
@@ -131,7 +146,7 @@ with tempfile.TemporaryDirectory() as tmp:
         destination.mkdir()
         subprocess.run([str(exe), *[f"https://127.0.0.1:{s.server_port}" for s in servers],
                         str(destination), large_hash], check=True, timeout=90)
-        assert seen == ["/ok", "/form", "/attempt", "/attempt", "/redirect", "/redirect", "/large", "/encoded", "/denied",
+        assert seen == ["/ok", "/form", "/attempt", "/attempt", "/redirect", "/replay", "/replay-redirect", "/redirect", "/large", "/encoded", "/denied",
                         "/binary", "/binary", "/binary-wrong-bytes", "/binary-wrong-hash",
                         "/binary-wrong-size", "/binary-no-hash", "/binary-duplicate", "/binary-encoded",
                         "/binary-type", "/redirect", "/denied", "/binary-short", "/binary-slow"], seen

@@ -118,6 +118,29 @@ public:
                                      const std::atomic_bool& cancel) override {
         return Map(current,id,cancel,true);
     }
+    online::OutboxStatus SaveReplay(std::string_view owner,const online::AttemptReceipt& attempt,
+        double offset,const core::ReplayTrace& trace,std::string& error) override {
+        const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);
+        if(!root){error="Online store unavailable.";return online::OutboxStatus::LocalFailure;}
+        return online::SavePendingReplay(*root,owner,attempt,offset,trace,error);
+    }
+    bool PendingReplays(const Session& current,online::OutboxIndex& index,std::string& error) override {
+        if(!leased_){error="Account unavailable.";return false;}
+        const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);
+        if(!root){error="Online store unavailable.";return false;}
+        return online::ListPendingReplays(*root,current.player.id,index,error);
+    }
+    online::SubmissionResult SubmitReplay(const Session& current,std::string_view requestId,
+        const std::atomic_bool& cancel) override {
+        using S=online::SubmissionStatus;
+        if(cancel.load())return {S::Cancelled,{}};
+        if(!leased_)return {S::Unauthorized,{}};
+        const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);
+        if(!root)return {S::LocalFailure,{}};
+        if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if(!api_)return {S::TransportFailed,{}};
+        return online::SubmitPendingReplay(*api_,current.tokens.access,*root,current.player.id,requestId,cancel);
+    }
     std::optional<std::string> NewAttemptRequestId() override {return net::GenerateRequestId();}
     online::AttemptResult Issue(const Session& current,const online::AttemptRequest& request,
                                 const std::atomic_bool& cancel) override {

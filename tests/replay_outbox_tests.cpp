@@ -1,4 +1,5 @@
 #include "app/replay_outbox.h"
+#include "app/replay_submission.h"
 #include "core/performance.h"
 #include <nlohmann/json.hpp>
 #include <chrono>
@@ -28,6 +29,23 @@ Json Receipt(const AttemptReceipt& a,const char* state,const net::DownloadIdenti
         {"replaySha256",replay?Json(replay->sha256):Json(nullptr)},{"replayBytes",replay?Json(replay->bytes):Json(nullptr)}};
 }
 net::HttpResult Response(const Json& j){return {net::HttpError::None,200,j.dump(),"application/json"};}
+class Source final : public ReplaySource {
+public:
+    net::HttpResult description,upload;
+    std::string path,bytes;
+    net::DownloadIdentity identity;
+    unsigned reads=0,writes=0;
+    std::atomic_bool* cancelAfterUpload=nullptr;
+    net::HttpResult Describe(std::string_view p,const std::atomic_bool&) override {
+        ++reads;path=std::string(p);return description;
+    }
+    net::HttpResult Upload(std::string_view p,const net::DownloadIdentity& id,std::string_view data,
+                           const std::atomic_bool&) override {
+        ++writes;Check(p==path+"/replay","upload endpoint");identity=id;bytes=std::string(data);
+        if(cancelAfterUpload)cancelAfterUpload->store(true);
+        return upload;
+    }
+};
 }
 int main(){
     Temp temp;
@@ -92,6 +110,49 @@ int main(){
     Check(SavePendingReplay(*root,owner,a,trace.offsetSeconds,trace,error)==OutboxStatus::Saved&&
         RemoveAcceptedReplay(*root,pending,Response(good),error)&&
         ListPendingReplays(*root,owner,index,error)&&index.requestIds.empty(),"accepted removal");
+    // Reconcile before sending. A lost response never destroys the outbox
+    // or allocates another attempt, and recovery after restart uses GET.
+    using S=SubmissionStatus;
+    std::atomic_bool cancel{false};
+    Check(SavePendingReplay(*root,owner,a,trace.offsetSeconds,trace,error)==OutboxStatus::Saved,"submission fixture");
+    Source source;
+    source.description=Response(Receipt(a,"issued"));
+    source.upload={net::HttpError::TimedOut,0,{},{}};
+    Check(SubmitPendingReplay(source,*root,owner,a.request.requestId,cancel).status==S::TransportFailed&&
+        source.reads==1&&source.writes==1&&source.path==*AttemptPath(a.request.requestId)&&
+        source.bytes==original&&source.identity.sha256==HashContentBytes(original)&&fs::exists(path),
+        "ambiguous upload retains exact bytes");
+    source.description=Response(Receipt(a,"uploading",&pending.identity));
+    Check(SubmitPendingReplay(source,*root,owner,a.request.requestId,cancel).status==S::Waiting&&
+        source.writes==1&&fs::exists(path),"reservation not uploaded again");
+    source.description=Response(Receipt(a,"queued",&pending.identity));
+    Check(SubmitPendingReplay(source,*root,owner,a.request.requestId,cancel).status==S::Accepted&&
+        source.writes==1&&!fs::exists(path),"recover accepted upload without resending");
+    Check(SavePendingReplay(*root,owner,a,trace.offsetSeconds,trace,error)==OutboxStatus::Saved,"second submission");
+    source.description=Response(Receipt(a,"issued"));
+    source.upload=Response(Receipt(a,"queued",&pending.identity));source.upload.status=202;
+    source.cancelAfterUpload=&cancel;
+    Check(SubmitPendingReplay(source,*root,owner,a.request.requestId,cancel).status==S::Cancelled&&
+        fs::exists(path),"cancel after accepted response conservatively retains");
+    cancel=false;source.cancelAfterUpload=nullptr;
+    source.description=Response(Receipt(a,"failed",&pending.identity));
+    Check(SubmitPendingReplay(source,*root,owner,a.request.requestId,cancel).status==S::Terminal&&fs::exists(path),
+        "failed reservation retained");
+    auto otherDigest=pending.identity;otherDigest.sha256=std::string(64,'b');
+    source.description=Response(Receipt(a,"queued",&otherDigest));
+    Check(SubmitPendingReplay(source,*root,owner,a.request.requestId,cancel).status==S::Conflict&&fs::exists(path),
+        "conflicting remote digest");
+    auto otherAttempt=Receipt(a,"issued");otherAttempt["id"]="80000000-0000-0000-0000-000000000001";
+    source.description=Response(otherAttempt);
+    const auto writes=source.writes;
+    Check(SubmitPendingReplay(source,*root,owner,a.request.requestId,cancel).status==S::InvalidResponse&&
+        source.writes==writes&&fs::exists(path),"changed receipt cannot upload");
+    source.description={net::HttpError::None,401,{},{}};
+    Check(SubmitPendingReplay(source,*root,owner,a.request.requestId,cancel).status==S::Unauthorized&&
+        source.writes==writes,"auth failure");
+    source.description=Response(Receipt(a,"issued"));
+    Check(SubmitPendingReplay(source,*root,owner,a.request.requestId,cancel).status==S::Accepted&&
+        source.writes==writes+1&&!fs::exists(path),"matching successful upload");
     // Pending records are not overwritten and a full queue fails closed.
     for(unsigned i=1;i<=OutboxMaxRecords;++i){
         a.request.requestId="60000000-0000-4000-8000-"+std::string(12-std::to_string(i).size(),'0')+std::to_string(i);

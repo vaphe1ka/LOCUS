@@ -2,6 +2,7 @@
 #include "app/account_protocol.h"
 #include "app/online_catalog.h"
 #include "app/online_attempt.h"
+#include "app/replay_submission.h"
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -27,6 +28,18 @@ public:
     virtual std::optional<std::string> NewAttemptRequestId() { return {}; }
     virtual online::AttemptResult Issue(const Session&,const online::AttemptRequest&,const std::atomic_bool&) {
         return {online::AttemptStatus::Unavailable,{}};
+    }
+    // Local persistence is independent of live tokens: a completed taken
+    // lease retains its original owner even if authentication has failed.
+    virtual online::OutboxStatus SaveReplay(std::string_view,const online::AttemptReceipt&,
+        double,const core::ReplayTrace&,std::string& error) {
+        error="Replay outbox unavailable.";return online::OutboxStatus::LocalFailure;
+    }
+    virtual bool PendingReplays(const Session&,online::OutboxIndex&,std::string& error) {
+        error="Replay outbox unavailable.";return false;
+    }
+    virtual online::SubmissionResult SubmitReplay(const Session&,std::string_view,const std::atomic_bool&) {
+        return {online::SubmissionStatus::Unavailable,{}};
     }
     virtual online::CatalogResult FetchCatalog(const Session&, std::string_view, const std::atomic_bool&) {
         return {online::FetchStatus::Unavailable,{}};

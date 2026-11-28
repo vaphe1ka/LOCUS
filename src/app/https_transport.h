@@ -30,6 +30,8 @@ struct HttpResult {
 
 // Independent expected identity from authenticated revision metadata.
 // The file is a private staging path, not an installed song.
+// Bound the binary PUT buffer independently of the much larger map archive.
+inline constexpr std::uint64_t MaxUploadBytes = 18000036ULL;
 inline constexpr std::uint64_t MaxDownloadBytes = 320ULL * 1024 * 1024;
 struct DownloadIdentity {
     std::uint64_t bytes = 0;
@@ -58,6 +60,12 @@ public:
     HttpResult PutJson(std::string_view path, std::string_view bearer,
                        std::string_view body, std::size_t maxResponse,
                        const std::atomic_bool& cancel);
+    // Caller owns an immutable, bounded buffer throughout the request.
+    // Exact SHA-256 and size checked before any network traffic. The body
+    // is sent in bounded chunks; no automatic retry after ambiguous failure.
+    HttpResult PutBinary(std::string_view path,std::string_view bearer,
+                         const DownloadIdentity& expected,std::string_view body,
+                         std::size_t maxResponse,const std::atomic_bool& cancel);
     // On success (None, 200), a new verified file exists at destination.
     // Never replaces an existing file. The caller exclusively owns the
     // staging directory and handles crash-leftovers before installation.
@@ -69,10 +77,11 @@ private:
     struct Impl;
     struct DownloadTarget;
     explicit HttpsTransport(std::unique_ptr<Impl> impl);
-    enum class Method { Get, PostForm, PutJson };
+    enum class Method { Get, PostForm, PutJson, PutBinary };
     HttpResult Request(Method method, std::string_view path, std::string_view bearer,
                        std::string_view body, std::size_t maxResponse,
-                       const std::atomic_bool& cancel, const DownloadTarget* download = nullptr);
+                       const std::atomic_bool& cancel, const DownloadTarget* download = nullptr,
+                       const DownloadIdentity* upload = nullptr);
     std::unique_ptr<Impl> impl_;
 };
 #endif

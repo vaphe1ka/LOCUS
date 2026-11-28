@@ -78,7 +78,8 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [x] Authenticated account-worker preparation/issuance, in-memory idempotent retry and one-shot launch handoff.
 - [x] Native online NM launch, server settings, one-shot navigation and resource cleanup; no local score mixing.
 - [x] Portable immutable owner/origin-scoped replay outbox and matching server-receipt removal contract.
-- [ ] Wire completion capture, persistent outbox worker and binary replay upload; online mod selection, server results and leaderboard/profile integration before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
+- [x] Authenticated bounded binary replay PUT, GET reconciliation and Windows backend outbox adapters.
+- [ ] Wire completion capture and persistent outbox worker; make interrupted server reservations retryable; online mod selection, server results and leaderboard/profile integration before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
   implement the actual rights/reporting workflow described in the [README](../README.md#community-chart-packs-with-music--future-hosting-policy).
 
 No pre-release compatibility guarantee: report every incompatible format

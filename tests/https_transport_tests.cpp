@@ -69,6 +69,23 @@ int main(int argc, char** argv) {
         cancel=false;
         Check(untrusted->PutJson("/attempt","fixture.token",json,64,cancel).error==HttpError::Transport,
             "untrusted PUT TLS");
+        // Send binary NUL bytes and multiple chunks through the real TLS stack.
+        std::string payload(5*1024*1024,'x');
+        payload[0]='\0';payload[65536]='\0';
+        const DownloadIdentity upload{payload.size(),"5ec386390c7da22a2f24911cc6588859fe18e5ad99102ce136bd634fa9d60334"};
+        result=client->PutBinary("/replay","fixture.token",upload,payload,64,cancel);
+        Check(result.error==HttpError::None&&result.status==202&&result.body=="{}","binary PUT");
+        result=client->PutBinary("/replay-redirect","fixture.token",tiny,"abc",64,cancel);
+        Check(result.error==HttpError::Redirect&&result.status==307,"binary PUT redirect");
+        Check(client->PutBinary("/replay","fixture.token",tiny,"xyz",64,cancel).error==HttpError::IntegrityMismatch&&
+            client->PutBinary("/replay","fixture.token",tiny,"ab",64,cancel).error==HttpError::InvalidInput&&
+            client->PutBinary("/replay",{},tiny,"abc",64,cancel).error==HttpError::InvalidInput&&
+            client->PutBinary("/replay","fixture.token",{MaxUploadBytes+1,tiny.sha256},"abc",64,cancel).error==HttpError::InvalidInput,
+            "invalid binary PUT rejected before network");
+        cancel=true;
+        Check(client->PutBinary("/replay","fixture.token",tiny,"abc",64,cancel).error==HttpError::Cancelled,"pre-cancelled binary PUT");
+        cancel=false;
+        Check(untrusted->PutBinary("/replay","fixture.token",tiny,"abc",64,cancel).error==HttpError::Transport,"untrusted binary PUT");
         result = client->Get("/redirect", "fixture.token", 64, cancel);
         Check(result.error == HttpError::Redirect && result.status == 302 && result.body.empty(), "redirect followed");
         result = client->Get("/large", {}, 64, cancel);
