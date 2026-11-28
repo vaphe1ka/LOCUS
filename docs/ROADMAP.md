@@ -65,7 +65,8 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [ ] Calibrate PP and ranking policy.
 - [x] Private backend identity, native sign-in, isolated package preparation, durable content storage and operator-only transactional map publication.
 - [x] Private authenticated map ingress, durable admission and independent publication scheduler.
-- [ ] Complete score submission and leaderboards in the private vertical slice before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
+- [x] Server-issued attempts and authenticated idempotent replay admission.
+- [ ] Complete scheduled replay verification, score persistence and leaderboards in the private vertical slice before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
   implement the actual rights/reporting workflow described in the [README](../README.md#community-chart-packs-with-music--future-hosting-policy).
 
 No pre-release compatibility guarantee: report every incompatible format
