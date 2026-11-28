@@ -1,0 +1,39 @@
+#pragma once
+#include "app/online_attempt.h"
+#include "core/replay.h"
+#include <vector>
+
+namespace locus::app::online {
+// A durable record, independent of credentials and of the playback stage.
+// The directory is private, scoped to a trusted API origin and owner.
+// The worker exclusively owns mutations; no UI-thread I/O.
+struct PendingReplay {
+    std::string playerId;
+    AttemptReceipt attempt;
+    net::DownloadIdentity identity;
+    std::string bytes;
+};
+inline constexpr std::size_t OutboxMaxRecords=64;
+inline constexpr std::uint64_t OutboxMaxBytes=256ULL*1024*1024;
+enum class OutboxStatus { Saved, AlreadySaved, Conflict, Invalid, Capacity, LocalFailure };
+struct OutboxIndex {
+    std::vector<std::string> requestIds;
+    std::uint64_t bytes=0;
+};
+// root is returned by StoreForOrigin; it must already exist.
+// The owner is a canonical server UUID. Missing queue is an empty index.
+bool ListPendingReplays(const std::filesystem::path& root,std::string_view playerId,
+                        OutboxIndex& index,std::string& error);
+// Caller passes only a completed live run from TurnJudge::CompletedReplay.
+// Actual scoring completeness is verified by the server, not the file format.
+OutboxStatus SavePendingReplay(const std::filesystem::path& root,std::string_view playerId,
+                               const AttemptReceipt& attempt,double expectedOffset,
+                               const core::ReplayTrace& trace,std::string& error);
+bool LoadPendingReplay(const std::filesystem::path& root,std::string_view playerId,
+                       std::string_view requestId,PendingReplay& output,std::string& error);
+// Accept only a matching server receipt. Uploading is not durable acceptance;
+// failed/rejected/expired and ambiguous responses retain the local record.
+bool AcceptedReplay(const PendingReplay& pending,const net::HttpResult& response);
+bool RemoveAcceptedReplay(const std::filesystem::path& root,const PendingReplay& pending,
+                          const net::HttpResult& response,std::string& error);
+}
