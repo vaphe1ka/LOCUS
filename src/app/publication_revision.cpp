@@ -15,7 +15,7 @@ namespace {
 namespace fs=std::filesystem;
 using Hasher=picosha2::hash256_one_by_one;
 
-bool HashFile(const fs::path& path,std::uint64_t limit,
+bool HashFileImpl(const fs::path& path,std::uint64_t limit,
               ContentDigest& digest,std::string& error) {
     std::error_code ec;
     const auto bytes=fs::file_size(path,ec);
@@ -65,23 +65,27 @@ std::string GameplayDigest(const core::LoadedChart& chart,const ContentDigest& a
 }
 } // namespace
 
+bool HashContentFile(const fs::path& path,std::uint64_t limit,ContentDigest& digest,std::string& error) {
+    return HashFileImpl(path,limit,digest,error);
+}
+
 bool DescribePackageRevision(const fs::path& folder,PackageRevisionContent& revision,
                              std::string& error,ValidatedPackage* effectivePackage) {
     ValidatedPackage package;
     if (!ValidateStagedPackage(folder,package,error)) return false;
     PackageRevisionContent result;
-    if (!HashFile(folder/"set.locus.json",kMaxSongSetManifestBytes,result.manifest,error) ||
-        !HashFile(package.audio,kMaxPackageAssetBytes,result.audio,error))
+    if (!HashContentFile(folder/"set.locus.json",kMaxSongSetManifestBytes,result.manifest,error) ||
+        !HashContentFile(package.audio,kMaxPackageAssetBytes,result.audio,error))
         return false;
     if (!package.manifest.backgroundFile.empty()) {
         ContentDigest art;
-        if (!HashFile(folder/fs::u8path(package.manifest.backgroundFile),kMaxImageAssetBytes,art,error))
+        if (!HashContentFile(folder/fs::u8path(package.manifest.backgroundFile),kMaxImageAssetBytes,art,error))
             return false;
         result.background=std::move(art);
     }
     for (auto& entry : package.difficulties) {
         PublishedDifficultyContent content;
-        if (!HashFile(entry.second.file,kMaxChartFileBytes,content.file,error) ||
+        if (!HashContentFile(entry.second.file,kMaxChartFileBytes,content.file,error) ||
             !ApplySongTiming(entry.second.chart,package.manifest.tempoMap,error))
             return false;
         content.gameplaySha256=GameplayDigest(entry.second.chart,result.audio);

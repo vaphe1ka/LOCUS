@@ -1,0 +1,141 @@
+#include "app/online_revision.h"
+#include "app/song_archive.h"
+#include "core/chart_difficulty.h"
+#include <nlohmann/json.hpp>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+
+namespace fs=std::filesystem;
+using namespace locus;
+using namespace locus::app;
+using namespace locus::app::online;
+using Json=nlohmann::json;
+namespace {
+void Check(bool ok,const char* what,const std::string& error={}) {
+    if (!ok) { std::cerr<<what<<": "<<error<<'\n'; std::exit(1); }
+}
+bool Write(const fs::path& path,const std::string& bytes) {
+    std::ofstream out(path,std::ios::binary|std::ios::trunc);
+    out.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+    out.close(); return bool(out);
+}
+std::string Read(const fs::path& path) {
+    std::ifstream in(path,std::ios::binary);
+    return {std::istreambuf_iterator<char>(in),{}};
+}
+struct Cleanup { fs::path path; ~Cleanup(){std::error_code ec;fs::remove_all(path,ec);} };
+Json Encode(const Revision& r) {
+    return {{"revisionId",r.revisionId},{"difficultyId",r.difficultyId},{"setId",r.setId},
+        {"publicationId",r.publicationId},{"authoringDifficultyId",r.authoringDifficultyId},
+        {"gameplaySha256",r.gameplaySha256},{"manifestSha256",r.manifestSha256},
+        {"chartSha256",r.chartSha256},{"audioSha256",r.audioSha256},
+        {"archiveSha256",r.archive.sha256},{"archiveBytes",r.archive.bytes},
+        {"audioDurationMs",r.audioDurationMs},{"difficultyVersion",r.difficultyVersion}};
+}
+}
+int main() {
+    auto root=fs::temp_directory_path()/("locus-online-"+std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count()));
+    Check(fs::create_directory(root),"test root");
+    Cleanup cleanup{root};
+    const auto source=root/"source", store=root/"online", songs=root/"Songs", stage=root/"play";
+    fs::create_directory(source); fs::create_directory(songs); fs::create_directory(stage);
+    Check(Write(songs/"edited.json","local editor draft"),"local draft");
+    SongSetManifest manifest;
+    manifest.id="online-fixture"; manifest.title="Online"; manifest.artist="Test";
+    manifest.audioFile="music.wav"; manifest.bpm=120; manifest.offsetMs=0; manifest.tempoMap={{0,120}};
+    core::LoadedChart chart;
+    chart.title="Hard"; chart.difficultyId=std::string(32,'a'); chart.audioPath=manifest.audioFile;
+    chart.route.tempoMap=manifest.tempoMap;
+    chart.route.turns={{2,core::Heading::UpRight,1000},{4,core::Heading::Left,2000}};
+    std::string error, m, c, b;
+    const auto chartFile=source/"hard.json", otherFile=source/"other.json";
+    Check(EncodeSongSetManifest(manifest,m,error)&&core::SerializeChartJson(chart,c,error)&&
+        Write(source/"set.locus.json",m)&&Write(source/"music.wav","abc")&&Write(chartFile,c),"fixture",error);
+    chart.difficultyId=std::string(32,'b'); chart.title="Other";
+    Check(core::SerializeChartJson(chart,b,error)&&Write(otherFile,b),"second difficulty",error);
+    const auto archive=root/"fixture.locuspack";
+    Check(ExportSongSetArchive(source,{chartFile,otherFile},archive,error),"export",error);
+    PackageRevisionContent content;
+    ContentDigest hash;
+    Check(DescribePackageRevision(source,content,error)&&HashContentFile(archive,kMaxPackageBytes,hash,error),
+        "content identity",error);
+    Revision r{"10000000-0000-0000-0000-000000000001","20000000-0000-0000-0000-000000000001",
+        "30000000-0000-0000-0000-000000000001","40000000-0000-0000-0000-000000000001",std::string(32,'a'),
+        content.difficulties.at(std::string(32,'a')).gameplaySha256,content.manifest.sha256,
+        content.difficulties.at(std::string(32,'a')).file.sha256,content.audio.sha256,{hash.bytes,hash.sha256},
+        3000,core::kChartDifficultyVersion};
+    auto response=net::HttpResult{net::HttpError::None,200,Encode(r).dump(),"application/json; charset=utf-8"};
+    Check(ParseRevision(response,r.revisionId).has_value(),"descriptor");
+    Check(!ParseRevision(response,r.difficultyId),"wrong revision");
+    Check(PackagePath(r.revisionId)=="/api/v1/revisions/"+r.revisionId+"/package" &&
+        !PackagePath("../evil")&&!PackagePath("00000000-0000-0000-0000-000000000000"),"route");
+    for (const auto* key:{"archiveBytes","difficultyVersion","audioDurationMs","chartSha256","publicationId"}) {
+        auto invalid=Encode(r); invalid[key]=nullptr; response.body=invalid.dump();
+        Check(!ParseRevision(response,r.revisionId),"invalid field");
+    }
+    auto invalid=Encode(r);invalid["archiveBytes"]=net::MaxDownloadBytes+1;response.body=invalid.dump();
+    Check(!ParseRevision(response,r.revisionId),"oversize descriptor");
+    invalid=Encode(r);invalid["difficultyVersion"]=999;response.body=invalid.dump();
+    Check(!ParseRevision(response,r.revisionId),"unsupported version");
+    invalid=Encode(r);invalid["extra"]=1;response.body=invalid.dump();
+    Check(!ParseRevision(response,r.revisionId),"unexpected field");
+    response.body="{\"revisionId\":\"duplicate\","+Encode(r).dump().substr(1);
+    Check(!ParseRevision(response,r.revisionId),"duplicate field");
+    response.body=Encode(r).dump();response.contentType="text/html";
+    Check(!ParseRevision(response,r.revisionId),"wrong media type");
+
+    auto bad=r;bad.gameplaySha256=std::string(64,'0');
+    Check(!InstallRevision(store,bad,archive,error),"wrong gameplay digest");
+    Check(fs::is_empty(store/"packages")&&fs::is_empty(store/"revisions")&&fs::is_empty(store/"staging"),"no partial install");
+    Check(InstallRevision(store,r,archive,error)&&InstallRevision(store,r,archive,error),"install and exact retry",error);
+    Check(!InstallRevision(store,bad,archive,error),"conflicting receipt");
+    auto second=r;second.revisionId="10000000-0000-0000-0000-000000000002";
+    second.difficultyId="20000000-0000-0000-0000-000000000002";
+    second.authoringDifficultyId=std::string(32,'b');
+    second.chartSha256=content.difficulties.at(second.authoringDifficultyId).file.sha256;
+    second.gameplaySha256=content.difficulties.at(second.authoringDifficultyId).gameplaySha256;
+    Check(InstallRevision(store,second,{},error),"shared package second difficulty",error);
+    Check(std::distance(fs::directory_iterator(store/"packages"),fs::directory_iterator{})==1 &&
+        std::distance(fs::directory_iterator(store/"revisions"),fs::directory_iterator{})==2,"deduplication");
+    Revision loaded;ValidatedPackage package;
+    Check(MaterializeRevision(store,r.revisionId,stage,loaded,package,error)&&
+        loaded.revisionId==r.revisionId&&package.difficulties.count(r.authoringDifficultyId)==1,"materialize",error);
+    Check(!MaterializeRevision(store,second.revisionId,stage,loaded,package,error)&&loaded.revisionId==r.revisionId,
+        "nonempty stage, unchanged output");
+    fs::remove_all(stage);fs::create_directory(stage);
+    Check(MaterializeRevision(store,second.revisionId,stage,loaded,package,error)&&loaded.revisionId==second.revisionId,
+        "second difficulty materialize",error);
+    fs::remove_all(stage);fs::create_directory(stage);
+    manifest.title="Updated online";
+    Check(EncodeSongSetManifest(manifest,m,error)&&Write(source/"set.locus.json",m),"update manifest",error);
+    const auto newer=root/"updated.locuspack";
+    ContentDigest newHash;
+    PackageRevisionContent newContent;
+    Check(ExportSongSetArchive(source,{chartFile,otherFile},newer,error)&&
+        DescribePackageRevision(source,newContent,error)&&HashContentFile(newer,kMaxPackageBytes,newHash,error),
+        "second archive",error);
+    auto updated=r;
+    updated.revisionId="10000000-0000-0000-0000-000000000003";
+    updated.publicationId="40000000-0000-0000-0000-000000000002";
+    updated.manifestSha256=newContent.manifest.sha256;
+    updated.archive={newHash.bytes,newHash.sha256};
+    Check(InstallRevision(store,updated,newer,error),"new revision install",error);
+    Check(MaterializeRevision(store,r.revisionId,stage,loaded,package,error)&&package.manifest.title=="Online",
+        "historical revision preserved",error);
+    fs::remove_all(stage);fs::create_directory(stage);
+    Check(MaterializeRevision(store,updated.revisionId,stage,loaded,package,error)&&package.manifest.title=="Updated online",
+        "updated revision independently playable",error);
+    fs::remove_all(stage);fs::create_directory(stage);
+    const auto target=store/"packages"/(hash.sha256+".locuspack");
+    auto corrupt=Read(target);corrupt.back()^=1;
+    Check(Write(target,corrupt),"inject corrupt cache");
+    Check(!MaterializeRevision(store,r.revisionId,stage,loaded,package,error)&&fs::is_empty(stage),"corrupt archive");
+    Check(!InstallRevision(store,r,archive,error)&&Read(target)==corrupt,"no overwrite of corrupt immutable blob");
+    Check(Read(songs/"edited.json")=="local editor draft"&&fs::is_empty(store/"staging"),"local isolation");
+    return 0;
+}

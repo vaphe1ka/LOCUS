@@ -1,0 +1,210 @@
+#include "app/online_revision.h"
+#include "app/atomic_move.h"
+#include "app/atomic_text_file.h"
+#include "app/path_containment.h"
+#include "app/song_archive.h"
+#include "core/chart_difficulty.h"
+#include "core/strict_json.h"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <fstream>
+
+namespace locus::app::online {
+namespace {
+namespace fs = std::filesystem;
+using Json = nlohmann::json;
+bool Hex(std::string_view value, std::size_t length) {
+    return value.size() == length && std::all_of(value.begin(), value.end(),
+        [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+bool Uuid(std::string_view value) {
+    if (value.size() != 36 || value == "00000000-0000-0000-0000-000000000000") return false;
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        if (i == 8 || i == 13 || i == 18 || i == 23) { if (value[i] != '-') return false; }
+        else if (!Hex(value.substr(i, 1), 1)) return false;
+    }
+    return true;
+}
+Json Encode(const Revision& r) {
+    return {{"revisionId",r.revisionId},{"difficultyId",r.difficultyId},{"setId",r.setId},
+        {"publicationId",r.publicationId},{"authoringDifficultyId",r.authoringDifficultyId},
+        {"gameplaySha256",r.gameplaySha256},{"manifestSha256",r.manifestSha256},
+        {"chartSha256",r.chartSha256},{"audioSha256",r.audioSha256},
+        {"archiveSha256",r.archive.sha256},{"archiveBytes",r.archive.bytes},
+        {"audioDurationMs",r.audioDurationMs},{"difficultyVersion",r.difficultyVersion}};
+}
+std::optional<Revision> Decode(std::string_view bytes, std::string_view expected) {
+    if (!Uuid(expected) || bytes.empty() || bytes.size() > DescriptorLimit) return {};
+    std::string error;
+    if (!core::detail::ValidateJsonStructure(bytes,error)) return {};
+    const auto j=Json::parse(bytes.begin(),bytes.end(),nullptr,false);
+    if (!j.is_object() || j.size()!=13) return {};
+    try {
+        for (const char* key : {"archiveBytes","audioDurationMs","difficultyVersion"})
+            if (!j.at(key).is_number_unsigned()) return {};
+        const auto version=j.at("difficultyVersion").get<std::uint64_t>();
+        if (version != core::kChartDifficultyVersion) return {};
+        Revision r{j.at("revisionId").get<std::string>(),j.at("difficultyId").get<std::string>(),
+            j.at("setId").get<std::string>(),j.at("publicationId").get<std::string>(),
+            j.at("authoringDifficultyId").get<std::string>(),j.at("gameplaySha256").get<std::string>(),
+            j.at("manifestSha256").get<std::string>(),j.at("chartSha256").get<std::string>(),
+            j.at("audioSha256").get<std::string>(),
+            {j.at("archiveBytes").get<std::uint64_t>(),j.at("archiveSha256").get<std::string>()},
+            j.at("audioDurationMs").get<std::uint64_t>(),static_cast<int>(version)};
+        if (r.revisionId!=expected || !ValidRevision(r)) return {};
+        return r;
+    } catch (const Json::exception&) { return {}; }
+}
+bool Fail(std::string& error, const char* message) { error=message; return false; }
+bool Plain(const fs::path& path, fs::file_type type) {
+    std::error_code ec;
+    if (fs::symlink_status(path,ec).type()!=type || ec) return false;
+#ifdef _WIN32
+    const DWORD flags=GetFileAttributesW(path.c_str());
+    if (flags==INVALID_FILE_ATTRIBUTES || (flags&FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+#endif
+    return true;
+}
+bool Directory(const fs::path& path) {
+    std::error_code ec;
+    fs::create_directory(path,ec);
+    return !ec && Plain(path,fs::file_type::directory);
+}
+bool Store(const fs::path& root, bool create, std::string& error) {
+    if (!root.is_absolute() || !Plain(root.parent_path(),fs::file_type::directory))
+        return Fail(error,"Invalid online store location.");
+    if (create && !Directory(root)) return Fail(error,"Cannot create online store.");
+    if (!Plain(root,fs::file_type::directory)) return Fail(error,"Invalid online store.");
+    for (const auto* name : {"packages","revisions","staging"}) {
+        const auto path=root/name;
+        if ((create && !Directory(path)) || !Plain(path,fs::file_type::directory) ||
+            !IsPathWithinDirectory(root,path)) return Fail(error,"Invalid online store directory.");
+    }
+    return true;
+}
+bool VerifiedArchive(const fs::path& path, const net::DownloadIdentity& identity, std::string& error) {
+    std::error_code ec;
+    if (!Plain(path,fs::file_type::regular) || fs::file_size(path,ec)!=identity.bytes || ec)
+        return Fail(error,"Online archive size mismatch.");
+    ContentDigest digest;
+    if (!HashContentFile(path,identity.bytes,digest,error) ||
+        digest.bytes!=identity.bytes || digest.sha256!=identity.sha256)
+        return Fail(error,"Online archive hash mismatch.");
+    return true;
+}
+bool ExtractVerified(const fs::path& archive, const Revision& r, const fs::path& stage,
+                     ValidatedPackage& package, std::string& error) {
+    std::error_code ec;
+    if (!Plain(stage,fs::file_type::directory) || !fs::is_empty(stage,ec) || ec)
+        return Fail(error,"Online extraction stage must be empty.");
+    if (!VerifiedArchive(archive,r.archive,error) || !ExtractSongSetArchive(archive,stage,error)) return false;
+    PackageRevisionContent content;
+    ValidatedPackage validated;
+    if (!DescribePackageRevision(stage,content,error,&validated)) return false;
+    const auto chart=content.difficulties.find(r.authoringDifficultyId);
+    if (content.manifest.sha256!=r.manifestSha256 || content.audio.sha256!=r.audioSha256 ||
+        chart==content.difficulties.end() || chart->second.file.sha256!=r.chartSha256 ||
+        chart->second.gameplaySha256!=r.gameplaySha256)
+        return Fail(error,"Package does not match the server revision.");
+    package=std::move(validated);
+    return true;
+}
+struct Stage {
+    fs::path path;
+    ~Stage() { if (!path.empty()) { std::error_code ec; fs::remove_all(path,ec); } }
+    bool Open(const fs::path& root) {
+        static std::atomic<std::uint64_t> sequence{0};
+        for (int i=0;i<32;++i) {
+            const auto stamp=std::chrono::steady_clock::now().time_since_epoch().count();
+            const auto candidate=root/("install-"+std::to_string(stamp)+"-"+std::to_string(sequence++));
+            std::error_code ec;
+            if (fs::create_directory(candidate,ec)) { path=candidate; return true; }
+            if (ec && ec!=std::errc::file_exists) return false;
+        }
+        return false;
+    }
+};
+std::optional<Revision> ReadReceipt(const fs::path& path, std::string_view id) {
+    std::error_code ec;
+    if (!Plain(path,fs::file_type::regular)) return {};
+    const auto bytes=fs::file_size(path,ec);
+    if (ec || !bytes || bytes>DescriptorLimit) return {};
+    std::ifstream in(path,std::ios::binary);
+    std::string data(static_cast<std::size_t>(bytes),'\0');
+    if (!in.read(data.data(),static_cast<std::streamsize>(data.size())) ||
+        in.peek()!=std::char_traits<char>::eof() || in.bad()) return {};
+    return Decode(data,id);
+}
+bool SameReceipt(const fs::path& path,const Revision& r) {
+    const auto saved=ReadReceipt(path,r.revisionId);
+    return saved && Encode(*saved)==Encode(r);
+}
+fs::path ArchivePath(const fs::path& root,const Revision& r) {
+    return root/"packages"/(r.archive.sha256+".locuspack");
+}
+}
+bool ValidRevision(const Revision& r) {
+    return Uuid(r.revisionId)&&Uuid(r.difficultyId)&&Uuid(r.setId)&&Uuid(r.publicationId)&&
+        Hex(r.authoringDifficultyId,32)&&Hex(r.gameplaySha256,64)&&Hex(r.manifestSha256,64)&&
+        Hex(r.chartSha256,64)&&Hex(r.audioSha256,64)&&net::ValidDownloadIdentity(r.archive)&&
+        r.audioDurationMs>=1&&r.audioDurationMs<=86400000&&r.difficultyVersion==core::kChartDifficultyVersion;
+}
+std::optional<std::string> PackagePath(std::string_view id) {
+    if (!Uuid(id)) return {};
+    return "/api/v1/revisions/"+std::string(id)+"/package";
+}
+std::optional<Revision> ParseRevision(const net::HttpResult& response,std::string_view expectedId) {
+    if (response.error!=net::HttpError::None || response.status!=200 ||
+        (response.contentType!="application/json" && response.contentType!="application/json; charset=utf-8")) return {};
+    return Decode(response.body,expectedId);
+}
+bool InstallRevision(const fs::path& root,const Revision& r,const fs::path& archive,std::string& error) {
+    if (!ValidRevision(r) || !Store(root,true,error)) return Fail(error,"Invalid online revision or store.");
+    const auto receipt=root/"revisions"/(r.revisionId+".json");
+    const auto target=ArchivePath(root,r);
+    std::error_code ec;
+    if (fs::exists(receipt,ec) && !SameReceipt(receipt,r)) return Fail(error,"Conflicting immutable revision receipt.");
+    if (ec) return Fail(error,"Cannot inspect revision receipt.");
+    Stage stage;
+    if (!stage.Open(root/"staging") || !Directory(stage.path/"files"))
+        return Fail(error,"Cannot allocate online install stage.");
+    const auto candidate=stage.path/"archive.locuspack";
+    const bool cached=fs::exists(target,ec);
+    if (ec) return Fail(error,"Cannot inspect cached archive.");
+    if (!cached) {
+        // Copy only after the bounded size check. No unbounded file allocation.
+        if (!Plain(archive,fs::file_type::regular) || fs::file_size(archive,ec)!=r.archive.bytes || ec ||
+            !fs::copy_file(archive,candidate,fs::copy_options::none,ec) || ec)
+            return Fail(error,"Cannot stage downloaded archive.");
+    }
+    ValidatedPackage validated;
+    if (!ExtractVerified(cached?target:candidate,r,stage.path/"files",validated,error)) return false;
+    if (!cached && !MovePathNoReplace(candidate,target,ec)) {
+        // A competing installer may have committed the same immutable blob.
+        if (!VerifiedArchive(target,r.archive,error)) return false;
+    }
+    const auto status=AtomicCreateTextFile(receipt,Encode(r).dump(),error);
+    if (status!=AtomicTextWriteStatus::Published &&
+        !(status==AtomicTextWriteStatus::AlreadyExists && SameReceipt(receipt,r)))
+        return Fail(error,"Cannot commit immutable revision receipt.");
+    error.clear();
+    return true;
+}
+bool MaterializeRevision(const fs::path& root,std::string_view id,const fs::path& stage,
+                         Revision& revision,ValidatedPackage& package,std::string& error) {
+    if (!Uuid(id)||!Store(root,false,error)||!stage.is_absolute()||
+        IsPathWithinDirectory(root,stage)||IsPathWithinDirectory(stage,root))
+        return Fail(error,"Invalid revision materialization paths.");
+    std::error_code ec;
+    if (fs::equivalent(root,stage,ec) || ec) return Fail(error,"Invalid revision stage.");
+    const auto saved=ReadReceipt(root/"revisions"/(std::string(id)+".json"),id);
+    if (!saved) return Fail(error,"Missing or invalid online revision receipt.");
+    ValidatedPackage validated;
+    if (!ExtractVerified(ArchivePath(root,*saved),*saved,stage,validated,error)) return false;
+    revision=*saved;
+    package=std::move(validated);
+    error.clear();
+    return true;
+}
+}

@@ -22,6 +22,10 @@ struct PackageRevisionContent {
     std::map<std::string,PublishedDifficultyContent> difficulties; // authoring IDs
 };
 
+// Bounded streaming SHA-256 of an exclusively owned regular file.
+bool HashContentFile(const std::filesystem::path& path,std::uint64_t limit,
+                     ContentDigest& digest,std::string& error);
+
 // Caller exclusively owns a private, immutable, extracted directory for
 // the duration. No network, database, media decode or publication.
 // Outputs remain unchanged on failure. Hashing is bounded and streaming.

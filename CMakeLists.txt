@@ -120,6 +120,16 @@ if(LOCUS_BUILD_TESTS)
     add_test(NAME locus_https_transport_contract COMMAND locus_https_transport_tests)
 endif()
 
+# Portable online revision contract and immutable local archive store.
+add_library(locus_online_revision STATIC src/app/online_revision.cpp)
+target_link_libraries(locus_online_revision PUBLIC locus_package locus_https_transport PRIVATE nlohmann_json::nlohmann_json)
+set_target_properties(locus_online_revision PROPERTIES CXX_EXTENSIONS OFF)
+if(LOCUS_BUILD_TESTS)
+    add_executable(locus_online_revision_tests tests/online_revision_tests.cpp)
+    target_link_libraries(locus_online_revision_tests PRIVATE locus_online_revision nlohmann_json::nlohmann_json)
+    add_test(NAME locus_online_revision_contract COMMAND locus_online_revision_tests)
+endif()
+
 # Account protocol and browser flow; only the platform adapter performs I/O.
 find_package(Threads REQUIRED)
 add_library(locus_account STATIC src/app/account_protocol.cpp src/app/account_session.cpp)

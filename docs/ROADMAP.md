@@ -69,7 +69,8 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [x] Independent scheduled replay verification and transactional score persistence (rank approval remains separate).
 - [x] Private authenticated revision descriptors and immutable archive delivery API.
 - [x] Native bounded streaming download transport with independent SHA-256 verification.
-- [ ] Complete revision descriptor parsing, immutable local installs, online gameplay and leaderboard/profile integration before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
+- [x] Strict revision descriptor parsing, content-addressed local archive installs and immutable revision receipts.
+- [ ] Complete native account-worker orchestration, playback-stage lifecycle, online gameplay and leaderboard/profile integration before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
   implement the actual rights/reporting workflow described in the [README](../README.md#community-chart-packs-with-music--future-hosting-policy).
 
 No pre-release compatibility guarantee: report every incompatible format
