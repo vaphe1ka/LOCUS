@@ -45,6 +45,7 @@ SessionManager::~SessionManager() {
         desired_ = false;
         cancel_.store(true, std::memory_order_relaxed);
         stop_.store(true, std::memory_order_relaxed);
+        mapCancel_.store(true);
     }
     wake_.notify_one();
     worker_.join();
@@ -83,6 +84,8 @@ void SessionManager::SignOut() {
     logoutRequested_ = true;
     desired_ = false;
     cancel_.store(true, std::memory_order_relaxed);
+    mapCancel_.store(true);
+    mapFetch_ = {MapFetchPhase::Idle, {}, {}, online::FetchStatus::Success, mapFetch_.revision+1};
     // Clear the public identity now, even if a blocking transport call has
     // not yet returned. No new login until the old operation is drained.
     Publish(SessionPhase::SigningOut);
@@ -91,6 +94,33 @@ void SessionManager::SignOut() {
 SessionView SessionManager::Snapshot() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return view_;
+}
+
+bool SessionManager::BeginMapFetch(std::string_view id) {
+    if (!online::PackagePath(id)) return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (shutdown_ || !desired_ || view_.phase!=SessionPhase::SignedIn || !view_.player ||
+        mapFetch_.phase==MapFetchPhase::Queued || mapFetch_.phase==MapFetchPhase::Running) return false;
+    mapCancel_.store(false);
+    mapFetch_={MapFetchPhase::Queued,std::string(id),view_.player->id,
+        online::FetchStatus::Success,mapFetch_.revision+1};
+    wake_.notify_one();
+    return true;
+}
+void SessionManager::CancelMapFetch() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (mapFetch_.phase!=MapFetchPhase::Queued && mapFetch_.phase!=MapFetchPhase::Running) return;
+    mapCancel_.store(true);
+    if (mapFetch_.phase==MapFetchPhase::Queued) {
+        mapFetch_.phase=MapFetchPhase::Cancelled;
+        mapFetch_.status=online::FetchStatus::Cancelled;
+        ++mapFetch_.revision;
+    }
+    wake_.notify_one();
+}
+MapFetchView SessionManager::MapFetchSnapshot() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return mapFetch_;
 }
 
 void SessionManager::Run() {
@@ -126,8 +156,29 @@ void SessionManager::Run() {
         const bool restoring = !refreshing && restoring_;
         restoring_ = false;
         if (refreshing) {
-            if (wake_.wait_until(lock, RefreshAt(*session), [this] { return shutdown_ || !desired_; }))
+            wake_.wait_until(lock, RefreshAt(*session), [this] {
+                return shutdown_ || !desired_ || mapFetch_.phase==MapFetchPhase::Queued;
+            });
+            if (shutdown_ || !desired_) continue;
+            // Refresh first when due, even with queued content work.
+            if (Clock::now()<RefreshAt(*session) && mapFetch_.phase==MapFetchPhase::Queued) {
+                const auto id=mapFetch_.revisionId;
+                const auto owner=mapFetch_.playerId;
+                mapFetch_.phase=MapFetchPhase::Running;
+                ++mapFetch_.revision;
+                lock.unlock();
+                auto status=online::FetchStatus::TransportFailed;
+                try { status=backend_->FetchMap(*session,id,mapCancel_); } catch (...) {}
+                lock.lock();
+                if (shutdown_ || !desired_ || mapFetch_.phase!=MapFetchPhase::Running ||
+                    mapFetch_.playerId!=owner || mapFetch_.revisionId!=id) continue;
+                if (mapCancel_.load()) status=online::FetchStatus::Cancelled;
+                mapFetch_.status=status;
+                mapFetch_.phase=status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
+                    status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
+                ++mapFetch_.revision;
                 continue;
+            }
             Publish(SessionPhase::Refreshing, session->player);
         }
         lock.unlock();
@@ -193,6 +244,8 @@ void SessionManager::Run() {
             session = std::move(result.session);
         }
         desired_ = false;
+        mapCancel_.store(true);
+        mapFetch_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,mapFetch_.revision+1};
         Publish(SessionPhase::SigningOut, {}, error);
         lock.unlock();
         const bool forgotten = forget();

@@ -159,7 +159,8 @@ std::optional<Revision> ParseRevision(const net::HttpResult& response,std::strin
         (response.contentType!="application/json" && response.contentType!="application/json; charset=utf-8")) return {};
     return Decode(response.body,expectedId);
 }
-bool InstallRevision(const fs::path& root,const Revision& r,const fs::path& archive,std::string& error) {
+bool InstallRevision(const fs::path& root,const Revision& r,const fs::path& archive,std::string& error,const std::atomic_bool* cancel) {
+    if (cancel && cancel->load()) return Fail(error,"Install cancelled.");
     if (!ValidRevision(r) || !Store(root,true,error)) return Fail(error,"Invalid online revision or store.");
     const auto receipt=root/"revisions"/(r.revisionId+".json");
     const auto target=ArchivePath(root,r);
@@ -180,16 +181,81 @@ bool InstallRevision(const fs::path& root,const Revision& r,const fs::path& arch
     }
     ValidatedPackage validated;
     if (!ExtractVerified(cached?target:candidate,r,stage.path/"files",validated,error)) return false;
+    if (cancel && cancel->load()) return Fail(error,"Install cancelled.");
     if (!cached && !MovePathNoReplace(candidate,target,ec)) {
         // A competing installer may have committed the same immutable blob.
         if (!VerifiedArchive(target,r.archive,error)) return false;
     }
+    if (cancel && cancel->load()) return Fail(error,"Install cancelled.");
     const auto status=AtomicCreateTextFile(receipt,Encode(r).dump(),error);
     if (status!=AtomicTextWriteStatus::Published &&
         !(status==AtomicTextWriteStatus::AlreadyExists && SameReceipt(receipt,r)))
         return Fail(error,"Cannot commit immutable revision receipt.");
     error.clear();
     return true;
+}
+std::optional<fs::path> StoreForOrigin(const fs::path& parent,std::string_view origin) {
+    const auto parsed=net::ParseHttpsOrigin(origin);
+    if (!parsed || !parent.is_absolute() || !Plain(parent,fs::file_type::directory)) return {};
+    auto host=parsed->host;
+    for (auto& c:host) if(c>='A'&&c<='Z') c=static_cast<char>(c+('a'-'A'));
+    const auto base=parent/"Online";
+    if (!Directory(base)||!IsPathWithinDirectory(parent,base)) return {};
+    const auto key=HashContentBytes("https://"+host+":"+std::to_string(parsed->port));
+    const auto root=base/key;
+    std::string error;
+    if (!Store(root,true,error)||!IsPathWithinDirectory(base,root)) return {};
+    return root;
+}
+namespace {
+FetchStatus TransportStatus(const net::HttpResult& result) {
+    if (result.error==net::HttpError::Cancelled) return FetchStatus::Cancelled;
+    if (result.error==net::HttpError::IntegrityMismatch || result.error==net::HttpError::InvalidResponse ||
+        result.error==net::HttpError::ResponseTooLarge || result.error==net::HttpError::UnsupportedEncoding)
+        return FetchStatus::IntegrityFailed;
+    if (result.error==net::HttpError::LocalIo) return FetchStatus::LocalFailure;
+    if (result.error!=net::HttpError::None) return FetchStatus::TransportFailed;
+    switch(result.status) {
+    case 200: return FetchStatus::Success;
+    case 401: case 403: return FetchStatus::Unauthorized;
+    case 404: return FetchStatus::Unavailable;
+    case 429: return FetchStatus::RateLimited;
+    default: return FetchStatus::TransportFailed;
+    }
+}
+}
+FetchStatus FetchRevision(RevisionSource& source,const fs::path& root,std::string_view id,
+                          const std::atomic_bool& cancel) {
+    if (cancel.load()) return FetchStatus::Cancelled;
+    const auto path=PackagePath(id);
+    if (!path) return FetchStatus::InvalidDescriptor;
+    const auto response=source.Describe(*path,cancel);
+    if (cancel.load()) return FetchStatus::Cancelled;
+    const auto status=TransportStatus(response);
+    if (status!=FetchStatus::Success) return status;
+    const auto revision=ParseRevision(response,id);
+    if (!revision) return FetchStatus::InvalidDescriptor;
+    std::string error;
+    if (!Store(root,true,error)) return FetchStatus::LocalFailure;
+    std::error_code ec;
+    const bool cached=fs::exists(ArchivePath(root,*revision),ec);
+    if (ec) return FetchStatus::LocalFailure;
+    Stage download;
+    fs::path archive;
+    if (!cached) {
+        if (!download.Open(root/"staging")) return FetchStatus::LocalFailure;
+        archive=download.path/"download.locuspack";
+        const auto result=source.Download(*path+"/archive",revision->archive,archive,cancel);
+        if (cancel.load()) return FetchStatus::Cancelled;
+        const auto received=TransportStatus(result);
+        if (received!=FetchStatus::Success) return received;
+    }
+    if (cancel.load()) return FetchStatus::Cancelled;
+    const bool installed=InstallRevision(root,*revision,archive,error,&cancel);
+    if (cancel.load()) return FetchStatus::Cancelled;
+    // Validation/storage faults fail closed; never automatically replace a
+    // corrupt cached object. Detailed internal paths do not enter UI.
+    return installed?FetchStatus::Success:FetchStatus::LocalFailure;
 }
 bool MaterializeRevision(const fs::path& root,std::string_view id,const fs::path& stage,
                          Revision& revision,ValidatedPackage& package,std::string& error) {

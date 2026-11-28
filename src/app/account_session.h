@@ -1,5 +1,6 @@
 #pragma once
 #include "app/account_protocol.h"
+#include "app/online_revision.h"
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -19,6 +20,9 @@ public:
     virtual void Close() noexcept {}
     virtual SignInResult Refresh(const Session& current, const std::atomic_bool& cancel) = 0;
     virtual bool Revoke(const Session& current, const std::atomic_bool& cancel) = 0;
+    virtual online::FetchStatus FetchMap(const Session&, std::string_view, const std::atomic_bool&) {
+        return online::FetchStatus::Unavailable;
+    }
 };
 
 enum class SessionPhase { SignedOut, Restoring, SigningIn, SignedIn, Refreshing, SigningOut, Failed };
@@ -28,6 +32,15 @@ struct SessionView {
     SignInStatus error = SignInStatus::Success;
     // True if the local session was discarded without confirmed remote revocation.
     bool revocationUnconfirmed = false;
+    std::uint64_t revision = 0;
+};
+
+enum class MapFetchPhase { Idle, Queued, Running, Succeeded, Failed, Cancelled };
+struct MapFetchView {
+    MapFetchPhase phase = MapFetchPhase::Idle;
+    std::string revisionId;
+    std::string playerId;
+    online::FetchStatus status = online::FetchStatus::Success;
     std::uint64_t revision = 0;
 };
 
@@ -44,6 +57,9 @@ public:
     bool BeginRestore();
     void SignOut();
     SessionView Snapshot() const;
+    bool BeginMapFetch(std::string_view revisionId);
+    void CancelMapFetch();
+    MapFetchView MapFetchSnapshot() const;
 private:
     void Run();
     void Publish(SessionPhase phase, std::optional<Player> player = {},
@@ -52,6 +68,8 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable wake_;
     SessionView view_;
+    MapFetchView mapFetch_;
+    std::atomic_bool mapCancel_{false};
     bool shutdown_ = false;
     bool desired_ = false;
     bool restoring_ = false;
@@ -62,6 +80,6 @@ private:
 };
 
 #ifdef _WIN32
-std::unique_ptr<SessionBackend> CreateWindowsSessionBackend(Config config);
+std::unique_ptr<SessionBackend> CreateWindowsSessionBackend(Config config, std::filesystem::path dataDirectory = {});
 #endif
 } // namespace locus::app::account

@@ -395,7 +395,7 @@ int main(int argc, char** argv) try {
             if (locus::app::account::DiscoveryTarget(config)) {
                 try {
                     onlineAccount = std::make_unique<locus::app::account::SessionManager>(
-                        locus::app::account::CreateWindowsSessionBackend(std::move(config)));
+                        locus::app::account::CreateWindowsSessionBackend(std::move(config), userData));
                     onlineAccount->BeginRestore();
                 } catch (...) {
                     homeUi.account = {true, locus::app::account::Action::None, "OFFLINE", "ACCOUNT WORKER UNAVAILABLE"};

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <string_view>
 
 namespace locus::app {
 
@@ -21,6 +22,9 @@ struct PackageRevisionContent {
     std::optional<ContentDigest> background;
     std::map<std::string,PublishedDifficultyContent> difficulties; // authoring IDs
 };
+
+// SHA-256 of a bounded caller-owned byte string.
+std::string HashContentBytes(std::string_view bytes);
 
 // Bounded streaming SHA-256 of an exclusively owned regular file.
 bool HashContentFile(const std::filesystem::path& path,std::uint64_t limit,

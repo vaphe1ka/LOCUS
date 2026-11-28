@@ -25,7 +25,27 @@ std::optional<Revision> ParseRevision(const net::HttpResult& response, std::stri
 // retains its downloaded file; archive may be empty if already cached.
 // A power-loss or filesystem failure is detected by revalidation on open.
 bool InstallRevision(const std::filesystem::path& root, const Revision& revision,
-                     const std::filesystem::path& archive, std::string& error);
+                     const std::filesystem::path& archive, std::string& error,
+                     const std::atomic_bool* cancel = nullptr);
+
+// Trusted API origin namespace; no server-supplied paths. Parent is the
+// application's private data directory; create only on the worker.
+std::optional<std::filesystem::path> StoreForOrigin(const std::filesystem::path& parent,
+                                                     std::string_view origin);
+
+// Worker-only adapter. Its concrete implementation owns the authenticated
+// transport; neither this protocol nor the UI receives the bearer token.
+class RevisionSource {
+public:
+    virtual ~RevisionSource() = default;
+    virtual net::HttpResult Describe(std::string_view path, const std::atomic_bool& cancel) = 0;
+    virtual net::HttpResult Download(std::string_view path, const net::DownloadIdentity& expected,
+        const std::filesystem::path& target, const std::atomic_bool& cancel) = 0;
+};
+enum class FetchStatus { Success, Cancelled, Unauthorized, Unavailable, RateLimited,
+    TransportFailed, InvalidDescriptor, IntegrityFailed, LocalFailure };
+FetchStatus FetchRevision(RevisionSource& source, const std::filesystem::path& root,
+                          std::string_view id, const std::atomic_bool& cancel);
 
 // Materialize into an exclusively owned, empty directory outside the store
 // and Songs. Caller cleans it even on failure. Revalidates archive identity

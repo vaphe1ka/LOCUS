@@ -20,7 +20,8 @@ SignInStatus Error(const net::HttpResult& result, SignInStatus fallback) {
 
 class WindowsBackend final : public SessionBackend {
 public:
-    explicit WindowsBackend(Config config) : config_(std::move(config)), store_(config_) {}
+    explicit WindowsBackend(Config config, std::filesystem::path directory)
+        : config_(std::move(config)), store_(config_), directory_(std::move(directory)) {}
     SignInResult SignIn(const std::atomic_bool& cancel) override {
         const auto lease = Acquire();
         if (lease != SignInStatus::Success) return {lease, {}};
@@ -99,6 +100,32 @@ private:
         return {SignInStatus::Success, std::move(next)};
     }
 public:
+    online::FetchStatus FetchMap(const Session& current,std::string_view id,
+                                 const std::atomic_bool& cancel) override {
+        if (cancel.load()) return online::FetchStatus::Cancelled;
+        if (!leased_) return online::FetchStatus::Unauthorized;
+        const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);
+        if (!root) return online::FetchStatus::LocalFailure;
+        // Interactive sign-in uses its own transport; lazy API connection
+        // is independent of discovery/refresh and always uses trusted origin.
+        if (!api_) api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if (!api_) return online::FetchStatus::TransportFailed;
+        class Source final : public online::RevisionSource {
+        public:
+            Source(net::HttpsTransport& transport,const std::string& bearer):transport_(transport),bearer_(bearer){}
+            net::HttpResult Describe(std::string_view path,const std::atomic_bool& stop) override {
+                return transport_.Get(path,bearer_,online::DescriptorLimit,stop);
+            }
+            net::HttpResult Download(std::string_view path,const net::DownloadIdentity& expected,
+                const std::filesystem::path& target,const std::atomic_bool& stop) override {
+                return transport_.Download(path,bearer_,expected,target,stop);
+            }
+        private:
+            net::HttpsTransport& transport_;
+            const std::string& bearer_;
+        } source(*api_,current.tokens.access);
+        return online::FetchRevision(source,*root,id,cancel);
+    }
     bool Revoke(const Session& current, const std::atomic_bool& cancel) override {
         if (!Connect(cancel)) return false;
         auto form = RevocationForm(config_, current.tokens.refresh);
@@ -125,12 +152,13 @@ private:
     }
     Config config_;
     CredentialStore store_;
+    std::filesystem::path directory_;
     bool leased_ = false;
     std::optional<Provider> provider_;
     std::unique_ptr<net::HttpsTransport> issuer_, api_;
 };
 }
-std::unique_ptr<SessionBackend> CreateWindowsSessionBackend(Config config) {
-    return std::make_unique<WindowsBackend>(std::move(config));
+std::unique_ptr<SessionBackend> CreateWindowsSessionBackend(Config config, std::filesystem::path directory) {
+    return std::make_unique<WindowsBackend>(std::move(config),std::move(directory));
 }
 } // namespace locus::app::account

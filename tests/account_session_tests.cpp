@@ -4,6 +4,7 @@
 #include <thread>
 
 using namespace locus::app::account;
+namespace online = locus::app::online;
 using namespace std::chrono_literals;
 namespace {
 void Check(bool ok, const char* message) {
@@ -14,6 +15,10 @@ struct Control {
     std::atomic_bool entered{false}, release{false};
     std::atomic_int logins{0}, refreshes{0}, revokes{0}, restores{0}, remembers{0}, forgets{0};
     bool hasSaved = false, failRemember = false;
+    std::atomic_bool mapEntered{false}, mapRelease{false}, mapCancelled{false};
+    std::atomic_int mapCalls{0};
+    bool blockMap = false;
+    online::FetchStatus mapStatus = online::FetchStatus::Success;
     std::string revoked; // read only after synchronized terminal snapshot
     bool blockLogin = false, due = false, wrongOwner = false, failRefresh = false, failRevoke = false;
 };
@@ -42,6 +47,17 @@ public:
         if (c.failRefresh) return {SignInStatus::ExchangeFailed, {}};
         return {SignInStatus::Success, Session{{c.wrongOwner ? "player-b" : "player-a", "Alpha"},
             {"access.b", "refresh.b", 120}, Clock::now() + 120s}};
+    }
+    online::FetchStatus FetchMap(const Session& current,std::string_view id,
+                                 const std::atomic_bool& cancel) override {
+        Check(current.player.id=="player-a" && (current.tokens.access=="access.a" || current.tokens.access=="access.b"),
+            "map operation not bound to active account");
+        Check(id=="10000000-0000-0000-0000-000000000001","wrong map identity");
+        ++c.mapCalls;
+        c.mapEntered=true;
+        while(c.blockMap && !c.mapRelease.load()) std::this_thread::sleep_for(1ms);
+        c.mapCancelled=cancel.load();
+        return c.mapStatus; // Deliberately return late success on cancellation.
     }
     bool Revoke(const Session& current, const std::atomic_bool&) override {
         c.revoked = current.tokens.refresh;
@@ -124,6 +140,65 @@ int main() {
         manager.SignOut();
         Wait(manager, SessionPhase::SignedOut);
         Check(c.revoked == "refresh.b", "old refresh credential revoked instead of rotated one");
+    }
+    constexpr auto id="10000000-0000-0000-0000-000000000001";
+    {
+        Control c;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(!manager.BeginMapFetch(id),"anonymous fetch");
+        Check(manager.BeginSignIn(),"login");
+        Wait(manager,SessionPhase::SignedIn);
+        Check(!manager.BeginMapFetch("../bad"),"invalid UUID");
+        Check(manager.BeginMapFetch(id),"fetch");
+        Until([&]{return manager.MapFetchSnapshot().phase==MapFetchPhase::Succeeded;},"map success");
+        auto view=manager.MapFetchSnapshot();
+        Check(view.playerId=="player-a"&&view.revisionId==id&&c.mapCalls==1,"map result binding");
+        manager.SignOut();
+        Check(manager.MapFetchSnapshot().phase==MapFetchPhase::Idle &&
+              manager.MapFetchSnapshot().playerId.empty(),"logout leaked map result");
+        Wait(manager,SessionPhase::SignedOut);
+    }
+    for (bool logout : {false,true}) {
+        Control c; c.blockMap=true;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(manager.BeginSignIn(),"login");
+        Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginMapFetch(id),"fetch");
+        Until([&]{return c.mapEntered.load();},"map not running");
+        Check(manager.MapFetchSnapshot().phase==MapFetchPhase::Running &&
+            !manager.BeginMapFetch(id),"concurrent map fetch");
+        if(logout) {
+            manager.SignOut();
+            Check(!manager.Snapshot().player && manager.MapFetchSnapshot().phase==MapFetchPhase::Idle,
+                "logout did not immediately clear map state");
+        } else {
+            manager.CancelMapFetch();
+            Check(!manager.BeginMapFetch(id),"cancel reused live cancellation flag");
+        }
+        c.mapRelease=true;
+        if(logout) {
+            Wait(manager,SessionPhase::SignedOut);
+            Check(c.mapCancelled&&manager.MapFetchSnapshot().phase==MapFetchPhase::Idle,"late result after logout");
+            Check(manager.BeginSignIn(),"relogin");
+            Wait(manager,SessionPhase::SignedIn);
+            Check(manager.MapFetchSnapshot().phase==MapFetchPhase::Idle,"old result in new session");
+        } else {
+            Until([&]{return manager.MapFetchSnapshot().phase==MapFetchPhase::Cancelled;},"map cancellation");
+            Check(c.mapCancelled&&manager.Snapshot().phase==SessionPhase::SignedIn,"cancel affected account");
+        }
+        Check(manager.BeginMapFetch(id),"retry");
+        Until([&]{return manager.MapFetchSnapshot().phase==MapFetchPhase::Succeeded;},"map retry");
+        Check(c.mapCalls==2 && !c.mapCancelled,"retry cancellation flag");
+    }
+    {
+        Control c; c.mapStatus=online::FetchStatus::Unauthorized;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(manager.BeginSignIn(),"login");
+        Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginMapFetch(id),"fetch");
+        Until([&]{return manager.MapFetchSnapshot().phase==MapFetchPhase::Failed;},"map failure");
+        Check(manager.MapFetchSnapshot().status==online::FetchStatus::Unauthorized &&
+              c.mapCalls==1,"failed fetch retried silently");
     }
     for (bool wrongOwner : {false, true}) {
         Control c; c.due = true; c.wrongOwner = wrongOwner;

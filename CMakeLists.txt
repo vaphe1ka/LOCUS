@@ -135,7 +135,7 @@ find_package(Threads REQUIRED)
 add_library(locus_account STATIC src/app/account_protocol.cpp src/app/account_session.cpp)
 target_compile_features(locus_account PUBLIC cxx_std_17)
 target_include_directories(locus_account PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(locus_account PUBLIC locus_native_oauth locus_https_transport PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
+target_link_libraries(locus_account PUBLIC locus_native_oauth locus_https_transport locus_online_revision PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
 set_target_properties(locus_account PROPERTIES CXX_EXTENSIONS OFF)
 if(WIN32)
     target_sources(locus_account PRIVATE src/app/account_login_win32.cpp src/app/account_session_win32.cpp

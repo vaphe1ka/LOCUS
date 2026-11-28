@@ -65,6 +65,13 @@ std::string GameplayDigest(const core::LoadedChart& chart,const ContentDigest& a
 }
 } // namespace
 
+std::string HashContentBytes(std::string_view bytes) {
+    Hasher hash;
+    hash.process(bytes.begin(),bytes.end());
+    hash.finish();
+    return picosha2::get_hash_hex_string(hash);
+}
+
 bool HashContentFile(const fs::path& path,std::uint64_t limit,ContentDigest& digest,std::string& error) {
     return HashFileImpl(path,limit,digest,error);
 }

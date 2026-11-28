@@ -27,6 +27,28 @@ std::string Read(const fs::path& path) {
     std::ifstream in(path,std::ios::binary);
     return {std::istreambuf_iterator<char>(in),{}};
 }
+class FakeSource final : public RevisionSource {
+public:
+    net::HttpResult description;
+    fs::path archive;
+    int describes=0, downloads=0;
+    unsigned status=200;
+    std::atomic_bool* cancelAfterDownload=nullptr;
+    net::HttpResult Describe(std::string_view path,const std::atomic_bool&) override {
+        ++describes;
+        Check(path=="/api/v1/revisions/10000000-0000-0000-0000-000000000001/package","descriptor route");
+        return description;
+    }
+    net::HttpResult Download(std::string_view path,const net::DownloadIdentity& expected,
+                             const fs::path& target,const std::atomic_bool&) override {
+        ++downloads;
+        Check(path=="/api/v1/revisions/10000000-0000-0000-0000-000000000001/package/archive","archive route");
+        Check(expected.bytes==fs::file_size(archive),"expected download size");
+        if(status==200) fs::copy_file(archive,target);
+        if(cancelAfterDownload) cancelAfterDownload->store(true);
+        return {net::HttpError::None,status,{},{}};
+    }
+};
 struct Cleanup { fs::path path; ~Cleanup(){std::error_code ec;fs::remove_all(path,ec);} };
 Json Encode(const Revision& r) {
     return {{"revisionId",r.revisionId},{"difficultyId",r.difficultyId},{"setId",r.setId},
@@ -88,6 +110,34 @@ int main() {
     Check(!ParseRevision(response,r.revisionId),"duplicate field");
     response.body=Encode(r).dump();response.contentType="text/html";
     Check(!ParseRevision(response,r.revisionId),"wrong media type");
+
+    const auto scoped=StoreForOrigin(root,"https://API.example");
+    Check(scoped&&StoreForOrigin(root,"https://api.example:443")==scoped&&
+        StoreForOrigin(root,"https://api.example:444")!=scoped&&
+        !StoreForOrigin(root,"http://api.example"),"origin isolation");
+    FakeSource remote;
+    remote.archive=archive;
+    remote.description={net::HttpError::None,200,Encode(r).dump(),"application/json"};
+    std::atomic_bool cancel{false};
+    remote.status=429;
+    Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::RateLimited &&
+        remote.downloads==1&&fs::is_empty(*scoped/"staging"),"rate limit");
+    remote.status=200;remote.cancelAfterDownload=&cancel;
+    Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::Cancelled&&
+        fs::is_empty(*scoped/"staging")&&fs::is_empty(*scoped/"revisions"),"cancel downloaded file");
+    cancel=false;remote.cancelAfterDownload=nullptr;
+    Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::Success&&
+        remote.downloads==3,"download and install");
+    Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::Success&&
+        remote.describes==4&&remote.downloads==3,"re-authorized cache hit");
+    remote.description.status=404;
+    Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::Unavailable&&
+        remote.downloads==3,"cache cannot bypass withdrawal");
+    remote.description.status=401;
+    Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::Unauthorized,"auth rejected");
+    remote.description.status=200;remote.description.body="{}";
+    Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::InvalidDescriptor,"malformed descriptor");
+    Check(fs::is_empty(*scoped/"staging"),"staging cleanup");
 
     auto bad=r;bad.gameplaySha256=std::string(64,'0');
     Check(!InstallRevision(store,bad,archive,error),"wrong gameplay digest");
