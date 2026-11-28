@@ -1,6 +1,6 @@
 #pragma once
 #include "app/account_protocol.h"
-#include "app/online_revision.h"
+#include "app/online_catalog.h"
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -20,6 +20,9 @@ public:
     virtual void Close() noexcept {}
     virtual SignInResult Refresh(const Session& current, const std::atomic_bool& cancel) = 0;
     virtual bool Revoke(const Session& current, const std::atomic_bool& cancel) = 0;
+    virtual online::CatalogResult FetchCatalog(const Session&, std::string_view, const std::atomic_bool&) {
+        return {online::FetchStatus::Unavailable,{}};
+    }
     virtual online::FetchStatus FetchMap(const Session&, std::string_view, const std::atomic_bool&) {
         return online::FetchStatus::Unavailable;
     }
@@ -44,6 +47,16 @@ struct MapFetchView {
     std::uint64_t revision = 0;
 };
 
+// Immutable page snapshots are shared rather than copied every UI frame.
+struct CatalogView {
+    MapFetchPhase phase = MapFetchPhase::Idle;
+    std::string playerId;
+    std::string after;
+    online::FetchStatus status = online::FetchStatus::Success;
+    std::shared_ptr<const online::CatalogPage> page;
+    std::uint64_t revision = 0;
+};
+
 // One sleeping worker owns credentials and all network operations. The UI
 // sees a credential-free copy, never waits for I/O, and can invalidate a
 // pending operation immediately. Destruction cancels and joins the worker.
@@ -60,8 +73,15 @@ public:
     bool BeginMapFetch(std::string_view revisionId);
     void CancelMapFetch();
     MapFetchView MapFetchSnapshot() const;
+    bool BeginCatalog(bool nextPage = false);
+    void CancelCatalog();
+    CatalogView CatalogSnapshot() const;
+    // Selection is a revision UUID from the current visible page, not a row index.
+    bool BeginCatalogMapFetch(std::string_view revisionId, std::uint64_t catalogRevision);
 private:
     void Run();
+    bool QueueMapLocked(std::string_view id);
+    void ClearContentLocked();
     void Publish(SessionPhase phase, std::optional<Player> player = {},
                  SignInStatus error = SignInStatus::Success, bool unconfirmed = false);
     std::unique_ptr<SessionBackend> backend_;
@@ -69,6 +89,8 @@ private:
     std::condition_variable wake_;
     SessionView view_;
     MapFetchView mapFetch_;
+    CatalogView catalog_;
+    std::atomic_bool catalogCancel_{false};
     std::atomic_bool mapCancel_{false};
     bool shutdown_ = false;
     bool desired_ = false;

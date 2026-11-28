@@ -18,6 +18,10 @@ struct Control {
     std::atomic_bool mapEntered{false}, mapRelease{false}, mapCancelled{false};
     std::atomic_int mapCalls{0};
     bool blockMap = false;
+    std::atomic_bool catalogEntered{false}, catalogRelease{false}, catalogCancelled{false};
+    std::atomic_int catalogCalls{0};
+    bool blockCatalog=false;
+    online::FetchStatus catalogStatus=online::FetchStatus::Success;
     online::FetchStatus mapStatus = online::FetchStatus::Success;
     std::string revoked; // read only after synchronized terminal snapshot
     bool blockLogin = false, due = false, wrongOwner = false, failRefresh = false, failRevoke = false;
@@ -47,6 +51,22 @@ public:
         if (c.failRefresh) return {SignInStatus::ExchangeFailed, {}};
         return {SignInStatus::Success, Session{{c.wrongOwner ? "player-b" : "player-a", "Alpha"},
             {"access.b", "refresh.b", 120}, Clock::now() + 120s}};
+    }
+    online::CatalogResult FetchCatalog(const Session& current,std::string_view after,
+                                        const std::atomic_bool& cancel) override {
+        Check(current.player.id=="player-a","catalog owner");
+        ++c.catalogCalls;
+        c.catalogEntered=true;
+        while(c.blockCatalog&&!c.catalogRelease.load()) std::this_thread::sleep_for(1ms);
+        c.catalogCancelled=cancel.load();
+        if(c.catalogStatus!=online::FetchStatus::Success) return {c.catalogStatus,{}};
+        online::CatalogPage page;
+        online::CatalogEntry row;
+        row.revisionId=after.empty()?"10000000-0000-0000-0000-000000000001":
+            "10000000-0000-0000-0000-000000000002";
+        page.items.push_back(row);
+        if(after.empty()) page.next=row.revisionId;
+        return {online::FetchStatus::Success,std::move(page)};
     }
     online::FetchStatus FetchMap(const Session& current,std::string_view id,
                                  const std::atomic_bool& cancel) override {
@@ -199,6 +219,53 @@ int main() {
         Until([&]{return manager.MapFetchSnapshot().phase==MapFetchPhase::Failed;},"map failure");
         Check(manager.MapFetchSnapshot().status==online::FetchStatus::Unauthorized &&
               c.mapCalls==1,"failed fetch retried silently");
+    }
+    {
+        Control c;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(!manager.BeginCatalog(),"anonymous catalog");
+        Check(manager.BeginSignIn(),"login");
+        Wait(manager,SessionPhase::SignedIn);
+        Check(!manager.BeginCatalog(true),"next without page");
+        Check(manager.BeginCatalog(),"catalog");
+        Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"catalog page");
+        const auto first=manager.CatalogSnapshot();
+        Check(first.page&&first.playerId=="player-a"&&first.page->next==id,"first catalog snapshot");
+        Check(manager.BeginCatalogMapFetch(id,first.revision),"selected revision fetch");
+        Until([&]{return manager.MapFetchSnapshot().phase==MapFetchPhase::Succeeded;},"selected map");
+        Check(manager.BeginCatalog(true),"next page");
+        Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"next result");
+        const auto last=manager.CatalogSnapshot();
+        Check(last.page&&last.page->next.empty()&&last.page->items[0].revisionId!=id&&
+            c.catalogCalls==2&&!manager.BeginCatalog(true),"last page");
+        Check(!manager.BeginCatalogMapFetch(id,first.revision)&&
+            !manager.BeginCatalogMapFetch(id,last.revision),"stale selection");
+        Check(first.page->items[0].revisionId==id,"immutable previous page");
+        manager.SignOut();
+        Check(!manager.CatalogSnapshot().page,"logout clears catalog");
+        Wait(manager,SessionPhase::SignedOut);
+    }
+    for(bool logout:{false,true}) {
+        Control c;c.blockCatalog=true;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(manager.BeginSignIn(),"login");
+        Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginCatalog(),"catalog");
+        Until([&]{return c.catalogEntered.load();},"catalog entered");
+        Check(!manager.BeginCatalog()&&!manager.BeginMapFetch(id),"exclusive content operation");
+        if(logout) manager.SignOut();
+        else manager.CancelCatalog();
+        c.catalogRelease=true;
+        if(logout) {
+            Wait(manager,SessionPhase::SignedOut);
+            Check(manager.CatalogSnapshot().phase==MapFetchPhase::Idle&&!manager.CatalogSnapshot().page,
+                "late catalog after logout");
+        } else {
+            Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Cancelled;},"catalog cancelled");
+            Check(!manager.CatalogSnapshot().page&&manager.Snapshot().phase==SessionPhase::SignedIn,
+                "catalog cancellation");
+        }
+        Check(c.catalogCancelled,"catalog cancel flag");
     }
     for (bool wrongOwner : {false, true}) {
         Control c; c.due = true; c.wrongOwner = wrongOwner;

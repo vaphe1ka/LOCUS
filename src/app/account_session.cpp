@@ -46,6 +46,7 @@ SessionManager::~SessionManager() {
         cancel_.store(true, std::memory_order_relaxed);
         stop_.store(true, std::memory_order_relaxed);
         mapCancel_.store(true);
+        catalogCancel_.store(true);
     }
     wake_.notify_one();
     worker_.join();
@@ -84,8 +85,7 @@ void SessionManager::SignOut() {
     logoutRequested_ = true;
     desired_ = false;
     cancel_.store(true, std::memory_order_relaxed);
-    mapCancel_.store(true);
-    mapFetch_ = {MapFetchPhase::Idle, {}, {}, online::FetchStatus::Success, mapFetch_.revision+1};
+    ClearContentLocked();
     // Clear the public identity now, even if a blocking transport call has
     // not yet returned. No new login until the old operation is drained.
     Publish(SessionPhase::SigningOut);
@@ -96,11 +96,24 @@ SessionView SessionManager::Snapshot() const {
     return view_;
 }
 
+namespace {
+bool Busy(MapFetchPhase phase) {
+    return phase==MapFetchPhase::Queued || phase==MapFetchPhase::Running;
+}
+}
+void SessionManager::ClearContentLocked() {
+    mapCancel_.store(true);
+    catalogCancel_.store(true);
+    mapFetch_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,mapFetch_.revision+1};
+    catalog_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},catalog_.revision+1};
+}
 bool SessionManager::BeginMapFetch(std::string_view id) {
-    if (!online::PackagePath(id)) return false;
     std::lock_guard<std::mutex> lock(mutex_);
-    if (shutdown_ || !desired_ || view_.phase!=SessionPhase::SignedIn || !view_.player ||
-        mapFetch_.phase==MapFetchPhase::Queued || mapFetch_.phase==MapFetchPhase::Running) return false;
+    return QueueMapLocked(id);
+}
+bool SessionManager::QueueMapLocked(std::string_view id) {
+    if (!online::PackagePath(id) || shutdown_ || !desired_ || view_.phase!=SessionPhase::SignedIn || !view_.player ||
+        Busy(mapFetch_.phase) || Busy(catalog_.phase)) return false;
     mapCancel_.store(false);
     mapFetch_={MapFetchPhase::Queued,std::string(id),view_.player->id,
         online::FetchStatus::Success,mapFetch_.revision+1};
@@ -121,6 +134,43 @@ void SessionManager::CancelMapFetch() {
 MapFetchView SessionManager::MapFetchSnapshot() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return mapFetch_;
+}
+
+bool SessionManager::BeginCatalog(bool nextPage) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (shutdown_ || !desired_ || view_.phase!=SessionPhase::SignedIn || !view_.player ||
+        Busy(mapFetch_.phase) || Busy(catalog_.phase)) return false;
+    if (nextPage && (!catalog_.page || catalog_.page->next.empty() ||
+        catalog_.playerId!=view_.player->id)) return false;
+    auto after=nextPage?catalog_.page->next:std::string{};
+    catalogCancel_.store(false);
+    catalog_={MapFetchPhase::Queued,view_.player->id,std::move(after),online::FetchStatus::Success,
+        catalog_.page,catalog_.revision+1};
+    wake_.notify_one();
+    return true;
+}
+void SessionManager::CancelCatalog() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!Busy(catalog_.phase)) return;
+    catalogCancel_.store(true);
+    if (catalog_.phase==MapFetchPhase::Queued) {
+        catalog_.phase=MapFetchPhase::Cancelled;
+        catalog_.status=online::FetchStatus::Cancelled;
+        ++catalog_.revision;
+    }
+    wake_.notify_one();
+}
+CatalogView SessionManager::CatalogSnapshot() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return catalog_;
+}
+bool SessionManager::BeginCatalogMapFetch(std::string_view id,std::uint64_t revision) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (catalog_.revision!=revision || !catalog_.page || !view_.player ||
+        catalog_.playerId!=view_.player->id || Busy(catalog_.phase)) return false;
+    const auto& rows=catalog_.page->items;
+    if (std::none_of(rows.begin(),rows.end(),[id](const auto& row){return row.revisionId==id;})) return false;
+    return QueueMapLocked(id);
 }
 
 void SessionManager::Run() {
@@ -157,10 +207,35 @@ void SessionManager::Run() {
         restoring_ = false;
         if (refreshing) {
             wake_.wait_until(lock, RefreshAt(*session), [this] {
-                return shutdown_ || !desired_ || mapFetch_.phase==MapFetchPhase::Queued;
+                return shutdown_ || !desired_ || mapFetch_.phase==MapFetchPhase::Queued || catalog_.phase==MapFetchPhase::Queued;
             });
             if (shutdown_ || !desired_) continue;
             // Refresh first when due, even with queued content work.
+            if (Clock::now()<RefreshAt(*session) && catalog_.phase==MapFetchPhase::Queued) {
+                const auto after=catalog_.after, owner=catalog_.playerId;
+                catalog_.phase=MapFetchPhase::Running;
+                ++catalog_.revision;
+                lock.unlock();
+                online::CatalogResult result;
+                std::shared_ptr<const online::CatalogPage> page;
+                try {
+                    result=backend_->FetchCatalog(*session,after,catalogCancel_);
+                    if(result.status==online::FetchStatus::Success && result.page)
+                        page=std::make_shared<const online::CatalogPage>(std::move(*result.page));
+                    else if(result.status==online::FetchStatus::Success)
+                        result.status=online::FetchStatus::InvalidDescriptor;
+                } catch (...) { result.status=online::FetchStatus::TransportFailed; }
+                lock.lock();
+                if (shutdown_ || !desired_ || catalog_.phase!=MapFetchPhase::Running ||
+                    catalog_.playerId!=owner || catalog_.after!=after) continue;
+                if(catalogCancel_.load()) result.status=online::FetchStatus::Cancelled;
+                catalog_.status=result.status;
+                if(result.status==online::FetchStatus::Success) catalog_.page=std::move(page);
+                catalog_.phase=result.status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
+                    result.status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
+                ++catalog_.revision;
+                continue;
+            }
             if (Clock::now()<RefreshAt(*session) && mapFetch_.phase==MapFetchPhase::Queued) {
                 const auto id=mapFetch_.revisionId;
                 const auto owner=mapFetch_.playerId;
@@ -244,8 +319,7 @@ void SessionManager::Run() {
             session = std::move(result.session);
         }
         desired_ = false;
-        mapCancel_.store(true);
-        mapFetch_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,mapFetch_.revision+1};
+        ClearContentLocked();
         Publish(SessionPhase::SigningOut, {}, error);
         lock.unlock();
         const bool forgotten = forget();

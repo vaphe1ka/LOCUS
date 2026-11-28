@@ -100,6 +100,16 @@ private:
         return {SignInStatus::Success, std::move(next)};
     }
 public:
+    online::CatalogResult FetchCatalog(const Session& current,std::string_view after,
+                                        const std::atomic_bool& cancel) override {
+        if(cancel.load()) return {online::FetchStatus::Cancelled,{}};
+        if(!leased_) return {online::FetchStatus::Unauthorized,{}};
+        auto path=online::CatalogPath(after);
+        if(!path) return {online::FetchStatus::InvalidDescriptor,{}};
+        if(!api_) api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if(!api_) return {online::FetchStatus::TransportFailed,{}};
+        return online::ReadCatalog(api_->Get(*path,current.tokens.access,online::CatalogResponseLimit,cancel),after);
+    }
     online::FetchStatus FetchMap(const Session& current,std::string_view id,
                                  const std::atomic_bool& cancel) override {
         if (cancel.load()) return online::FetchStatus::Cancelled;

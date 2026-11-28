@@ -71,6 +71,7 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [x] Native bounded streaming download transport with independent SHA-256 verification.
 - [x] Strict revision descriptor parsing, content-addressed local archive installs and immutable revision receipts.
 - [x] Native account-worker map fetching, origin-scoped cache reuse and cancellation.
+- [x] Authenticated downloadable catalog API and native paginated account-worker model.
 - [ ] Complete catalog UI, playback-stage lifecycle, online gameplay and leaderboard/profile integration before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
   implement the actual rights/reporting workflow described in the [README](../README.md#community-chart-packs-with-music--future-hosting-policy).
 
