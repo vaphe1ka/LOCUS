@@ -63,7 +63,8 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [x] Shared portable score contracts, cryptographic content identity and experimental [Performance V1](PERFORMANCE.md) with local per-attempt PP.
 - [x] Connect owner-wide history to the profile projection and build the local profile UI.
 - [ ] Calibrate PP and ranking policy.
-- [ ] Prepare the local/client-server boundaries now; build a private vertical slice for accounts, published maps, score submission and leaderboards before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
+- [x] Private backend identity, native sign-in, isolated package preparation, durable content storage and operator-only transactional map publication.
+- [ ] Complete authenticated queued map ingestion, score submission and leaderboards in the private vertical slice before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
   implement the actual rights/reporting workflow described in the [README](../README.md#community-chart-packs-with-music--future-hosting-policy).
 
 No pre-release compatibility guarantee: report every incompatible format
