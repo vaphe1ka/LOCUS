@@ -67,6 +67,9 @@ struct Control {
     std::atomic_int prepares{0},issues{0},keys{0};
     std::atomic_bool prepareEntered{false},prepareRelease{false},issueEntered{false},issueRelease{false};
     bool blockPrepare=false,blockIssue=false,failFirstIssue=false,wrongReceipt=false;
+    bool outbox=false;
+    std::atomic_bool failSave{false},failSubmit{false};
+    std::atomic_int saves{0},submits{0};
     std::vector<online::AttemptRequest> requests; // inspect after terminal synchronized snapshot
 
     std::atomic_bool catalogEntered{false}, catalogRelease{false}, catalogCancelled{false};
@@ -148,10 +151,41 @@ public:
         if(c.wrongReceipt)receipt.request.ratePercent=100;
         receipt.id="70000000-0000-4000-8000-000000000001";
         receipt.modSeed=1234;
+        receipt.issuedAt="2026-01-01T00:00:00Z";
+        receipt.expiresAt="2026-01-04T00:00:00Z";
         receipt.judgementVersion=core::kJudgementRulesVersion;
         receipt.difficultyVersion=core::kChartDifficultyVersion;
         receipt.performanceVersion=core::kPerformanceVersion;
         return {online::AttemptStatus::Success,std::move(receipt)};
+    }
+    bool SupportsReplayOutbox() const noexcept override {return c.outbox;}
+    online::OutboxStatus SaveReplay(std::string_view owner,const online::AttemptReceipt& receipt,
+        double offset,const core::ReplayTrace& trace,std::string& error) override {
+        Check(owner=="player-a"&&c.fixture,"save owner");
+        ++c.saves;
+        if(c.failSave.load())return online::OutboxStatus::LocalFailure;
+        return online::SavePendingReplay(c.fixture->store,"10000000-0000-0000-0000-000000000099",
+            receipt,offset,trace,error);
+    }
+    bool PendingReplays(const Session& current,online::OutboxIndex& index,std::string& error) override {
+        Check(current.player.id=="player-a"&&c.fixture,"list owner");
+        // Startup may precede any downloaded map.
+        if(!fs::exists(c.fixture->store)){index={};return true;}
+        return online::ListPendingReplays(c.fixture->store,"10000000-0000-0000-0000-000000000099",index,error);
+    }
+    online::SubmissionResult SubmitReplay(const Session& current,std::string_view requestId,
+        const std::atomic_bool&) override {
+        Check(current.player.id=="player-a"&&c.fixture,"submit owner");
+        ++c.submits;
+        if(c.failSubmit.load())return {online::SubmissionStatus::TransportFailed,{}};
+        online::PendingReplay pending;std::string error;
+        Check(online::LoadPendingReplay(c.fixture->store,"10000000-0000-0000-0000-000000000099",
+            requestId,pending,error),"submitted persisted trace");
+        // Model confirmed server acceptance; actual receipt validation has
+        // its own integration tests in replay_outbox_tests.
+        Check(fs::remove(c.fixture->store/"outbox"/pending.playerId/(std::string(requestId)+".pending")),
+            "remove confirmed fixture");
+        return {online::SubmissionStatus::Accepted,online::AttemptState::Queued};
     }
     online::FetchStatus FetchMap(const Session& current,std::string_view id,
                                  const std::atomic_bool& cancel) override {
@@ -417,6 +451,48 @@ int main() {
             !manager.TakeOnlineLaunch(manager.LaunchSnapshot().revision),"no mismatched attempt");
         manager.CancelOnlineLaunch();
         Until([&]{return fixture.Empty();},"discard retry resources");
+    }
+    for(bool logout:{false,true}){
+        LaunchFixture fixture;Control c;c.fixture=&fixture;c.outbox=true;c.failSubmit=true;
+        std::string requestId;
+        {
+            SessionManager manager(std::make_unique<Backend>(c));
+            Check(manager.BeginSignIn(),"outbox login");Wait(manager,SessionPhase::SignedIn);
+            Check(manager.BeginCatalog(),"outbox catalog");
+            Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"outbox page");
+            Check(manager.BeginOnlineLaunch(id,manager.CatalogSnapshot().revision,125,32),"outbox launch");
+            Until([&]{return manager.LaunchSnapshot().phase==LaunchPhase::Ready;},"outbox ready");
+            auto launch=manager.TakeOnlineLaunch(manager.LaunchSnapshot().revision);
+            Check(bool(launch),"outbox take");
+            requestId=launch->Attempt().request.requestId;
+            if(logout){manager.SignOut();Wait(manager,SessionPhase::SignedOut);}
+            core::ReplayTrace trace;
+            trace.judgementVersion=core::kJudgementRulesVersion;
+            trace.offsetSeconds=launch->Map().Chart().offsetSeconds;
+            trace.ratePercent=125;trace.modFlags=32;trace.modSeed=1234;
+            trace.events={{core::ReplayAction::Up,1.0},{core::ReplayAction::Finish,0.0}};
+            auto bad=trace;bad.modSeed=999;
+            Check(!manager.CaptureOnlineReplay(*launch,std::move(bad)),"reject wrong replay seed");
+            Check(manager.CaptureOnlineReplay(*launch,std::move(trace)),"capture completed replay");
+            Check(!manager.CaptureOnlineReplay(*launch,std::move(trace)),"capture once");
+            Check(manager.ReturnOnlineLaunch(launch),"release replay launch");
+            if(!logout){
+                Until([&]{return manager.ReplayQueueSnapshot().status==online::SubmissionStatus::TransportFailed;},"network failure");
+                Check(manager.ReplaySaveSnapshot().phase==ReplaySavePhase::Saved,"durable before upload");
+            }
+            // In logout case immediately destroy manager: it must drain save.
+        }
+        online::PendingReplay pending;std::string error;
+        Check(online::LoadPendingReplay(fixture.store,"10000000-0000-0000-0000-000000000099",
+            requestId,pending,error)&&pending.attempt.request.requestId==requestId,"survives shutdown");
+        if(logout)Check(c.submits==0,"signed-out completion not submitted");
+        c.failSubmit=false;
+        {
+            SessionManager resumed(std::make_unique<Backend>(c));
+            Check(resumed.BeginSignIn(),"resume login");Wait(resumed,SessionPhase::SignedIn);
+            Until([&]{return resumed.ReplayQueueSnapshot().status==online::SubmissionStatus::Accepted;},"automatic resumption");
+            Check(resumed.ReplayQueueSnapshot().pending==0,"pending decremented");
+        }
     }
     for (bool wrongOwner : {false, true}) {
         Control c; c.due = true; c.wrongOwner = wrongOwner;

@@ -118,6 +118,7 @@ public:
                                      const std::atomic_bool& cancel) override {
         return Map(current,id,cancel,true);
     }
+    bool SupportsReplayOutbox() const noexcept override {return !directory_.empty();}
     online::OutboxStatus SaveReplay(std::string_view owner,const online::AttemptReceipt& attempt,
         double offset,const core::ReplayTrace& trace,std::string& error) override {
         const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);

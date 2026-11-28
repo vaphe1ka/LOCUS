@@ -29,6 +29,7 @@ public:
     virtual online::AttemptResult Issue(const Session&,const online::AttemptRequest&,const std::atomic_bool&) {
         return {online::AttemptStatus::Unavailable,{}};
     }
+    virtual bool SupportsReplayOutbox() const noexcept { return false; }
     // Local persistence is independent of live tokens: a completed taken
     // lease retains its original owner even if authentication has failed.
     virtual online::OutboxStatus SaveReplay(std::string_view,const online::AttemptReceipt&,
@@ -107,6 +108,22 @@ private:
     std::unique_ptr<online::PreparedRevision> map_;
     online::AttemptReceipt receipt_;
     std::string playerId_;
+    bool completionCaptured_=false;
+};
+
+enum class ReplaySavePhase { Idle, Queued, Saving, Saved, Failed };
+struct ReplaySaveView {
+    ReplaySavePhase phase=ReplaySavePhase::Idle;
+    std::string playerId,requestId;
+    online::OutboxStatus status=online::OutboxStatus::Saved;
+    std::uint64_t revision=0;
+};
+struct ReplayQueueView {
+    std::string playerId,requestId;
+    std::size_t pending=0;
+    bool scanning=false,submitting=false,available=false;
+    online::SubmissionStatus status=online::SubmissionStatus::Waiting;
+    std::uint64_t revision=0;
 };
 
 // One sleeping worker owns credentials and all network operations. The UI
@@ -139,6 +156,11 @@ public:
     // Leaves the caller's pointer intact on a mismatch; success transfers
     // destruction to the account worker (even after sign-out).
     bool ReturnOnlineLaunch(std::unique_ptr<OnlineLaunch>& launch);
+    // Called only for a completed nonfailed live run. Moves the replay on
+    // success, retaining its original owner even if the account signed out.
+    bool CaptureOnlineReplay(OnlineLaunch& launch,core::ReplayTrace&& trace);
+    ReplaySaveView ReplaySaveSnapshot() const;
+    ReplayQueueView ReplayQueueSnapshot() const;
 private:
     void Run();
     bool QueueMapLocked(std::string_view id);
@@ -146,9 +168,20 @@ private:
     bool LaunchBusyLocked() const;
     bool LaunchCleanupNeededLocked() const;
     void ResetLaunchLocked(LaunchPhase phase);
+    struct SaveJob {
+        std::string owner;
+        online::AttemptReceipt attempt;
+        double offset=0;
+        core::ReplayTrace trace;
+    };
+    void SaveReplayLocked(std::unique_lock<std::mutex>& lock);
+    bool SaveDueLocked() const;
+    bool QueueEligibleLocked() const;
+    void ServiceQueueLocked(std::unique_lock<std::mutex>& lock,const Session& session);
     void Publish(SessionPhase phase, std::optional<Player> player = {},
                  SignInStatus error = SignInStatus::Success, bool unconfirmed = false);
     std::unique_ptr<SessionBackend> backend_;
+    bool outboxSupported_=false;
     mutable std::mutex mutex_;
     std::condition_variable wake_;
     SessionView view_;
@@ -161,6 +194,11 @@ private:
     std::unique_ptr<OnlineLaunch> ready_, retired_;
     const OnlineLaunch* outstanding_=nullptr;
     std::chrono::steady_clock::time_point readyUntil_{};
+    std::optional<SaveJob> saveJob_;
+    ReplaySaveView saveView_;
+    ReplayQueueView queueView_;
+    std::chrono::steady_clock::time_point saveAfter_{},queueAfter_{};
+    std::string queueCursor_;
     std::atomic_bool catalogCancel_{false};
     std::atomic_bool mapCancel_{false};
     bool shutdown_ = false;

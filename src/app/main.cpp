@@ -390,6 +390,7 @@ int main(int argc, char** argv) try {
     locus::app::account::SessionView onlineSession;
     std::unique_ptr<locus::app::account::OnlineLaunch> onlineRun;
     std::string onlinePlaybackError;
+    bool onlineCaptureFailed=false;
 #ifdef _WIN32
     if (!smokeWindow && !debugScreens) {
         const auto* issuer = std::getenv("LOCUS_ONLINE_ISSUER");
@@ -444,6 +445,20 @@ int main(int argc, char** argv) try {
     while (state.running) {
         if (state.screen==Screen::Home || state.screen==Screen::Profile)
             playerSummary.Update(homeUi.profile);
+        std::string onlineResultStatus;
+        if(onlineRun&&onlineAccount&&state.screen==Screen::Results){
+            using P=locus::app::account::ReplaySavePhase;
+            using S=locus::app::online::SubmissionStatus;
+            const auto save=onlineAccount->ReplaySaveSnapshot();
+            const auto queue=onlineAccount->ReplayQueueSnapshot();
+            if(judge.Failed())onlineResultStatus="ONLINE FAILED";
+            else if(onlineCaptureFailed)onlineResultStatus="REPLAY NOT CAPTURED";
+            else if(save.phase==P::Failed)onlineResultStatus="SAVE FAILED / RETRYING";
+            else if(save.phase!=P::Saved)onlineResultStatus="SAVING REPLAY";
+            else if(queue.playerId==onlineRun->PlayerId()&&queue.requestId==onlineRun->Attempt().request.requestId&&
+                    queue.status==S::Accepted&&!queue.submitting)onlineResultStatus="SERVER ACCEPTED / NOT VERIFIED";
+            else onlineResultStatus="REPLAY SAVED / PENDING";
+        }
         if (onlineAccount && (state.screen==Screen::Home || state.screen==Screen::Online || onlineRun)) {
             onlineSession=onlineAccount->Snapshot();
             if (onlineRevision != onlineSession.revision) {
@@ -607,7 +622,13 @@ int main(int argc, char** argv) try {
                     case CatalogAction::CancelMap: onlineAccount->CancelMapFetch(); break;
                     case CatalogAction::Play:
                         onlinePlaybackError.clear();
-                        onlineAccount->BeginOnlineLaunch(command.revisionId,command.pageRevision,100,0); break;
+                        if(!onlineAccount->BeginOnlineLaunch(command.revisionId,command.pageRevision,100,0)){
+                            const auto save=onlineAccount->ReplaySaveSnapshot();
+                            using P=locus::app::account::ReplaySavePhase;
+                            onlinePlaybackError=(save.phase==P::Failed||save.phase==P::Queued||save.phase==P::Saving)
+                                ?"PREVIOUS REPLAY NOT SAVED YET":"PLAY NOT AVAILABLE / TRY AGAIN";
+                        }
+                        break;
                     case CatalogAction::RetryLaunch:
                         onlinePlaybackError.clear();
                         onlineAccount->RetryOnlineLaunch(command.launchRevision); break;
@@ -627,7 +648,7 @@ int main(int argc, char** argv) try {
                     displayedResult ? displayedResult->grades : judge.Counts(),
                     displayedResult ? displayedResult->notesJudged :
                         static_cast<int>(judge.ScorableCount()),
-                    onlineRun ? chartTitle + (judge.Failed()?" / ONLINE FAILED":" / ONLINE — NOT SUBMITTED") :
+                    onlineRun ? chartTitle + " / " + onlineResultStatus :
                     !displayedResult && judge.Failed() ? chartTitle + " / FAILED" :
                     !displayedResult && locus::core::HasMod(judge.Mods(),locus::core::PlayMod::Autoplay) ? chartTitle + " / AUTOPLAY (NOT SAVED)" : chartTitle, historicalResult, libraryUi);
             else if (state.screen == Screen::Editor && nativeMenu.EditorAvailable()) {
@@ -1085,6 +1106,7 @@ int main(int argc, char** argv) try {
                     if(locus::app::ActivateOnlineDifficulty(candidate->Map(),playback,now,musicError)) {
                         gameSession.SetMods(candidate->Attempt().Mods());
                         onlineRun=std::move(candidate);
+                        onlineCaptureFailed=false;
                         replaySource.reset();
                         loadedNewChart=true;
                         onlinePlaybackError.clear();
@@ -1307,6 +1329,14 @@ int main(int argc, char** argv) try {
                 displayedResultBackgroundPath=playedBackgroundPath;
                 gameSession.Stop(customChart);
                 gameSession.ClearReplay();
+            } else if(!alreadyCompleted&&sessionCompleted&&onlineRun) {
+                // The complete live trace moves to the account worker. The
+                // owner and attempt come from the taken lease, never from
+                // the account currently signed in when the song ends.
+                auto trace=judge.TakeCompletedReplay();
+                onlineCaptureFailed=!trace||judge.Failed()||gameSession.VariablePracticeRate()||
+                    !onlineAccount->CaptureOnlineReplay(*onlineRun,std::move(*trace));
+                if(onlineCaptureFailed)std::cerr<<"ONLINE_REPLAY_CAPTURE_FAILED\n";
             } else if (!alreadyCompleted && sessionCompleted && !onlineRun) {
                 const auto scoredTransport=playActions.Transport(now);
                 locus::app::CompletedRunContext completion{

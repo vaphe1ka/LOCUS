@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <utility>
 
 namespace locus::core {
 
@@ -124,6 +125,12 @@ public:
     void BeginReplayCapture(int ratePercent = 100) noexcept;
     const ReplayTrace* CompletedReplay() const noexcept {
         return captureReplay_ && AllScorableJudged() ? &replay_ : nullptr;
+    }
+    // Transfer a completed trace once without copying its event buffer.
+    std::optional<ReplayTrace> TakeCompletedReplay() noexcept {
+        if(!CompletedReplay())return {};
+        captureReplay_=false;
+        return std::move(replay_);
     }
     // Skip earlier turns without recording misses in a midway practice test.
     void ResetFromBeat(int firstScoredBeat) noexcept;

@@ -1,6 +1,7 @@
 #include "app/account_session.h"
 #include "core/performance.h"
 #include <algorithm>
+#include <iostream>
 #include <stdexcept>
 #include <utility>
 
@@ -37,6 +38,7 @@ Clock::time_point RefreshAt(const Session& session) {
 SessionManager::SessionManager(std::unique_ptr<SessionBackend> backend)
     : backend_(std::move(backend)) {
     if (!backend_) throw std::invalid_argument("Account session backend required");
+    outboxSupported_=backend_->SupportsReplayOutbox();
     worker_ = std::thread([this] { Run(); });
 }
 SessionManager::~SessionManager() {
@@ -109,6 +111,7 @@ void SessionManager::ClearContentLocked() {
     mapFetch_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,mapFetch_.revision+1};
     catalog_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},catalog_.revision+1};
     ResetLaunchLocked(LaunchPhase::Idle);
+    queueView_={};queueCursor_.clear();queueAfter_={};
 }
 bool SessionManager::BeginMapFetch(std::string_view id) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -197,7 +200,7 @@ void SessionManager::ResetLaunchLocked(LaunchPhase phase) {
 bool SessionManager::BeginOnlineLaunch(std::string_view id,std::uint64_t pageRevision,int rate,core::ModFlags flags) {
     std::lock_guard<std::mutex> lock(mutex_);
     if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
-        Busy(mapFetch_.phase)||Busy(catalog_.phase)||LaunchBusyLocked()||
+        Busy(mapFetch_.phase)||Busy(catalog_.phase)||LaunchBusyLocked()||saveJob_||
         !online::PackagePath(id)||!core::ValidModRate(rate)||!core::ValidModFlags(flags)||core::Assisted(flags)||
         !catalog_.page||catalog_.revision!=pageRevision||catalog_.playerId!=view_.player->id) return false;
     const auto& rows=catalog_.page->items;
@@ -243,6 +246,7 @@ std::unique_ptr<OnlineLaunch> SessionManager::TakeOnlineLaunch(std::uint64_t rev
         launch_.phase!=LaunchPhase::Ready||revision!=launch_.revision||!ready_||outstanding_||
         view_.player->id!=launch_.playerId||Clock::now()>=readyUntil_)return {};
     outstanding_=ready_.get();
+    saveView_={ReplaySavePhase::Idle,{},{},online::OutboxStatus::Saved,saveView_.revision+1};
     launch_.phase=LaunchPhase::Taken;
     ++launch_.revision;
     wake_.notify_one();
@@ -257,6 +261,103 @@ bool SessionManager::ReturnOnlineLaunch(std::unique_ptr<OnlineLaunch>& launch) {
     return true;
 }
 
+bool SessionManager::CaptureOnlineReplay(OnlineLaunch& launch,core::ReplayTrace&& trace) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto& a=launch.Attempt();
+    const double offset=launch.Map().Chart().offsetSeconds;
+    if(shutdown_||!outboxSupported_||outstanding_!=&launch||launch.completionCaptured_||saveJob_||
+        trace.events.empty()||trace.events.size()>core::kMaxReplayEvents||
+        trace.judgementVersion!=a.judgementVersion||trace.ratePercent!=a.request.ratePercent||
+        trace.modFlags!=a.request.modFlags||trace.modSeed!=a.modSeed||trace.offsetSeconds!=offset)return false;
+    // Copy only small identity fields, then move the potentially large trace.
+    saveJob_.emplace(SaveJob{launch.PlayerId(),a,offset,std::move(trace)});
+    launch.completionCaptured_=true;
+    saveView_={ReplaySavePhase::Queued,launch.PlayerId(),a.request.requestId,
+        online::OutboxStatus::Saved,saveView_.revision+1};
+    saveAfter_=Clock::now();
+    wake_.notify_one();
+    return true;
+}
+ReplaySaveView SessionManager::ReplaySaveSnapshot() const {
+    std::lock_guard<std::mutex> lock(mutex_);return saveView_;
+}
+ReplayQueueView SessionManager::ReplayQueueSnapshot() const {
+    std::lock_guard<std::mutex> lock(mutex_);return queueView_;
+}
+bool SessionManager::SaveDueLocked() const {
+    return saveJob_&&Clock::now()>=saveAfter_;
+}
+void SessionManager::SaveReplayLocked(std::unique_lock<std::mutex>& lock) {
+    // Only this worker can remove the job; the main thread cannot replace it
+    // while the mutex is released. Shutdown drains local persistence too.
+    const auto& job=*saveJob_;
+    saveView_.phase=ReplaySavePhase::Saving;++saveView_.revision;
+    lock.unlock();
+    std::string error;
+    auto status=online::OutboxStatus::LocalFailure;
+    try {status=backend_->SaveReplay(job.owner,job.attempt,job.offset,job.trace,error);}catch(...){}
+    lock.lock();
+    saveView_.status=status;
+    ++saveView_.revision;
+    if(status==online::OutboxStatus::Saved||status==online::OutboxStatus::AlreadySaved){
+        if(view_.player&&view_.player->id==job.owner)queueAfter_=Clock::now();
+        saveView_.phase=ReplaySavePhase::Saved;
+        // Deallocate the trace without holding the UI mutex.
+        auto done=std::move(saveJob_);saveJob_.reset();
+        lock.unlock();done.reset();lock.lock();
+    }else{
+        saveView_.phase=ReplaySavePhase::Failed;
+        // Retain the only copy in memory. New launches are blocked until
+        // persistence succeeds. Retry transient disk failures slowly.
+        saveAfter_=Clock::now()+5s;
+        if(shutdown_)std::cerr<<"ONLINE_REPLAY_NOT_SAVED "<<error<<'\n';
+    }
+}
+bool SessionManager::QueueEligibleLocked() const {
+    // Do not compete with preparing or actively playing a map. A taken
+    // lease may submit after its completion is durably saved.
+    return outboxSupported_&&(!outstanding_||saveView_.phase==ReplaySavePhase::Saved||saveView_.phase==ReplaySavePhase::Failed)&&
+        !Busy(mapFetch_.phase)&&!Busy(catalog_.phase)&&
+        (launch_.phase==LaunchPhase::Idle||launch_.phase==LaunchPhase::Failed||
+         launch_.phase==LaunchPhase::Cancelled||launch_.phase==LaunchPhase::Taken);
+}
+void SessionManager::ServiceQueueLocked(std::unique_lock<std::mutex>& lock,const Session& session) {
+    const auto owner=session.player.id;
+    if(queueView_.playerId!=owner){
+        queueView_={};queueView_.playerId=owner;queueCursor_.clear();
+    }
+    queueView_.scanning=true;++queueView_.revision;
+    lock.unlock();
+    online::OutboxIndex index;
+    std::string error;
+    bool listed=false;
+    try{listed=backend_->PendingReplays(session,index,error);}catch(...){}
+    lock.lock();
+    if(shutdown_||!desired_||!view_.player||view_.player->id!=owner)return;
+    queueView_.scanning=false;queueView_.available=listed;++queueView_.revision;
+    queueView_.pending=listed?index.requestIds.size():0;
+    if(!listed){queueView_.status=online::SubmissionStatus::LocalFailure;queueAfter_=Clock::now()+30s;return;}
+    if(index.requestIds.empty()){
+        queueAfter_=Clock::now()+30s;return;
+    }
+    // User content commands may have arrived during enumeration.
+    if(!QueueEligibleLocked()||Clock::now()>=RefreshAt(session))return;
+    // Round robin over bounded disk index. Terminal/corrupt records cannot
+    // starve later valid records; no unbounded in-memory retry queue.
+    auto it=std::upper_bound(index.requestIds.begin(),index.requestIds.end(),queueCursor_);
+    if(it==index.requestIds.end())it=index.requestIds.begin();
+    const auto id=*it;queueCursor_=id;
+    queueView_.requestId=id;queueView_.submitting=true;++queueView_.revision;
+    lock.unlock();
+    online::SubmissionResult result;
+    try{result=backend_->SubmitReplay(session,id,cancel_);}catch(...){}
+    lock.lock();
+    if(shutdown_||!desired_||!view_.player||view_.player->id!=owner)return;
+    queueView_.submitting=false;queueView_.status=result.status;++queueView_.revision;
+    if(result.status==online::SubmissionStatus::Accepted&&queueView_.pending) --queueView_.pending;
+    queueAfter_=Clock::now()+(result.status==online::SubmissionStatus::Accepted?1s:15s);
+}
+
 void SessionManager::Run() {
     std::optional<Session> session;
     std::unique_lock<std::mutex> lock(mutex_);
@@ -268,7 +369,15 @@ void SessionManager::Run() {
         try { return backend_->Revoke(value, stop_); }
         catch (...) { return false; }
     };
-    while (!shutdown_) {
+    bool finalSaveAttempted=false;
+    while (!shutdown_||saveJob_) {
+        if(saveJob_&&(shutdown_||SaveDueLocked())){
+            const bool finalAttempt=shutdown_;
+            SaveReplayLocked(lock);
+            if(shutdown_){finalSaveAttempted=finalAttempt;break;} // one final local attempt, never network
+            continue;
+        }
+        if(shutdown_)break;
         if(launch_.phase==LaunchPhase::Ready&&Clock::now()>=readyUntil_)
             ResetLaunchLocked(LaunchPhase::Cancelled);
         if(LaunchCleanupNeededLocked()) {
@@ -296,7 +405,10 @@ void SessionManager::Run() {
                     forgotten ? SignInStatus::Success : SignInStatus::CredentialStorageFailed, !confirmed);
                 continue;
             }
-            wake_.wait(lock, [this] { return shutdown_ || desired_ || view_.phase == SessionPhase::SigningOut || LaunchCleanupNeededLocked(); });
+            const auto predicate=[this] { return shutdown_ || desired_ || view_.phase == SessionPhase::SigningOut ||
+                LaunchCleanupNeededLocked()||SaveDueLocked(); };
+            if(saveJob_)wake_.wait_until(lock,saveAfter_,predicate);
+            else wake_.wait(lock,predicate);
             continue;
         }
 
@@ -304,13 +416,19 @@ void SessionManager::Run() {
         const bool restoring = !refreshing && restoring_;
         restoring_ = false;
         if (refreshing) {
-            const auto wakeAt=launch_.phase==LaunchPhase::Ready?std::min(RefreshAt(*session),readyUntil_):RefreshAt(*session);
-            wake_.wait_until(lock, wakeAt, [this] {
-                return shutdown_ || !desired_ || LaunchCleanupNeededLocked() ||
+            auto wakeAt=launch_.phase==LaunchPhase::Ready?std::min(RefreshAt(*session),readyUntil_):RefreshAt(*session);
+            if(saveJob_)wakeAt=std::min(wakeAt,saveAfter_);
+            if(QueueEligibleLocked())wakeAt=std::min(wakeAt,queueAfter_);
+            const auto runnable=[this] {
+                return shutdown_ || !desired_ || LaunchCleanupNeededLocked() || SaveDueLocked() ||
+                    (QueueEligibleLocked()&&Clock::now()>=queueAfter_) ||
                     launch_.phase==LaunchPhase::QueuedPrepare||launch_.phase==LaunchPhase::QueuedIssue||
                     mapFetch_.phase==MapFetchPhase::Queued || catalog_.phase==MapFetchPhase::Queued;
-            });
-            if (shutdown_ || !desired_ || LaunchCleanupNeededLocked() ||
+            };
+            // Recompute deadlines after notifications (e.g. a new disk
+            // save due earlier than the previous refresh deadline).
+            if(!runnable()&&Clock::now()<wakeAt)wake_.wait_until(lock,wakeAt);
+            if (shutdown_ || !desired_ || LaunchCleanupNeededLocked() || SaveDueLocked() ||
                 (launch_.phase==LaunchPhase::Ready&&Clock::now()>=readyUntil_)) continue;
             if(Clock::now()<RefreshAt(*session)&&launch_.phase==LaunchPhase::QueuedPrepare) {
                 const auto id=launch_.revisionId, owner=launch_.playerId;
@@ -395,6 +513,9 @@ void SessionManager::Run() {
                 } else launch_.phase=result.status==online::AttemptStatus::Cancelled?LaunchPhase::Cancelled:LaunchPhase::Failed;
                 ++launch_.revision;
                 continue;
+            }
+            if(Clock::now()<RefreshAt(*session)&&QueueEligibleLocked()&&Clock::now()>=queueAfter_){
+                ServiceQueueLocked(lock,*session);continue;
             }
             // A wake for cleanup/ready expiry is not a refresh deadline.
             if(Clock::now()<RefreshAt(*session)&&mapFetch_.phase!=MapFetchPhase::Queued&&
@@ -494,6 +615,7 @@ void SessionManager::Run() {
             if (!desired_) continue;
             if (remembered) {
                 Publish(SessionPhase::SignedIn, session->player);
+                if(!refreshing){queueAfter_=Clock::now();queueCursor_.clear();}
                 continue;
             }
             result.session.reset();
@@ -519,6 +641,8 @@ void SessionManager::Run() {
         if (!shutdown_) Publish(SessionPhase::Failed, {},
             forgotten ? error : SignInStatus::CredentialStorageFailed, !confirmed);
     }
+    // Shutdown during another blocking call may have bypassed the loop.
+    if(saveJob_&&!finalSaveAttempted)SaveReplayLocked(lock);
     const bool pendingLogout = logoutRequested_;
     auto abandoned=std::move(prepared_);
     auto unused=std::move(ready_);
