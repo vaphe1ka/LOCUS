@@ -26,7 +26,7 @@ SubmissionResult Inspect(const PendingReplay& pending,const net::HttpResult& res
     switch(receipt->state){
     case AttemptState::Issued:
         return {upload?Status::InvalidResponse:Status::Waiting,receipt->state};
-    case AttemptState::Uploading:return {Status::Waiting,receipt->state};
+    case AttemptState::Uploading:case AttemptState::Retryable:return {Status::Waiting,receipt->state};
     case AttemptState::Queued:case AttemptState::Running:case AttemptState::Verified:
         return {Status::Accepted,receipt->state};
     case AttemptState::Expired:case AttemptState::Rejected:case AttemptState::Failed:
@@ -47,7 +47,7 @@ SubmissionResult SubmitPendingReplay(ReplaySource& source,const std::filesystem:
     auto response=source.Describe(*path,cancel);
     if(cancel.load())return {Status::Cancelled,{}};
     auto result=Inspect(pending,response,false);
-    if(result.status==Status::Waiting&&result.state==AttemptState::Issued){
+    if(result.status==Status::Waiting&&(result.state==AttemptState::Issued||result.state==AttemptState::Retryable)){
         response=source.Upload(*path+"/replay",pending.identity,pending.bytes,cancel);
         if(cancel.load())return {Status::Cancelled,{}};
         result=Inspect(pending,response,true);

@@ -53,6 +53,7 @@ std::optional<AttemptState> State(std::string_view state) {
     if(state=="issued") return AttemptState::Issued;
     if(state=="expired") return AttemptState::Expired;
     if(state=="uploading") return AttemptState::Uploading;
+    if(state=="retryable") return AttemptState::Retryable;
     if(state=="queued") return AttemptState::Queued;
     if(state=="running") return AttemptState::Running;
     if(state=="verified") return AttemptState::Verified;
@@ -122,7 +123,9 @@ std::optional<AttemptReceipt> ParseAttemptReceipt(const net::HttpResult& respons
         const auto state=State(j.at("state").get<std::string>());
         if(!state)return {};
         receipt.state=*state;
-        if(*state==AttemptState::Issued||*state==AttemptState::Expired) {
+        // An expired attempt can have a frozen reference from an interrupted
+        // upload. Issued never has one, and retryable always has one.
+        if(*state==AttemptState::Issued||(*state==AttemptState::Expired&&j.at("replayBytes").is_null())) {
             if(!j.at("replayBytes").is_null()||!j.at("replaySha256").is_null())return {};
         } else {
             if(!Unsigned(j,"replayBytes",core::kMaxReplayBytes))return {};

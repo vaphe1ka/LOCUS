@@ -86,7 +86,7 @@ int main(){
     Check(!LoadPendingReplay(*root,second,a.request.requestId,ignored,error)&&
         !LoadPendingReplay(*other,owner,a.request.requestId,ignored,error),"scope isolation");
     Check(ListPendingReplays(*root,second,index,error)&&index.requestIds.empty(),"other owner empty");
-    for(auto state:{"uploading","failed","rejected"}){
+    for(auto state:{"uploading","retryable","failed","rejected"}){
         auto response=Response(Receipt(a,state,&pending.identity));
         Check(!AcceptedReplay(pending,response)&&!RemoveAcceptedReplay(*root,pending,response,error),"retain ambiguous/failed");
     }
@@ -150,9 +150,15 @@ int main(){
     source.description={net::HttpError::None,401,{},{}};
     Check(SubmitPendingReplay(source,*root,owner,a.request.requestId,cancel).status==S::Unauthorized&&
         source.writes==writes,"auth failure");
-    source.description=Response(Receipt(a,"issued"));
+    source.description=Response(Receipt(a,"retryable",&otherDigest));
+    Check(SubmitPendingReplay(source,*root,owner,a.request.requestId,cancel).status==S::Conflict&&
+        source.writes==writes&&fs::exists(path),"retryable conflict cannot upload");
+    source.description=Response(Receipt(a,"expired",&pending.identity));
+    Check(SubmitPendingReplay(source,*root,owner,a.request.requestId,cancel).status==S::Terminal&&
+        source.writes==writes&&fs::exists(path),"expired frozen reference cannot upload");
+    source.description=Response(Receipt(a,"retryable",&pending.identity));
     Check(SubmitPendingReplay(source,*root,owner,a.request.requestId,cancel).status==S::Accepted&&
-        source.writes==writes+1&&!fs::exists(path),"matching successful upload");
+        source.writes==writes+1&&!fs::exists(path),"matching retryable upload");
     // Pending records are not overwritten and a full queue fails closed.
     for(unsigned i=1;i<=OutboxMaxRecords;++i){
         a.request.requestId="60000000-0000-4000-8000-"+std::string(12-std::to_string(i).size(),'0')+std::to_string(i);

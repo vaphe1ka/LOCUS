@@ -18,7 +18,7 @@ std::optional<AttemptRequest> MakeAttemptRequest(const Revision& revision,std::s
 std::optional<std::string> AttemptPath(std::string_view requestId);
 std::optional<std::string> EncodeAttemptRequest(const AttemptRequest& request);
 
-enum class AttemptState { Issued, Expired, Uploading, Queued, Running, Verified, Rejected, Failed };
+enum class AttemptState { Issued, Expired, Uploading, Retryable, Queued, Running, Verified, Rejected, Failed };
 // All fields are validated against the original immutable request.
 // Owner identity is supplied by the authenticated session, not the response.
 struct AttemptReceipt {
