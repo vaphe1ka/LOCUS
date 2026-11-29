@@ -9,7 +9,7 @@ authored-name limits are in Unicode characters rather than arbitrary bytes.
 ## Installed layout
 
 Permanent songs live in **%LOCALAPPDATA%\LOCUS\Songs**. Each managed Song Set
-has one directory containing a shared WAV/MP3, a **set.locus.json** manifest
+has one directory containing a shared WAV/MP3/OGG Vorbis, a **set.locus.json** manifest
 and any number of independently editable difficulty JSON files. Each set may
 also store one optional **shared background image** (PNG/JPEG).
 
@@ -101,7 +101,7 @@ SKIN -> SKINS -> OPEN FOLDER opens the personal Profiles directory.
 
 ## Everyday workflow
 
-1. **Create a song:** Home -> EDIT -> ATTACH AUDIO (WAV/MP3), select and open the draft. This installs the initial Song Set if it is not already managed. Return to Song Setup to edit shared metadata, artwork or timing. Author the chart and Ctrl+S to save the difficulty.
+1. **Create a song:** Home -> EDIT -> ATTACH AUDIO (WAV/MP3/OGG Vorbis), select and open the draft. This installs the initial Song Set if it is not already managed. Return to Song Setup to edit shared metadata, artwork or timing. Author the chart and Ctrl+S to save the difficulty.
 2. **Create difficulty:** PLAY -> select an installed song -> Song Setup ->
    NEW, then Ctrl+S. No duplicate external authoring copy is created.
 3. **Edit difficulty:** select it -> EDIT -> rename/edit notes and Ctrl+S.
@@ -233,7 +233,7 @@ or key imbalance. Local accents do not change theme geometry matching.
 Flow and Literal repeats do not use this extra theme cost.
 
 For a loose map added to a saved Song Set, Musical reads the set's current
-WAV/MP3. New sets use the referenced audio, analysed once for all difficulties.
+WAV/MP3/OGG Vorbis. New sets use the referenced audio, analysed once for all difficulties.
 A 10 ms envelope follows rises in low, middle and high band energy. Distinct
 attacks can accent a mapped note or distinguish two recurring voices within a
 single-colour phrase. If analysis is unavailable, source rhythms and colours
@@ -251,7 +251,7 @@ difficulty, shared audio, first supported referenced background, metadata and
 uninherited timing markers from the first taiko map in sorted archive filename
 order. Each difficulty uses its own source timing for direction inference.
 Mixed-mode OSZ archives skip non-taiko difficulties. Maps using different audio
-references are rejected. Only WAV/MP3 and PNG/JPEG are supported. The archive
+references are rejected. Only WAV/MP3/OGG Vorbis and PNG/JPEG are supported. The archive
 is bounded and only referenced assets are materialized under fixed safe names.
 Publication is atomic after package validation. Loose osu files can also be
 converted to a new set using their sibling audio and background files.

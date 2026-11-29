@@ -17,7 +17,9 @@ int main() {
         {L"C:\\Users\\test\\musique.WaV", MusicFileType::Wav},
         {L"C:\\Users\\test\\\u043F\u0435\u0441\u043D\u044F.mp3", MusicFileType::Mp3},
         {L"music.mp3.exe", MusicFileType::Unsupported},
-        {L"song.ogg", MusicFileType::Unsupported},
+        {L"song.ogg", MusicFileType::Ogg},
+        {L"song.OGG", MusicFileType::Ogg},
+        {L"song.ogg.exe", MusicFileType::Unsupported},
         {L"", MusicFileType::Unsupported}
     };
     for (const auto& test : cases) {
@@ -26,6 +28,8 @@ int main() {
             return 1;
         }
     }
-    std::cout << "LOCAL_MUSIC_FILE_PASS wav=1 mp3=1 unicode=1\n";
+    if (DetectMusicFileType("song.OGG")!=MusicFileType::Ogg ||
+        std::string_view(locus::core::MusicFileExtension(MusicFileType::Ogg))!=".ogg") return 1;
+    std::cout << "LOCAL_MUSIC_FILE_PASS wav=1 mp3=1 ogg=1 unicode=1\n";
     return 0;
 }

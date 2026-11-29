@@ -66,6 +66,11 @@ int main() {
     Check(envelope.At(500).strength>80 && envelope.At(750).strength==0,"attack and silence");
     Check(envelope.attacks.size()<=80,"decoder stops after requested interval");
     Check(AnalyzeTaikoAudio("bad",MusicFileType::Mp3,500).attacks.empty(),"unavailable analysis");
+    std::ifstream ogg(fs::path(LOCUS_AUDIO_FIXTURES)/"silence.ogg",std::ios::binary);
+    const std::string oggBytes{std::istreambuf_iterator<char>(ogg),{}};
+    Check(!oggBytes.empty(),"OGG fixture");
+    Check(!AnalyzeTaikoAudio(oggBytes,MusicFileType::Ogg,500).attacks.empty(),"Vorbis analysis");
+    Check(AnalyzeTaikoAudio("bad",MusicFileType::Ogg,500).attacks.empty(),"invalid Vorbis");
     const auto osz=temp.path/"set.osz";
     Archive(osz,audio,true);
     SongLibrary library(temp.path/"Songs");

@@ -160,7 +160,8 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& 
         if (AssetKey(map.audioFile)!=AssetKey(first.audioFile))
             return Fail(error,"osu! difficulties use different audio files.");
     const auto audioExt=Lower(fs::u8path(first.audioFile).extension().u8string());
-    if (audioExt!=".mp3" && audioExt!=".wav") return Fail(error,"LOCUS supports MP3 and WAV audio.");
+    if (core::DetectMusicFileType(audioExt)==core::MusicFileType::Unsupported)
+        return Fail(error,"LOCUS supports WAV, MP3 and OGG Vorbis audio.");
     SongSetManifest manifest;
     manifest.id=NewLocalId();
     manifest.title=Name(first.songTitle);

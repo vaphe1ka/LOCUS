@@ -56,7 +56,7 @@ Unmodified Perfect/Good/Bad timing windows are ±50/110/180 ms of song time. Acc
 
 HOME → PLAY opens a searchable song tree, with metadata and saved chart attempts on the left. Click the selected chart again or press Enter when a text field is not focused to play. EDIT, MODS, IMPORT and RESCAN share the library footer. IMPORT supports selecting several packs and chart files in one Windows dialog (Ctrl/Shift); individual failures do not stop the batch. MODS opens a separate panel with speed sliders and modifier toggles. Difficulty V4 ranks charts by physical speed, individual key strain, coordination, rhythm and stamina. Read* is diagnostic only. Ratings are computed on demand, never serialized.
 
-HOME → EDIT opens a clean **Song Setup** draft. Attach WAV/MP3 and configure timing; select the draft and click it again or press Enter to open **Chart Editor**, installing the initial Song Set if necessary. Managed Song Sets expose title/artist/mapper/tags, shared tempo map, menu preview start, background and difficulty management in Song Setup. Esc returns to Song Setup without losing the draft.
+HOME → EDIT opens a clean **Song Setup** draft. Attach WAV/MP3/OGG Vorbis and configure timing; select the draft and click it again or press Enter to open **Chart Editor**, installing the initial Song Set if necessary. Managed Song Sets expose title/artist/mapper/tags, shared tempo map, menu preview start, background and difficulty management in Song Setup. Esc returns to Song Setup without losing the draft.
 
 In Chart Editor:
 
@@ -69,7 +69,7 @@ In Chart Editor:
 Default shortcuts: O attach audio, Space preview, T TEST, Ctrl+S save focused difficulty, Ctrl+Shift+S new difficulty, Ctrl+O/Ctrl+N open/new, Ctrl+C/X/V copy/cut/paste, Ctrl+Z/Y undo/redo. Arrow keys navigate the upper ruler and adjust snap; Backspace/Delete removes notes. Save/Discard/Cancel protects dirty drafts; Save All leaves any failed draft open.
 
 Song Setup's IMPORT also converts native osu!taiko maps and sets. Musical uses
-drum colours, repeated phrases and the pack's WAV/MP3 attacks. Flow favours
+drum colours, repeated phrases and the pack's WAV/MP3/OGG Vorbis attacks. Flow favours
 finger alternation. Classic retains the original direction cycle. Choose the
 pulse and whether repeating motifs may rotate or reflect, then open the
 difficulty and press TEST. See [taiko import](docs/SONG_SETS.md#import-osutaiko-difficulty).

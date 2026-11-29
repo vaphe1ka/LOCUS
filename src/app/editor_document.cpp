@@ -83,7 +83,7 @@ bool SaveDraftToDisk(locus::core::ChartEditor& editor,
                      ChartSavePicker chooseFile,
                      bool folderLockAlreadyHeld) {
     if (audioPath.empty() || !song.Ready()) {
-        error = "PRESS O TO ATTACH YOUR WAV / MP3 FIRST";
+        error = "PRESS O TO ATTACH YOUR WAV / MP3 / OGG FIRST";
         return false;
     }
     locus::core::LoadedChart checked = editor.Data();

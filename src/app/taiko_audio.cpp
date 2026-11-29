@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
+#include <memory>
 
 // Use the same pinned codecs as playback. Private linkage keeps the storage
 // library usable without an audio device, window system, or raylib globals.
@@ -16,6 +18,11 @@
 #define DRWAV_PRIVATE static
 #define DR_WAV_IMPLEMENTATION
 #include <dr_wav.h>
+
+// Reuse the single stb_vorbis implementation compiled in raylib's raudio.c.
+#define STB_VORBIS_HEADER_ONLY
+#include <stb_vorbis.c>
+#undef STB_VORBIS_HEADER_ONLY
 
 namespace locus::app {
 namespace {
@@ -87,6 +94,20 @@ core::TaikoAudio AnalyzeTaikoAudio(std::string_view bytes,core::MusicFileType fo
         auto result=Analyze(mp3.sampleRate,mp3.channels,throughMs,read);
         drmp3_uninit(&mp3);
         return result;
+    }
+    if (format==core::MusicFileType::Ogg) {
+        if (bytes.size()>static_cast<std::size_t>(std::numeric_limits<int>::max())) return {};
+        std::unique_ptr<stb_vorbis,decltype(&stb_vorbis_close)> ogg(
+            stb_vorbis_open_memory(reinterpret_cast<const unsigned char*>(bytes.data()),
+                                   static_cast<int>(bytes.size()),nullptr,nullptr),
+            &stb_vorbis_close);
+        if (!ogg) return {};
+        const auto info=stb_vorbis_get_info(ogg.get());
+        const auto read=[&](std::uint64_t n,float* out) {
+            return stb_vorbis_get_samples_float_interleaved(ogg.get(),info.channels,out,
+                static_cast<int>(n*info.channels));
+        };
+        return Analyze(info.sample_rate,info.channels,throughMs,read);
     }
     return {};
 }

@@ -1,6 +1,6 @@
 # Device-independent installed chart storage and catalog.
 # Each implementation is compiled once, and shared by the application,
-# headless tests and optional benchmarks. No raylib or RmlUi dependency.
+# headless tests and optional benchmarks. No RmlUi or live audio device needed.
 
 add_library(locus_file_io STATIC
     src/app/local_file_io.cpp
@@ -43,7 +43,8 @@ add_library(locus_song_library STATIC
     src/app/song_library_trash.cpp
 )
 target_include_directories(locus_song_library SYSTEM PRIVATE "${raylib_SOURCE_DIR}/src/external")
-target_link_libraries(locus_song_library PUBLIC locus_chart_storage PRIVATE miniz)
+# Reuse raylib's Vorbis implementation for device-independent streaming analysis.
+target_link_libraries(locus_song_library PUBLIC locus_chart_storage PRIVATE miniz raylib)
 
 add_library(locus_library_selection STATIC
     src/app/library_selection.cpp

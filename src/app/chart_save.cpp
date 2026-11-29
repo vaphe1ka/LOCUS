@@ -36,7 +36,7 @@ bool SaveChartWithAudioPath(const std::wstring& chartFile,
     }
     const fs::path song = fs::canonical(fs::path(audioFile), ec);
     if (ec || !fs::is_regular_file(song)) {
-        error = "Choose an existing WAV/MP3 song before saving.";
+        error = "Choose an existing WAV/MP3/OGG song before saving.";
         return false;
     }
     if (!IsPathWithinDirectory(folder, song)) {

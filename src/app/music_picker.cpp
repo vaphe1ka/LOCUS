@@ -50,9 +50,10 @@ MusicPickResult ChooseSongBackgroundFile() {
 }
 
 MusicPickResult ChooseLocalMusicFile() {
-    return PickFile(L"LOCUS - Select a WAV or MP3",
-                    L"Audio (*.wav;*.mp3)\0*.wav;*.mp3\0"
-                    L"WAV (*.wav)\0*.wav\0MP3 (*.mp3)\0*.mp3\0\0");
+    return PickFile(L"LOCUS - Select audio",
+                    L"Audio (*.wav;*.mp3;*.ogg)\0*.wav;*.mp3;*.ogg\0"
+                    L"WAV (*.wav)\0*.wav\0MP3 (*.mp3)\0*.mp3\0"
+                    L"OGG Vorbis (*.ogg)\0*.ogg\0\0");
 }
 
 static ImportPickResult ChooseImportFiles(bool osu) {

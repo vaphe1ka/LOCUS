@@ -1,6 +1,7 @@
 #include "app/song_set_manifest.h"
 #include "app/image_asset_file.h"
 #include "core/utf8.h"
+#include "core/music_file.h"
 #include "core/strict_json.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -21,13 +22,7 @@ bool SafeAudioFilename(const std::string& name) {
     for (unsigned char c : name) if (c < 32 || c == 127) return false;
     // Song Set metadata describes a real audio file, never a chart or the
     // manifest itself. Keep extension checks independent of locale.
-    const auto dot = name.find_last_of('.');
-    if (dot == std::string::npos) return false;
-    std::string extension = name.substr(dot);
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](unsigned char c) { return static_cast<char>(
-                       c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c); });
-    return extension == ".wav" || extension == ".mp3";
+    return core::DetectMusicFileType(name)!=core::MusicFileType::Unsupported;
 }
 
 } // namespace

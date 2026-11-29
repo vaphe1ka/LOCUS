@@ -710,6 +710,7 @@ if(LOCUS_BUILD_TESTS)
 
     add_executable(locus_osu_set_tests tests/osu_set_tests.cpp)
     target_link_libraries(locus_osu_set_tests PRIVATE locus_song_library miniz)
+    target_compile_definitions(locus_osu_set_tests PRIVATE LOCUS_AUDIO_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/hitsounds")
     add_test(NAME locus_osu_set_import COMMAND locus_osu_set_tests)
 
     add_executable(locus_song_library_tests

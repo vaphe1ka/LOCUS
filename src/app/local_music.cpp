@@ -91,7 +91,7 @@ void LocalMusic::SwapWith(LocalMusic& other) noexcept {
 bool LocalMusic::LoadFromFile(const std::wstring& path) {
     const core::MusicFileType type = core::DetectMusicFileType(path);
     if (type == core::MusicFileType::Unsupported) {
-        error_ = "Unsupported audio format. Choose a WAV or MP3.";
+        error_ = "Unsupported audio format. Choose WAV, MP3 or OGG Vorbis.";
         return false;
     }
     if (!backend_->Ready()) {
@@ -101,11 +101,11 @@ bool LocalMusic::LoadFromFile(const std::wstring& path) {
     std::vector<std::uint8_t> newBytes;
     if (!ReadLocalFileBytes(path, newBytes, error_)) return false;
 
-    const char* format = (type == core::MusicFileType::Wav) ? ".wav" : ".mp3";
+    const char* format = core::MusicFileExtension(type);
     auto candidate = backend_->Open(
         format, newBytes.data(), static_cast<int>(newBytes.size()));
     if (!candidate) {
-        error_ = "Audio decoder could not open this file. Try a different WAV or MP3.";
+        error_ = "Audio decoder could not open this file. Try a different WAV, MP3 or OGG Vorbis file.";
         return false;
     }
     const double length = candidate->DurationSeconds();
