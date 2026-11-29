@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace locus::app {
@@ -32,6 +33,10 @@ inline constexpr std::size_t kMaxSongTagEditorCharacters=kMaxSongSetTags*(kMaxSo
 // Optional UTF-8 pack metadata, shared by all difficulties.
 bool ValidSongSetMapper(const std::string& mapper) noexcept;
 bool ValidSongSetTags(const std::vector<std::string>& tags);
+// Shared presentation codec for the space-separated editor field.
+// The persisted manifest remains a UTF-8 array; existing tags are not rewritten.
+std::string FormatSongSetTags(const std::vector<std::string>& tags);
+std::vector<std::string> ParseSongSetTags(std::string_view text);
 
 inline constexpr std::size_t kMaxSongSetManifestBytes = 64U*1024U;
 bool LoadSongSetManifest(const std::filesystem::path& path,

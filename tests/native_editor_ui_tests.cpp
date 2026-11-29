@@ -86,7 +86,7 @@ bool TestNativeEditorVirtualLists() {
         ok &= Check(tags&&title&&artist&&tags->GetOffsetHeight()>title->GetOffsetHeight()*2,
             "tags have multiline editing space");
         if(tags&&title&&artist){
-            const std::string japanese=u8"日本語, 音楽";
+            const std::string japanese=u8"日本語 音楽";
             tags->Focus();context->ProcessTextInput(japanese);
             context->ProcessTextInput(Rml::String("\n"));context->ProcessTextInput(u8"リズム");
             sync();

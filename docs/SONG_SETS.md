@@ -32,8 +32,11 @@ also store one optional **shared background image** (PNG/JPEG).
 The Song Set manifest stores title, artist and optional `mapper` in UTF-8
 (up to 256 Unicode scalar values and 1024 bytes each), and a single `tags`
 array (up to 64 nonempty unique tags, maximum 64 Unicode scalar values and
-256 bytes each). The editor offers a wrapping multiline tag field: commas or
-newlines separate tags, Ctrl+Enter or loss of focus commits, Esc cancels.
+256 bytes each). The editor offers a wrapping multiline tag field: spaces
+(and other Unicode whitespace) separate tags, Ctrl+Enter or loss of focus
+commits, Esc cancels. Repeated whitespace is ignored. Commas are not valid
+within tags. The stored array is unchanged; existing multiword tags remain
+readable, but editing the tag list splits words into individual tags.
 The RmlUi client packages a pinned OFL Noto Sans fallback collection covering
 CJK, Latin, Cyrillic, Greek, Arabic, Hebrew, Indic and other scripts without
 depending on OS language packs. All fields accept valid Unicode scalars;

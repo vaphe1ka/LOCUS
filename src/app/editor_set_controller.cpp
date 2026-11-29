@@ -31,15 +31,6 @@ const LibrarySong* FindSet(const SongLibrary& library, const fs::path& folder) {
     return nullptr;
 }
 
-std::string JoinTags(const std::vector<std::string>& tags) {
-    std::string result;
-    for (const auto& tag : tags) {
-        if (!result.empty()) result += ", ";
-        result += tag;
-    }
-    return result;
-}
-
 std::string TrimWhitespace(std::string text) {
     while (!text.empty() &&
            std::isspace(static_cast<unsigned char>(text.front())))
@@ -50,26 +41,12 @@ std::string TrimWhitespace(std::string text) {
     return text;
 }
 
-std::vector<std::string> SplitTags(const std::string& input) {
-    std::vector<std::string> tags;
-    if (TrimWhitespace(input).empty()) return tags;
-    std::size_t start = 0;
-    do {
-        const std::size_t end = input.find_first_of(",\r\n", start);
-        auto tag=TrimWhitespace(input.substr(start,end==input.npos?input.npos:end-start));
-        if(!tag.empty())tags.push_back(std::move(tag));
-        if (end == input.npos) break;
-        start = end + 1;
-    } while (true);
-    return tags;
-}
-
 std::string FieldValue(const EditorSetView& view, EditorSetField field) {
     switch (field) {
         case EditorSetField::Title: return view.title;
         case EditorSetField::Artist: return view.artist;
         case EditorSetField::Mapper: return view.mapper;
-        case EditorSetField::Tags: return JoinTags(view.tags);
+        case EditorSetField::Tags: return FormatSongSetTags(view.tags);
         case EditorSetField::None: return "";
     }
     return "";
@@ -341,7 +318,10 @@ bool EditorSetController::CommitMetadata(
         case EditorSetField::Title: title = value; break;
         case EditorSetField::Artist: artist = value; break;
         case EditorSetField::Mapper: mapper = value; break;
-        case EditorSetField::Tags: tags = SplitTags(value); break;
+        case EditorSetField::Tags:
+            // A no-op edit must not split an existing legacy multiword tag.
+            if(rawValue!=FormatSongSetTags(view.tags))tags=ParseSongSetTags(rawValue);
+            break;
         case EditorSetField::None: return false;
     }
     std::string error;
@@ -515,7 +495,7 @@ void EditorSetController::HandleControls(const EditorControls& input) {
                 const bool tags=ui.editingSetField==EditorSetField::Tags;
                 const auto limit=tags?kMaxSongTagEditorCharacters:kMaxSongMetadataCharacters;
                 std::string incoming=input.typedUtf8;
-                if(tags)for(auto& ch:incoming)if(ch=='\n'||ch=='\r')ch=',';
+                if(tags)for(auto& ch:incoming)if(ch=='\n'||ch=='\r'||ch=='\t')ch=' ';
                 if (core::utf8::AppendLimited(next,incoming,limit,4*limit)) {
                     ui.setFieldBuffer = std::move(next);
                     ui.setFieldReplaceOnType = false;

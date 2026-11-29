@@ -50,7 +50,7 @@
       <div class="editor-set-field"><div>SONG TITLE</div><input type="text" id="editor-set-title" class="editor-set-input" data-kind="set-field" data-field="1" value="" /></div>
       <div class="editor-set-field"><div>ARTIST</div><input type="text" id="editor-set-artist" class="editor-set-input" data-kind="set-field" data-field="2" value="" /></div>
       <div class="editor-set-field"><div>MAPPER</div><input type="text" id="editor-set-mapper" class="editor-set-input" data-kind="set-field" data-field="3" value="" /></div>
-      <div class="editor-set-field"><div>SONG SET TAGS</div><textarea id="editor-set-tags" class="editor-set-input" data-kind="set-field" data-field="4" rows="4" wrap="soft"></textarea><div class="editor-tags-hint">Comma or new line separates tags. Ctrl+Enter to save.</div></div>
+      <div class="editor-set-field"><div>SONG SET TAGS</div><textarea id="editor-set-tags" class="editor-set-input" data-kind="set-field" data-field="4" rows="4" wrap="soft"></textarea><div class="editor-tags-hint">Separate tags with spaces. Ctrl+Enter to save.</div></div>
       <div id="editor-set-hint" class="editor-setup-caption">ATTACH AUDIO, THEN OPEN THE DRAFT TO CREATE THE SET</div>
       <div id="editor-set-manage"><button data-action="set-bg"><span class="button-label">ADD BACKGROUND</span></button>
         <button data-action="set-remove-bg"><span class="button-label">REMOVE BG</span></button>

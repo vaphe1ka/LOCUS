@@ -36,6 +36,40 @@ bool ValidSongSetMapper(const std::string& mapper) noexcept {
     return mapper.empty() || core::utf8::ValidName(mapper, kMaxSongMetadataCharacters, kMaxSongMetadataBytes);
 }
 
+std::string FormatSongSetTags(const std::vector<std::string>& tags) {
+    std::string result;
+    for(const auto& tag:tags){
+        if(!result.empty())result+=' ';
+        result+=tag;
+    }
+    return result;
+}
+
+std::vector<std::string> ParseSongSetTags(std::string_view text) {
+    // Unicode White_Space, including fullwidth and nonbreaking spaces.
+    // Do not classify bytes using the process locale.
+    const auto separator=[](std::uint32_t cp){
+        return (cp>=0x09&&cp<=0x0d)||cp==0x20||cp==0x85||cp==0xa0||
+            cp==0x1680||(cp>=0x2000&&cp<=0x200a)||cp==0x2028||
+            cp==0x2029||cp==0x202f||cp==0x205f||cp==0x3000;
+    };
+    std::vector<std::string> tags;
+    std::size_t offset=0,start=0;
+    while(offset<text.size()){
+        const auto before=offset;
+        std::uint32_t cp=0;
+        // Preserve invalid data for the existing strict metadata validator
+        // to reject; never silently discard a malformed UTF-8 edit.
+        if(!core::utf8::Next(text,offset,cp))return {std::string(text)};
+        if(separator(cp)){
+            if(before>start)tags.emplace_back(text.substr(start,before-start));
+            start=offset;
+        }
+    }
+    if(start<text.size())tags.emplace_back(text.substr(start));
+    return tags;
+}
+
 bool ValidSongSetTags(const std::vector<std::string>& tags) {
     if (tags.size() > kMaxSongSetTags) return false;
     std::set<std::string> unique;

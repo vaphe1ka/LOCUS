@@ -187,12 +187,7 @@ void NativeEditorUi::Sync(const EditorUiState& ui, const std::string& title,
         update("editor-set-title", setView->title);
         update("editor-set-artist", setView->artist);
         update("editor-set-mapper", setView->mapper);
-        std::string tags;
-        for (const auto& tag : setView->tags) {
-            if (!tags.empty()) tags += ", ";
-            tags += tag;
-        }
-        update("editor-set-tags", tags);
+        update("editor-set-tags", FormatSongSetTags(setView->tags));
         const auto selected = setView->selected;
         const bool selectedInstalled = selected >= 0 &&
             selected < static_cast<int>(setView->difficulties.size());

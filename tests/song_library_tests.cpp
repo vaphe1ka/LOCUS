@@ -573,6 +573,15 @@ int main(int argc,char** argv) {
     const auto originalChartBytes = Read(easyInstalled);
     const auto originalHardBytes = Read(hardInstalled);
     const std::vector<std::string> packTags{u8"electronic", u8"ночь", "rhythm"};
+    ok &= Check(ParseSongSetTags(u8"  electronic  ночь\t\nrhythm  ")==packTags &&
+                FormatSongSetTags(packTags)==u8"electronic ночь rhythm" &&
+                ParseSongSetTags(FormatSongSetTags(packTags))==packTags,
+                "space-separated tags ignore repeated whitespace and round-trip");
+    ok &= Check(ParseSongSetTags(u8"日本語\u3000中文\u00a0한국어")==std::vector<std::string>{u8"日本語",u8"中文",u8"한국어"} &&
+                ParseSongSetTags(" \t\n ").empty() &&
+                !ValidSongSetTags(ParseSongSetTags("rhythm,broken")) &&
+                !ValidSongSetTags(ParseSongSetTags(std::string(1,static_cast<char>(0xff)))),
+                "Unicode spaces split tags; invalid UTF-8 and commas rejected");
     ok &= Check(library.SetSongMetadata(
                     0, u8"Песня — Ночной город", u8"Исполнитель Ёж",
                     u8"Маппер Ёж", packTags, error) &&
