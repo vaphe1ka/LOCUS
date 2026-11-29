@@ -110,6 +110,15 @@ public:
         return upload?online::SubmitPublication(*api_,current.tokens.access,request,archive,cancel):
             online::PollPublication(*api_,current.tokens.access,request,cancel);
     }
+    online::ProfileResult FetchProfile(const Session&,std::string_view id,const std::atomic_bool& cancel) override {
+        if(cancel.load())return {online::FetchStatus::Cancelled,{}};
+        if(!leased_)return {online::FetchStatus::Unauthorized,{}};
+        const auto path=online::ProfilePath(id);
+        if(!path)return {online::FetchStatus::InvalidDescriptor,{}};
+        if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if(!api_)return {online::FetchStatus::TransportFailed,{}};
+        return online::ReadPublicProfile(api_->Get(*path,{},online::ProfileResponseLimit,cancel),id);
+    }
     online::LeaderboardResult FetchLeaderboard(const Session&,std::string_view id,
         const std::atomic_bool& cancel) override {
         if(cancel.load())return {online::FetchStatus::Cancelled,{}};

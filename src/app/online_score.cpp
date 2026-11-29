@@ -189,6 +189,74 @@ LeaderboardResult ReadLeaderboard(const net::HttpResult& response,std::string_vi
     default:return {FetchStatus::TransportFailed,{}};
     }
 }
+std::optional<std::string> ProfilePath(std::string_view id){
+    if(!PackagePath(id))return {};
+    return "/api/v1/players/"+std::string(id)+"/profile";
+}
+std::optional<PublicProfile> ParsePublicProfile(const net::HttpResult& response,std::string_view id){
+    if(!ProfilePath(id)||response.error!=net::HttpError::None||response.status!=200||
+        (response.contentType!="application/json"&&response.contentType!="application/json; charset=utf-8")||
+        response.body.empty()||response.body.size()>ProfileResponseLimit)return {};
+    std::string error;
+    if(!core::detail::ValidateJsonStructure(response.body,error))return {};
+    const auto j=Json::parse(response.body,nullptr,false);
+    if(!j.is_object()||j.size()!=6)return {};
+    PublicProfile profile;
+    std::set<std::string> revisions,attempts;
+    try{
+        profile.id=j.at("id").get<std::string>();
+        profile.displayName=j.at("displayName").get<std::string>();
+        profile.createdAt=j.at("createdAt").get<std::string>();
+        if(profile.id!=id||!core::utf8::ValidName(profile.displayName,64,256)||
+            !Int(j,"performanceVersion",1,profile.performanceVersion)||profile.performanceVersion!=1||
+            !j.at("rankedRevisions").is_number_unsigned()||
+            profile.createdAt.size()<20||profile.createdAt.size()>40||profile.createdAt.back()!='Z')return {};
+        for(char c:profile.createdAt)if(!((c>='0'&&c<='9')||c=='-'||c==':'||c=='.'||c=='T'||c=='Z'))return {};
+        profile.rankedRevisions=j.at("rankedRevisions").get<std::uint64_t>();
+        const auto& items=j.at("items");
+        if(!items.is_array()||items.size()!=std::min<std::uint64_t>(profile.rankedRevisions,ProfileTopLimit))return {};
+        for(const auto& row:items){
+            if(!row.is_object()||row.size()!=10)return {};
+            ProfileScore e;
+            e.attemptId=row.at("attemptId").get<std::string>();e.revisionId=row.at("revisionId").get<std::string>();
+            e.title=row.at("title").get<std::string>();e.artist=row.at("artist").get<std::string>();
+            e.difficulty=row.at("difficulty").get<std::string>();
+            int flags=0;
+            if(!AttemptPath(e.attemptId)||!PackagePath(e.revisionId)||
+                !revisions.insert(e.revisionId).second||!attempts.insert(e.attemptId).second||
+                !core::utf8::ValidName(e.title,256,1024)||
+                (!e.artist.empty()&&!core::utf8::ValidName(e.artist,256,1024))||
+                !core::utf8::ValidName(e.difficulty,1024,1024)||
+                !Number(row,"pp",0,std::numeric_limits<double>::max(),e.pp)||
+                !Number(row,"accuracyPercent",0,100,e.accuracyPercent)||
+                !Int(row,"maxCombo",static_cast<int>(MaxKeys),e.maxCombo)||
+                !Int(row,"ratePercent",150,e.ratePercent)||!core::ValidModRate(e.ratePercent)||
+                !Int(row,"modFlags",511,flags)||!core::ValidModFlags(static_cast<core::ModFlags>(flags))||
+                core::Assisted(static_cast<core::ModFlags>(flags)))return {};
+            e.modFlags=static_cast<core::ModFlags>(flags);
+            if(!profile.items.empty()){
+                const auto& p=profile.items.back();
+                if(std::make_tuple(-p.pp,-p.accuracyPercent,p.attemptId)>=
+                    std::make_tuple(-e.pp,-e.accuracyPercent,e.attemptId))return {};
+            }
+            profile.items.push_back(std::move(e));
+        }
+        return profile;
+    }catch(const Json::exception&){return {};}
+}
+ProfileResult ReadPublicProfile(const net::HttpResult& response,std::string_view id){
+    switch(HttpStatus(response)){
+    case S::Cancelled:return {FetchStatus::Cancelled,{}};
+    case S::Unauthorized:return {FetchStatus::Unauthorized,{}};
+    case S::Unavailable:return {FetchStatus::Unavailable,{}};
+    case S::RateLimited:return {FetchStatus::RateLimited,{}};
+    case S::Waiting:{
+        auto profile=ParsePublicProfile(response,id);
+        return {profile?FetchStatus::Success:FetchStatus::InvalidDescriptor,std::move(profile)};
+    }
+    default:return {FetchStatus::TransportFailed,{}};
+    }
+}
 std::optional<VerifiedScore> ParseVerifiedScore(const net::HttpResult& response,
     const AttemptReceipt& attempt,std::size_t keys){
     if(!ValidBody(response)||!AttemptPath(attempt.id)||keys==0||keys>MaxKeys||

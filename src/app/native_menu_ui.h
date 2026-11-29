@@ -41,7 +41,7 @@ public:
     bool ShowingOnline() const noexcept { return visiblePage_==Page::Online; }
     CatalogCommand UpdateOnline(FrameInput& input,const account::SessionView& session,
         const account::CatalogView& catalog,const account::MapFetchView& fetch,
-        const account::LaunchView& launch,std::string_view playbackError,const account::ReplayQueueView& queue,const account::HistoryView& history,const account::LeaderboardView& leaderboard);
+        const account::LaunchView& launch,std::string_view playbackError,const account::ReplayQueueView& queue,const account::HistoryView& history,const account::LeaderboardView& leaderboard,const account::PublicProfileView& profile);
     bool HomeAvailable() const noexcept { return homeDocument_ != nullptr; }
     bool SettingsAvailable() const noexcept { return settingsDocument_ != nullptr; }
     bool EditorAvailable() const noexcept { return editorDocument_ != nullptr; }

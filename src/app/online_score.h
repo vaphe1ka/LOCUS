@@ -50,6 +50,27 @@ struct LeaderboardResult {
 std::optional<std::string> LeaderboardPath(std::string_view revision);
 std::optional<LeaderboardPage> ParseLeaderboard(const net::HttpResult&,std::string_view revision);
 LeaderboardResult ReadLeaderboard(const net::HttpResult&,std::string_view revision);
+inline constexpr std::size_t ProfileResponseLimit=128*1024;
+inline constexpr std::size_t ProfileTopLimit=10;
+struct ProfileScore {
+    std::string attemptId,revisionId,title,artist,difficulty;
+    double pp=0,accuracyPercent=0;
+    int maxCombo=0,ratePercent=100;
+    core::ModFlags modFlags=0;
+};
+struct PublicProfile {
+    std::string id,displayName,createdAt;
+    int performanceVersion=0;
+    std::uint64_t rankedRevisions=0;
+    std::vector<ProfileScore> items;
+};
+struct ProfileResult {
+    FetchStatus status=FetchStatus::TransportFailed;
+    std::optional<PublicProfile> profile;
+};
+std::optional<std::string> ProfilePath(std::string_view id);
+std::optional<PublicProfile> ParsePublicProfile(const net::HttpResult&,std::string_view id);
+ProfileResult ReadPublicProfile(const net::HttpResult&,std::string_view id);
 struct VerifiedScore {
     std::string attemptId;
     core::GradeCounts grades;

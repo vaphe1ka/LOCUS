@@ -55,6 +55,9 @@ public:
         const std::filesystem::path&,bool,const std::atomic_bool&) {
         return {online::PublicationStatus::Unavailable,{}};
     }
+    virtual online::ProfileResult FetchProfile(const Session&,std::string_view,const std::atomic_bool&){
+        return {online::FetchStatus::Unavailable,{}};
+    }
     virtual online::LeaderboardResult FetchLeaderboard(const Session&,std::string_view,const std::atomic_bool&){
         return {online::FetchStatus::Unavailable,{}};
     }
@@ -107,6 +110,13 @@ struct PublicationView {
     std::uint64_t revision=0;
 };
 
+struct PublicProfileView {
+    MapFetchPhase phase=MapFetchPhase::Idle;
+    std::string playerId,targetId;
+    online::FetchStatus status=online::FetchStatus::Success;
+    std::shared_ptr<const online::PublicProfile> profile;
+    std::uint64_t revision=0;
+};
 struct LeaderboardView {
     MapFetchPhase phase=MapFetchPhase::Idle;
     std::string playerId,revisionId;
@@ -212,6 +222,9 @@ public:
     bool BeginPublication(const online::PublicationRequest& request,const std::filesystem::path& archive);
     bool RefreshPublication(std::uint64_t revision,bool retryUpload=false);
     PublicationView PublicationSnapshot() const;
+    bool BeginProfile(std::string_view playerId);
+    void CancelProfile();
+    PublicProfileView ProfileSnapshot() const;
     bool BeginLeaderboard(std::string_view revisionId,std::uint64_t catalogRevision);
     void CancelLeaderboard();
     LeaderboardView LeaderboardSnapshot() const;
@@ -267,6 +280,8 @@ private:
     CatalogView catalog_;
     HistoryView history_;
     LeaderboardView leaderboard_;
+    PublicProfileView profile_;
+    std::atomic_bool profileCancel_{false};
     std::atomic_bool leaderboardCancel_{false};
     PublicationView publication_;
     std::filesystem::path publicationArchive_;

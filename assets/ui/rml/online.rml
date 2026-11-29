@@ -49,6 +49,7 @@
   <div id="online-library" class="panel">
     <div id="online-tabs">
       <button id="online-show-maps" data-action="online-show-maps" class="secondary"><span class="button-label">MAPS</span></button>
+      <button id="online-show-profile" data-action="online-show-profile" class="secondary"><span class="button-label">PROFILE</span></button>
       <button id="online-show-history" data-action="online-show-history" class="secondary"><span class="button-label">SCORES</span></button>
       <button id="online-show-queue" data-action="online-show-queue" class="quiet"><span id="online-queue-tab-label" class="button-label">QUEUE (0)</span></button>
     </div>
@@ -67,6 +68,17 @@
       <div id="online-leaderboard-actions">
         <button id="online-leaderboard-refresh" data-action="online-leaderboard-refresh" class="quiet"><span class="button-label">REFRESH</span></button>
         <button id="online-leaderboard-cancel" data-action="online-leaderboard-cancel" class="quiet" disabled="disabled"><span class="button-label">CANCEL</span></button>
+      </div>
+    </div>
+    <div id="online-profile-panel">
+      <div id="online-profile-name"></div>
+      <div id="online-profile-meta" class="meta"></div>
+      <div id="online-profile-status" class="meta"></div>
+      <div id="online-profile-scroll"><div id="online-profile-rows"></div></div>
+      <div id="online-profile-actions">
+        <button id="online-profile-back" data-action="online-profile-back" class="secondary"><span class="button-label">LEADERBOARD</span></button>
+        <button id="online-profile-refresh" data-action="online-profile-refresh" class="quiet"><span class="button-label">REFRESH</span></button>
+        <button id="online-profile-cancel" data-action="online-profile-cancel" class="quiet"><span class="button-label">CANCEL</span></button>
       </div>
     </div>
     <div id="online-history-panel">

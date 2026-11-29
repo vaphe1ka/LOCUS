@@ -730,7 +730,8 @@ int main(int argc, char** argv) {
                 view.phase=P::Succeeded;view.playerId="player-a";view.revisionId=entry.revisionId;view.revision=1;
                 auto scores=std::make_shared<online::LeaderboardPage>();
                 scores->revisionId=entry.revisionId;scores->performanceVersion=1;
-                scores->items.push_back({"attempt","player-a","<b>Player</b>",12.5,99,10,100,0});
+                const std::string target="20000000-0000-0000-0000-000000000001";
+                scores->items.push_back({"attempt",target,"<b>Player</b>",12.5,99,10,100,0});
                 view.page=scores;presenter.Sync(session,catalog,fetch,{}, {}, {}, {},view);
                 auto* list=onlineDoc->GetElementById("online-leaderboard-rows");
                 ok &= Check(list&&list->GetNumChildren()==1&&
@@ -740,6 +741,22 @@ int main(int argc, char** argv) {
                 if(refresh){
                     presenter.Click(refresh);
                     ok &= Check(presenter.TakeCommand().action==CatalogAction::Leaderboard,"board refresh command");
+                }
+                if(list&&list->GetNumChildren()==1){
+                    presenter.Click(list->GetChild(0)->GetChild(0));
+                    const auto request=presenter.TakeCommand();
+                    ok &= Check(request.action==CatalogAction::Profile&&request.revisionId==target,"profile from ranked row");
+                    account::PublicProfileView pv;
+                    pv.phase=P::Succeeded;pv.playerId="player-a";pv.targetId=target;pv.revision=1;
+                    auto data=std::make_shared<online::PublicProfile>();
+                    data->id=target;data->displayName="Beta";data->createdAt="2026-01-01T00:00:00Z";
+                    data->performanceVersion=1;data->rankedRevisions=1;
+                    data->items.push_back({"attempt",entry.revisionId,"Song","Artist","Hard",12.5,99,10,100,0});
+                    pv.profile=data;presenter.Sync(session,catalog,fetch,{}, {}, {}, {},view,pv);
+                    auto* profileRows=onlineDoc->GetElementById("online-profile-rows");
+                    ok &= Check(profileRows&&profileRows->GetNumChildren()==1,"public profile rendered");
+                    presenter.Click(onlineDoc->GetElementById("online-profile-back"));
+                    ok &= Check(presenter.TakeCommand().action==CatalogAction::None&&list->GetNumChildren()==1,"return to same board");
                 }
                 presenter.Click(onlineDoc->GetElementById("online-show-maps"));
                 presenter.TakeCommand();presenter.Sync(session,catalog,fetch);

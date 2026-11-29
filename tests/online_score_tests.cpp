@@ -22,6 +22,24 @@ struct Source:ScoreSource{
 }
 int main(){
     {
+        const std::string id="20000000-0000-0000-0000-000000000001";
+        Json score={{"attemptId","10000000-0000-0000-0000-000000000001"},
+            {"revisionId","30000000-0000-0000-0000-000000000001"},{"title","Song"},{"artist",""},
+            {"difficulty","Hard"},{"pp",20.0},{"accuracyPercent",99.0},{"maxCombo",10},{"ratePercent",100},{"modFlags",0}};
+        Json profile={{"id",id},{"displayName","Alpha"},{"createdAt","2026-01-01T00:00:00Z"},
+            {"performanceVersion",1},{"rankedRevisions",1},{"items",Json::array({score})}};
+        auto parsed=ParsePublicProfile(Response(profile),id);
+        Check(parsed&&parsed->rankedRevisions==1&&parsed->items.front().pp==20.0,"public ranked profile");
+        Check(ProfilePath(id)&&!ProfilePath("../bad"),"profile path");
+        auto bad=profile;bad["id"]=score["attemptId"];Check(!ParsePublicProfile(Response(bad),id),"wrong profile identity");
+        bad=profile;bad["rankedRevisions"]=2;Check(!ParsePublicProfile(Response(bad),id),"inconsistent top count");
+        bad["items"].push_back(score);Check(!ParsePublicProfile(Response(bad),id),"duplicate revision");
+        bad=profile;bad["items"][0]["pp"]=-1;Check(!ParsePublicProfile(Response(bad),id),"invalid top score");
+        bad=profile;bad["items"]=Json::array();bad["rankedRevisions"]=0;
+        Check(ParsePublicProfile(Response(bad),id).has_value(),"empty profile");
+        Check(ReadPublicProfile({net::HttpError::None,404,{},{}},id).status==FetchStatus::Unavailable,"missing profile");
+    }
+    {
         const std::string revision="30000000-0000-0000-0000-000000000001";
         Json row={{"attemptId","10000000-0000-0000-0000-000000000001"},
             {"playerId","20000000-0000-0000-0000-000000000001"},{"displayName","Player"},
