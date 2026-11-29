@@ -72,8 +72,9 @@ inline bool TestFontAvailable() {
         if (!std::filesystem::exists(symbols)) symbols=path;
         Rml::LoadFontFace(symbols,"LocusIcons",Rml::Style::FontStyle::Normal,
                           Rml::Style::FontWeight::Normal,true);
-        if(std::filesystem::exists("assets/fonts/NotoSansJP-Regular.otf"))
-            Rml::LoadFontFace("assets/fonts/NotoSansJP-Regular.otf",true);
+        if(std::filesystem::exists("assets/fonts/NotoSansJP-Regular.otf")&&
+            !Rml::LoadFontFace("assets/fonts/NotoSansJP-Regular.otf",true))
+            return false;
         return true;
     }
     return false;

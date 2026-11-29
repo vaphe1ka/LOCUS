@@ -499,9 +499,7 @@ int main(int argc,char** argv) {
                 Read(sharedAudio) == firstBytes,
                 "manifest and all difficulties refer to one immutable audio");
     SongSetManifest unicodeMetadata = metadata;
-    unicodeMetadata.title = u8"Песня — Ночной город";
-    unicodeMetadata.artist = u8"Исполнитель Ёж";
-    unicodeMetadata.mapper = u8"Маппер Ёж";
+    unicodeMetadata.mapper = u8"Маппер Ёж — 譜面作者";
     unicodeMetadata.tags = {u8"электроника", u8"ночь",u8"日本語",u8"音楽"};
     unicodeMetadata.title=u8"夜の音楽 — Ночной город";
     unicodeMetadata.artist=u8"作曲者 — Исполнитель";
@@ -610,6 +608,9 @@ int main(int argc,char** argv) {
                     std::vector<std::string>(kMaxSongSetTags+1, "x")) &&
                 !locus::app::ValidSongSetTags({std::string(kMaxSongTagCharacters+1,'x')}) &&
                 locus::app::ValidSongSetTags(unicodeMetadata.tags) &&
+                locus::app::ValidSongSetTags({std::string(64,'x'),u8"日本語"}) &&
+                locus::app::ValidSongSetMapper(std::string(256,'x')) &&
+                !locus::app::ValidSongSetMapper(std::string(257,'x')) &&
                 locus::app::ValidSongSetTags(packTags),
                 "pack tag validation enforces flat array, count and encoding");
     ok &= Check(metadata.previewStartMs == 0 &&

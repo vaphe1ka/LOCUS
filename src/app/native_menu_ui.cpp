@@ -615,13 +615,16 @@ void NativeMenuUi::UpdateEditor(EditorUiState& ui, FrameInput& input,
     const bool enter=IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER);
     const bool commitMultiline=multiline&&enter&&(Modifiers()&Rml::Input::KM_CTRL);
     DispatchInput(nativeTyping && EditorTextFocused() && !ui.comparisonPickerOpen,
-                  dispatch.nativeButtons, dispatch.nativeWheel,!commitMultiline);
-    // Enter inserts a line in tags; Ctrl+Enter commits. Esc restores the
-    // focused value. Single-line fields retain the existing Enter behavior.
+                  dispatch.nativeButtons, dispatch.nativeWheel,!multiline);
+    // RmlUi's multiline widget receives newline through text input,
+    // not its no-op LineBreak key handler. Raylib does not emit a text
+    // character for Enter, so explicitly dispatch one on the native path.
     if (nativeTyping && EditorTextFocused()) {
         if (IsKeyPressed(KEY_ESCAPE)) editorPresenter_.CancelFocusedField();
         else if (enter&&(!multiline||commitMultiline))
             context_->GetFocusElement()->Blur();
+        else if(enter&&context_->GetFocusElement()->GetTagName()=="textarea")
+            context_->ProcessTextInput(Rml::String("\n"));
     }
     if (ui.comparisonPickerOpen) {
         auto* panel = editorDocument_->GetElementById("editor-compare-panel");

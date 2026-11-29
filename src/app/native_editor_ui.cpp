@@ -4,6 +4,7 @@
 #include "app/chart_editor_ui.h"
 #include "app/chart_editor_layout.h"
 #include "app/editor_comparison.h"
+#include "app/song_set_manifest.h"
 #include "app/game_settings.h"
 #include "app/rml_ui_text.h"
 #include "app/rml_modal_focus.h"
@@ -172,6 +173,12 @@ void NativeEditorUi::Sync(const EditorUiState& ui, const std::string& title,
             auto* input = dynamic_cast<Rml::ElementFormControl*>(
                 document_->GetElementById(id));
             if (!input) return;
+            // Set the native limit from the same Unicode-scalar policy as
+            // the saved manifest. RmlUi counts UTF-8 codepoints, not bytes.
+            const int limit=static_cast<int>(input->GetId()=="editor-set-tags"
+                ? kMaxSongTagEditorCharacters : kMaxSongMetadataCharacters);
+            if(input->GetAttribute<int>("maxlength",-1)!=limit)
+                input->SetAttribute("maxlength",limit);
             if (input != focus && input->GetValue() != value)
                 input->SetValue(value);
             if (setView->managed) input->RemoveAttribute("disabled");

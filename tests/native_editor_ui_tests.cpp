@@ -84,10 +84,12 @@ bool TestNativeEditorVirtualLists() {
         if(tags&&title&&artist){
             const std::string japanese=u8"日本語, 音楽";
             tags->Focus();context->ProcessTextInput(japanese);
+            context->ProcessTextInput(Rml::String("\n"));context->ProcessTextInput(u8"リズム");
             sync();
-            ok &= Check(tags->GetValue()==japanese,"Japanese tag input survives live sync");
+            const std::string multiline=japanese+u8"\nリズム";
+            ok &= Check(tags->GetValue()==multiline,"Japanese multiline tag input survives live sync");
             tags->Blur();
-            ok &= Check(input.editor.metadataField==EditorSetField::Tags&&input.editor.metadataValue==japanese,
+            ok &= Check(input.editor.metadataField==EditorSetField::Tags&&input.editor.metadataValue==multiline,
                 "Japanese tags committed");
             input.editor.metadataField.reset();
             view.tags={u8"日本語",u8"音楽"};
