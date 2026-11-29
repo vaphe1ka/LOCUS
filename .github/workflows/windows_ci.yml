@@ -61,6 +61,18 @@ jobs:
           "clean,$clean,$owned,2" | Add-Content build/windows/build-profile.csv
           Write-Output "BUILD_PROFILE clean_ms=$clean unique_production_sources=$owned"
 
+      - name: Generate original playable online test pack
+        run: |
+          New-Item -ItemType Directory -Path build/windows/playtest | Out-Null
+          & build/windows/Release/locus_worker_fixture.exe --playable build/windows/playtest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload playable test map
+        uses: actions/upload-artifact@v4
+        with:
+          name: locus-online-test-map
+          path: build/windows/playtest/online-test.locuspack
+          if-no-files-found: error
+
       - name: Exercise WinHTTP against trusted and untrusted local TLS
         run: |
           $openssl = Join-Path $env:ProgramFiles "Git/usr/bin/openssl.exe"

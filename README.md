@@ -108,11 +108,11 @@ Your chart and media rights remain yours; any music, artwork or other third-part
 
 Local [Performance V1](docs/PERFORMANCE.md) is experimental; supported completed attempts show PP in native Results. A local profile and owner-scoped best scores are implemented; online rankings are not.
 
-## Online development (planned)
+## Private online playtest
 
-The internal [verification worker](workers/README.md) now exposes a versioned JSON process interface for package inspection and replay evaluation in the headless build. A private [ASP.NET Core backend](server/README.md) includes PostgreSQL schema v2, read-only [HTTP contracts](protocol/openapi.yaml) and a process adapter. No public deployment, account service or write endpoint exists.
+The private [online test stand](infra/dev/README.md) connects the native Windows client to Keycloak, PostgreSQL schema v8, ASP.NET Core and isolated C++/media workers on Linux. It includes a generated playable test map, an independent queue supervisor and a loopback-configured Windows launcher (`test_online.bat`). Follow the guide to provision a test account, publish the sample, sign in, download, play and receive server-verified PP. This is not a public deployment; actual Windows hardware and end-to-end manual acceptance are still pending.
 
-LOCUS is currently a local-first desktop game: accounts, online scores, PP, published map IDs and hosting are not implemented. The portable C++ core is the intended shared scoring and difficulty engine for the future backend. See [web preparation](docs/ONLINE_ARCHITECTURE.md) for the proposed service boundaries, trust model, decisions and implementation gates.
+The offline game remains usable without a server. Online attempts and scores are separate from offline history, with persistent replay upload and server-authoritative verification. Online profiles, leaderboards, native editor publication, ranking approval and public hosting remain pending. See [online architecture](docs/ONLINE_ARCHITECTURE.md) and [HTTP contracts](protocol/openapi.yaml).
 
 ## Community chart packs with music — future hosting policy
 

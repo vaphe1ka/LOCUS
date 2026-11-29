@@ -84,6 +84,8 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [x] Strict owner-bound live score polling, native verified PP/grades/timing and separate rank approval.
 - [x] Native online mod selection using shared PlayMods and modifier registry; fixed rates and server-issued Random seed.
 - [x] Owner-scoped native replay queue view, explicit retry and confirmed local discard.
+- [x] Private playtest harness, playable original sample pack and independent queue supervisor.
+- [ ] Run the [private stand](../infra/dev/README.md) and complete the native Windows manual online acceptance checklist before expanding profile/leaderboard scope.
 - [ ] Leaderboard/profile integration before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
   implement the actual rights/reporting workflow described in the [README](../README.md#community-chart-packs-with-music--future-hosting-policy).
 
