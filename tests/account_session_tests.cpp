@@ -84,6 +84,8 @@ struct Control {
     bool blockCatalog=false;
     bool blockLeaderboard=false,rankedCatalog=false;
     bool blockProfile=false,wrongProfile=false;
+    bool blockRanking=false;
+    std::atomic_bool rankingEntered{false},rankingRelease{false};
     std::atomic_bool profileEntered{false},profileRelease{false};
     std::atomic_bool leaderboardEntered{false},leaderboardRelease{false};
     std::atomic_int leaderboardCalls{0};
@@ -136,6 +138,15 @@ public:
     }
     void publicationRecord(const online::PublicationRequest& request,bool upload) {
         c.publicationRequests.push_back(request);c.publicationUploads.push_back(upload);
+    }
+    online::RankingResult FetchRanking(const Session& current,const std::atomic_bool&) override {
+        Check(current.player.id=="player-a","ranking requesting owner");
+        c.rankingEntered=true;
+        while(c.blockRanking&&!c.rankingRelease.load())std::this_thread::sleep_for(1ms);
+        online::RankingPage page;
+        page.rankingVersion=page.performanceVersion=1;page.refreshedAt="2026-01-01T00:00:00Z";
+        page.items.push_back({"20000000-0000-0000-0000-000000000001","Beta",39.5,2});
+        return {online::FetchStatus::Success,std::move(page)};
     }
     online::ProfileResult FetchProfile(const Session& current,std::string_view id,const std::atomic_bool&) override {
         Check(current.player.id=="player-a","profile requesting owner");
@@ -479,6 +490,30 @@ int main() {
         manager.SignOut();
         Check(!manager.CatalogSnapshot().page&&!manager.HistorySnapshot().page,"logout clears catalog and history");
         Wait(manager,SessionPhase::SignedOut);
+    }
+    for(int mode:{0,1,2}){
+        Control c;c.blockRanking=mode!=0;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(!manager.BeginRanking(),"anonymous ranking");
+        Check(manager.BeginSignIn(),"ranking login");
+        Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginRanking(),"ranking request");
+        Until([&]{return c.rankingEntered.load();},"ranking started");
+        if(mode==2){
+            manager.SignOut();
+            Check(!manager.RankingSnapshot().page&&manager.RankingSnapshot().playerId.empty(),"logout clears ranking");
+            c.rankingRelease=true;Wait(manager,SessionPhase::SignedOut);
+            Check(!manager.RankingSnapshot().page,"late ranking ignored");
+        }else if(mode==1){
+            Check(!manager.BeginCatalog()&&!manager.BeginHistory()&&!manager.BeginRanking(),"exclusive ranking");
+            manager.CancelRanking();c.rankingRelease=true;
+            Until([&]{return manager.RankingSnapshot().phase==MapFetchPhase::Cancelled;},"ranking cancelled");
+            Check(!manager.RankingSnapshot().page,"cancelled ranking ignored");
+        }else{
+            Until([&]{return manager.RankingSnapshot().phase==MapFetchPhase::Succeeded;},"ranking fetched");
+            const auto view=manager.RankingSnapshot();
+            Check(view.page&&view.playerId=="player-a"&&view.page->items.front().totalPp==39.5,"owner scoped ranking");
+        }
     }
     for(int mode:{0,1,2,3}){
         Control c;c.blockProfile=mode==1||mode==2;c.wrongProfile=mode==3;
