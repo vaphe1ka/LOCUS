@@ -62,6 +62,11 @@ struct Control {
     bool hasSaved = false, failRemember = false;
     std::atomic_bool mapEntered{false}, mapRelease{false}, mapCancelled{false};
     std::atomic_int mapCalls{0};
+    std::atomic_int publicationCalls{0};
+    std::atomic_bool publicationEntered{false},publicationRelease{false};
+    bool blockPublication=false;
+    std::vector<online::PublicationRequest> publicationRequests;
+    std::vector<bool> publicationUploads;
     bool blockMap = false;
     LaunchFixture* fixture=nullptr;
     std::atomic_int prepares{0},issues{0},keys{0};
@@ -107,6 +112,25 @@ public:
         if (c.failRefresh) return {SignInStatus::ExchangeFailed, {}};
         return {SignInStatus::Success, Session{{c.wrongOwner ? "player-b" : "player-a", "Alpha"},
             {"access.b", "refresh.b", 120}, Clock::now() + 120s}};
+    }
+    online::PublicationResult PublishMap(const Session& current,const online::PublicationRequest& request,
+        const fs::path&,bool upload,const std::atomic_bool&) override {
+        Check(current.player.id=="player-a","publication owner");
+        publicationRecord(request,upload);
+        const int call=++c.publicationCalls;
+        c.publicationEntered=true;
+        while(c.blockPublication&&!c.publicationRelease.load())std::this_thread::sleep_for(1ms);
+        if(call==1&&!c.blockPublication)return {online::PublicationStatus::TransportFailed,{}};
+        online::PublicationReceipt receipt{request,"20000000-0000-0000-0000-000000000001",
+            online::PublicationState::Queued,0,{}};
+        if(call>=3){
+            receipt.state=online::PublicationState::Succeeded;receipt.runs=1;
+            receipt.publicationId="30000000-0000-0000-0000-000000000001";
+        }
+        return {online::PublicationStatus::Success,std::move(receipt)};
+    }
+    void publicationRecord(const online::PublicationRequest& request,bool upload) {
+        c.publicationRequests.push_back(request);c.publicationUploads.push_back(upload);
     }
     online::HistoryResult FetchHistory(const Session& current,std::string_view after,
         const std::atomic_bool& cancel) override {
@@ -306,6 +330,43 @@ int main() {
         Check(c.revoked == "refresh.b", "old refresh credential revoked instead of rotated one");
     }
     constexpr auto id="10000000-0000-0000-0000-000000000001";
+    for(bool late:{false,true}){
+        Control c;c.blockPublication=late;
+        const online::PublicationRequest request{id,{123,std::string(64,'a')}};
+        const auto path=fs::absolute("publication.locuspack");
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(!manager.BeginPublication(request,path),"anonymous publication");
+        Check(manager.BeginSignIn(),"publication login");
+        Wait(manager,SessionPhase::SignedIn);
+        Check(!manager.BeginPublication(request,fs::path("relative")),"relative archive");
+        Check(manager.BeginPublication(request,path),"publication queued");
+        Until([&]{return c.publicationEntered.load();},"publication started");
+        if(late){
+            Check(!manager.BeginCatalog()&&!manager.BeginPublication(request,path),"publication excludes content operations");
+            manager.SignOut();
+            Check(manager.PublicationSnapshot().phase==MapFetchPhase::Idle,"clear publication on logout");
+            c.publicationRelease=true;
+            Wait(manager,SessionPhase::SignedOut);
+            Check(!manager.PublicationSnapshot().receipt&&manager.PublicationSnapshot().playerId.empty(),"late publication discarded");
+        }else{
+            Until([&]{return manager.PublicationSnapshot().phase==MapFetchPhase::Failed;},"ambiguous publication");
+            auto view=manager.PublicationSnapshot();
+            Check(view.status==online::PublicationStatus::TransportFailed&&
+                !manager.BeginPublication({ "40000000-0000-0000-0000-000000000001",request.archive},path),
+                "ambiguous publication cannot be replaced");
+            Check(!manager.RefreshPublication(view.revision-1,true)&&manager.RefreshPublication(view.revision,true),"same UUID retry");
+            Until([&]{return manager.PublicationSnapshot().phase==MapFetchPhase::Succeeded;},"queued receipt");
+            view=manager.PublicationSnapshot();
+            Check(view.receipt&&view.receipt->state==online::PublicationState::Queued&&view.playerId=="player-a","queued not published");
+            Check(manager.RefreshPublication(view.revision,true),"poll known receipt");
+            Until([&]{auto snapshot=manager.PublicationSnapshot();return snapshot.receipt&&
+                snapshot.receipt->state==online::PublicationState::Succeeded;},"published receipt");
+            Check(c.publicationRequests.size()==3&&c.publicationUploads==std::vector<bool>{true,true,false},"retry and poll mode");
+            for(const auto& sent:c.publicationRequests)
+                Check(sent.requestId==request.requestId&&sent.archive.sha256==request.archive.sha256,"immutable request");
+            Check(!manager.RefreshPublication(manager.PublicationSnapshot().revision,true),"terminal cannot reupload");
+        }
+    }
     {
         Control c;
         SessionManager manager(std::make_unique<Backend>(c));
