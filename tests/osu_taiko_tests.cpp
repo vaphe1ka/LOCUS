@@ -1,4 +1,5 @@
 #include "core/osu_taiko.h"
+#include "core/taiko_patterns.h"
 #include <algorithm>
 #include <array>
 #include <iostream>
@@ -22,6 +23,35 @@ std::vector<H> Convert(const TaikoBeatmap& map,const TaikoOptions& options={},
         headings.push_back(chart.route.turns[i].direction);
     }
     return headings;
+}
+
+void ThemeRecognition() {
+    const auto none=kNoTaikoThemeLink;
+    // A B C, bridge, A B C. The gap before A may differ; internal gaps may not.
+    const std::vector<TaikoPhraseSignature> theme{
+        {0,0},{1,12},{2,24},{3,48},{0,96},{1,12},{2,24}};
+    Check(FindTaikoThemeLinks(theme)==std::vector<std::size_t>({none,1,2,none,none,1,2}));
+    auto changed=theme;
+    changed.back().entryGap=36;
+    Check(FindTaikoThemeLinks(changed)==std::vector<std::size_t>({none,1,none,none,none,1,none}));
+    Check(FindTaikoThemeLinks({{0,0},{0,12},{0,12},{0,12}})==
+        std::vector<std::size_t>({none,none,none,none}));
+    Check(FindTaikoThemeLinks({{0,0},{1,12},{0,12}})==
+        std::vector<std::size_t>({none,none,none}));
+    Check(FindTaikoThemeLinks({}).empty());
+
+    TaikoBeatmap map;
+    map.timing={{0,500,125,4}};
+    for (int repeat=0;repeat<8;++repeat) {
+        const int base=repeat*8000;
+        for (int j=0;j<5;++j) map.notes.push_back({base+125*j,j>=3,j==4});
+        for (int j=0;j<7;++j) map.notes.push_back({base+2000+125*j,j%2!=0,false});
+        for (int j=0;j<4;++j) map.notes.push_back({base+4000+250*j,false,j==0});
+    }
+    const auto converted=Convert(map);
+    Check(converted==Convert(map));
+    for (std::size_t i=16;i<converted.size();++i)
+        Check(IsDiagonal(converted[i])==IsDiagonal(converted[i%16]));
 }
 
 void OrientationSearch() {
@@ -131,6 +161,7 @@ void MusicalPatterns() {
 int main() {
     MusicalPatterns();
     OrientationSearch();
+    ThemeRecognition();
     const std::string header="osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:鬼\n";
     const std::string map=header+
         "[TimingPoints]\n100,600,4,2,0,100,1,0\n"

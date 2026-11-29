@@ -211,6 +211,15 @@ orientation, never note timing, motif geometry or accents. **Literal repeats**
 keeps a recognised motif's orientation and bypasses the orientation search.
 Local audio accents may still change.
 
+Musical also searches for recurring sequences of two to eight distinct-in-context
+phrases, using the motif identities and beat-normalized gaps between phrases.
+Longer non-overlapping matches take precedence; uniform streams do not create
+themes. Matching boundaries get a soft preference for the same relative
+orientation as the reference theme, independent of its absolute rotation or
+reflection. The search can break this relationship to avoid excessive strain
+or key imbalance. Local accents do not change theme geometry matching.
+Flow and Literal repeats do not use this extra theme cost.
+
 For a loose map added to a saved Song Set, Musical reads the set's current
 WAV/MP3. New sets use the referenced audio, analysed once for all difficulties.
 A 10 ms envelope follows rises in low, middle and high band energy. Distinct
