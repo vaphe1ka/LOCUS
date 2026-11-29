@@ -399,7 +399,10 @@ struct PlannedPhrase {
     Gesture gesture;
 };
 
-using ThemeTransition=std::array<std::array<bool,8>,8>;
+struct ThemeTransition {
+    std::array<std::array<bool,8>,8> mismatch{};
+    bool active=false;
+};
 
 unsigned CompatibleTransforms(const Shape& reference,const Shape& candidate,int symmetry) {
     if (reference.size()!=candidate.size()) return 0;
@@ -441,9 +444,12 @@ std::vector<ThemeTransition> ThemeTransitions(const std::vector<Phrase>& phrases
         // A changed skeleton (rather than just an accent or orientation) is
         // not a reliable reference. Leave those transitions unconstrained.
         if (!anyBefore || !anyAfter) continue;
+        auto& transition=transitions[i];
         for (int a=0;a<8;++a)
-            for (int b=0;b<8;++b)
-                transitions[i][a][b]=(before[a]&after[b])==0;
+            for (int b=0;b<8;++b) {
+                transition.mismatch[a][b]=(before[a]&after[b])==0;
+                transition.active|=transition.mismatch[a][b];
+            }
     }
     return transitions;
 }
@@ -491,7 +497,9 @@ void OptimizeOrientations(const TaikoBeatmap& map,const std::vector<Phrase>& phr
         // Retain the complete original solution as a fallback, scored by
         // exactly the same objective as the search.
         baseline.cost+=EvaluatePlayed(original,p,map.notes,baseline.hands,style,gesture,true);
-        if (!themes.empty() && themes[i][0][0]) baseline.cost+=themeCost;
+        const bool incomingTheme=!themes.empty() && themes[i].active;
+        const bool outgoingTheme=!themes.empty() && i+1<themes.size() && themes[i+1].active;
+        if (incomingTheme && themes[i].mismatch[0][0]) baseline.cost+=themeCost;
         std::array<Shape,8> variants;
         candidates.clear();
         for (int s=0;s<8;++s) {
@@ -501,14 +509,14 @@ void OptimizeOrientations(const TaikoBeatmap& map,const std::vector<Phrase>& phr
             // Single-axis motifs can have fewer than eight unique variants.
             // In Musical, two identical played variants may encode different
             // skeleton transforms (and therefore different next theme costs).
-            if (themes.empty() &&
+            if (!incomingTheme && !outgoingTheme &&
                 std::find(variants.begin(),variants.begin()+s,shape)!=variants.begin()+s)
                 continue;
             for (std::size_t parent=0;parent<beam.size();++parent) {
                 auto state=beam[parent];
                 state.parent=static_cast<std::uint8_t>(parent);
                 state.symmetry=static_cast<std::uint8_t>(s);
-                if (!themes.empty() && themes[i][beam[parent].symmetry][s])
+                if (incomingTheme && themes[i].mismatch[beam[parent].symmetry][s])
                     state.cost+=themeCost;
                 state.cost+=EvaluatePlayed(shape,p,map.notes,state.hands,style,gesture,true);
                 if (s) state.cost+=changeCost;
@@ -524,7 +532,7 @@ void OptimizeOrientations(const TaikoBeatmap& map,const std::vector<Phrase>& phr
         std::array<BeamTrace,beamWidth> trace{};
         for (const auto& candidate:candidates) {
             if (std::any_of(next.begin(),next.end(),[&](const auto& prior) {
-                    return (themes.empty() || prior.symmetry==candidate.symmetry) &&
+                    return (!outgoingTheme || prior.symmetry==candidate.symmetry) &&
                         SameFuture(prior.hands,candidate.hands);
                 })) continue;
             trace[next.size()]={candidate.parent,candidate.symmetry};
