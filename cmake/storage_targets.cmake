@@ -19,7 +19,17 @@ target_link_libraries(locus_chart_storage PUBLIC locus_package locus_core
 FetchContent_Declare(miniz
     GIT_REPOSITORY https://github.com/richgel999/miniz.git
     GIT_TAG 293d4db1b7d0ffee9756d035b9ac6f7431ef8492)
-FetchContent_MakeAvailable(miniz)
+# The pinned miniz predates CMake 4, which rejects policy versions below 3.5.
+# Apply CMake's third-party policy override only while configuring miniz.
+# Keep the source pin, user cache, and LOCUS's own policy settings unchanged.
+block(SCOPE_FOR VARIABLES)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.0" AND
+       (NOT DEFINED CMAKE_POLICY_VERSION_MINIMUM OR
+        CMAKE_POLICY_VERSION_MINIMUM VERSION_LESS "3.5"))
+        set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+    endif()
+    FetchContent_MakeAvailable(miniz)
+endblock()
 
 add_library(locus_song_library STATIC
     src/app/library_chart_payload.cpp
