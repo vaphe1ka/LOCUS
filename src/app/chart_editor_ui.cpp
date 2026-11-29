@@ -733,6 +733,7 @@ void RenderChartEditor(Font font, const core::ChartEditor& draft,
             CompactButton(font,kSetExport,"EXPORT",violet);
             CompactButton(font,kSetOpenFolder,"OPEN FOLDER",sky);
             CompactButton(font,kSetRestore,"RESTORE",violet);
+            if(set.managed) CompactButton(font,kSetImportTaiko,"IMPORT TAIKO",sky);
             if(!set.managed) Label(font,"CREATE SONG SET TO EDIT DETAILS",54,449,10,muted);
             const auto selectedName = set.selected >= 0
                 ? set.difficulties[static_cast<std::size_t>(set.selected)] : draft.Data().title;

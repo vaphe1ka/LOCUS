@@ -15,6 +15,9 @@ struct MusicPickResult {
 // Native Windows file dialog. Canceling leaves the current song untouched.
 MusicPickResult ChooseLocalMusicFile();
 MusicPickResult ChooseChartFile();
+MusicPickResult ChooseTaikoFile();
+enum class TaikoGridChoice { Automatic, HalfSpeed, Cancel, Unavailable };
+TaikoGridChoice ChooseTaikoGrid();
 struct ImportPickResult {
     std::vector<std::filesystem::path> paths;
     std::string error;

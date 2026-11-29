@@ -89,7 +89,7 @@ enum class EditorTab { Route, Audio, Field, Set };
 enum class EditorSetAction {
     None, Open, NewDifficulty, Duplicate, Import, Export,
     DeleteDifficulty, DeleteSongSet, Restore,
-    AttachBackground, RemoveBackground, SetPreviewExact, OpenFolder, Publish
+    AttachBackground, RemoveBackground, SetPreviewExact, OpenFolder, Publish, ImportTaiko
 };
 struct EditorComparisonOption {
     std::filesystem::path file;

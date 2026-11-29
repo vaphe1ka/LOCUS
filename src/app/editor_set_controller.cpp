@@ -11,6 +11,8 @@
 #include "app/song_set_storage.h"
 #include "core/chart_editor.h"
 #include "core/utf8.h"
+#include "core/osu_taiko.h"
+#include <fstream>
 
 #include <algorithm>
 #include <cmath>
@@ -856,6 +858,48 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
             Notice(ctx_.editor.Dirty()
                 ? "SAVED VERSION EXPORTED (UNSAVED EDITS EXCLUDED)"
                 : "SONG SET EXPORTED");
+            return true;
+        }
+        case EditorSetAction::ImportTaiko: {
+            if (!song || !pickers_.chooseTaiko || !pickers_.chooseTaikoGrid) {
+                error="Save the Song Set first; taiko import requires shared audio.";
+                break;
+            }
+            const auto picked=pickers_.chooseTaiko();
+            if (picked.canceled) return true;
+            if (picked.path.empty()) {
+                error=picked.error.empty()?"No osu! file selected.":picked.error;
+                break;
+            }
+            std::ifstream file(fs::path(picked.path),std::ios::binary | std::ios::ate);
+            const auto size=file.tellg();
+            if (!file || size<0 || size>static_cast<std::streamoff>(core::kMaxTaikoFileBytes)) {
+                error="Cannot read osu! file or file exceeds size limit."; break;
+            }
+            std::string contents(static_cast<std::size_t>(size),'\0');
+            file.seekg(0);
+            if (!file.read(contents.data(),static_cast<std::streamsize>(contents.size()))) {
+                error="Cannot read osu! file."; break;
+            }
+            core::TaikoBeatmap source;
+            if (!core::ParseOsuTaiko(contents,source,error)) break;
+            const auto choice=pickers_.chooseTaikoGrid();
+            if (choice==TaikoGridChoice::Cancel) return true;
+            if (choice==TaikoGridChoice::Unavailable) {
+                error="Taiko grid dialog unavailable."; break;
+            }
+            core::LoadedChart chart;
+            if (!core::ConvertOsuTaiko(source,choice==TaikoGridChoice::HalfSpeed
+                ?core::TaikoGrid::HalfSpeed:core::TaikoGrid::Automatic,chart,error)) break;
+            const auto audio=song->audioFile;
+            fs::path installed;
+            if (!ctx_.library.CreateDifficulty(audio,chart,installed,error,folder)) break;
+            int si=-1,di=-1;
+            if (ctx_.library.FindChart(installed,si,di)) {
+                ctx_.ui.setSelectedId=ctx_.library.Songs()[si].charts[di].metadata.difficultyId;
+                ctx_.ui.setupDraftSelected=false;
+            }
+            Notice("TAIKO DIFFICULTY IMPORTED - "+std::to_string(source.notes.size())+" NOTES");
             return true;
         }
         case EditorSetAction::Import: {

@@ -44,6 +44,8 @@ struct EditorSetPickers {
     ImportPickResult (*chooseImport)();
     MusicPickResult (*chooseExport)(const std::wstring&);
     MusicPickResult (*chooseBackground)() = nullptr;
+    MusicPickResult (*chooseTaiko)() = ChooseTaikoFile;
+    TaikoGridChoice (*chooseTaikoGrid)() = ChooseTaikoGrid;
 };
 
 class EditorSetController {

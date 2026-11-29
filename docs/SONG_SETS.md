@@ -177,3 +177,21 @@ There is no built-in previous-chart-version backup browser, archive compression,
 Deflate-compressed ZIP imports, or automatic staging-file garbage collection yet. Physical Windows testing
 for device timing, denial of filesystem writes and sudden power loss is still
 required.
+
+
+## Import osu!taiko difficulty
+
+In a saved Song Set, choose **IMPORT TAIKO** and select one native mode-1
+`.osu` file for the same audio. Choose automatic or half-speed direction
+grid (double the inferred eighth-note interval). The importer uses original
+uninherited timing points as independent virtual 4/4 anchors, detects the
+shortest consecutive binary-snap interval per section, and excludes triplet
+intervals. Sparse sections without binary evidence use the source eighth.
+The eight-direction cycle is NE, W, SE, N, SW, E, NW, S. Off-grid notes
+inherit the preceding virtual slot. Don, Kat, big hits, rolls and spinners
+all produce one note at their original start timestamp. Duplicate timestamps
+are rejected explicitly because native chart timestamps must be unique.
+The new difficulty takes its name from Version and a fresh native identity;
+shared audio, pack metadata and existing difficulties remain unchanged.
+No audio is imported or compared with the osu! source, so select a map
+matching the pack's audio and timing. No chart-format changes are required.

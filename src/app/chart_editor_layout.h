@@ -331,6 +331,7 @@ constexpr Rectangle kSetImport{54, 371, 136, 30};
 constexpr Rectangle kSetExport{196, 371, 136, 30};
 constexpr Rectangle kSetOpenFolder{54, 409, 136, 30};
 constexpr Rectangle kSetRestore{196, 409, 136, 30};
+constexpr Rectangle kSetImportTaiko{54, 447, 136, 30};
 constexpr Rectangle kSetNew{658, 229, 130, 28};
 constexpr Rectangle kSetDuplicate{796, 229, 130, 28};
 constexpr Rectangle kSetDeleteDifficulty{658, 431, 130, 30};
@@ -345,6 +346,7 @@ inline EditorSetAction ClickedSetAction(Vector2 p) noexcept {
     if (CheckCollisionPointRec(p, kSetNew)) return EditorSetAction::NewDifficulty;
     if (CheckCollisionPointRec(p, kSetDuplicate)) return EditorSetAction::Duplicate;
     if (CheckCollisionPointRec(p, kSetImport)) return EditorSetAction::Import;
+    if (CheckCollisionPointRec(p, kSetImportTaiko)) return EditorSetAction::ImportTaiko;
     if (CheckCollisionPointRec(p, kSetExport)) return EditorSetAction::Export;
     if (CheckCollisionPointRec(p, kSetDeleteDifficulty)) return EditorSetAction::DeleteDifficulty;
     if (CheckCollisionPointRec(p, kSetDeleteSong)) return EditorSetAction::DeleteSongSet;

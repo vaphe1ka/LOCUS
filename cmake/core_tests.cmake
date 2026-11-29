@@ -35,6 +35,10 @@ target_compile_features(locus_chart_json_tests PRIVATE cxx_std_17)
 target_link_libraries(locus_chart_json_tests PRIVATE locus_core)
 add_test(NAME locus_chart_json_compatibility COMMAND locus_chart_json_tests)
 
+add_executable(locus_osu_taiko_tests tests/osu_taiko_tests.cpp)
+target_link_libraries(locus_osu_taiko_tests PRIVATE locus_core)
+add_test(NAME locus_osu_taiko_conversion COMMAND locus_osu_taiko_tests)
+
 add_executable(locus_tempo_map_tests tests/tempo_map_tests.cpp)
 target_compile_features(locus_tempo_map_tests PRIVATE cxx_std_17)
 target_link_libraries(locus_tempo_map_tests PRIVATE locus_core)

@@ -22,6 +22,7 @@ add_library(locus_core STATIC
     src/core/demo_audio.cpp
     src/core/music_file.cpp
     src/core/chart_json.cpp
+    src/core/osu_taiko.cpp
     src/core/chart_editor.cpp
     src/core/chart_difficulty.cpp
     src/core/performance.cpp

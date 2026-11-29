@@ -94,6 +94,28 @@ ImportPickResult ChooseLibraryImportFiles() {
 #endif
 }
 
+MusicPickResult ChooseTaikoFile() {
+    return PickFile(L"LOCUS - Import osu!taiko difficulty",
+                    L"osu! beatmap (*.osu)\0*.osu\0\0");
+}
+
+TaikoGridChoice ChooseTaikoGrid() {
+#ifdef _WIN32
+    const int choice = MessageBoxW(GetActiveWindow(),
+        L"Choose the direction grid. All original hit times are preserved.\n\n"
+        L"Yes: automatic (shortest non-triplet interval)\n"
+        L"No: half speed (twice the grid interval)\n"
+        L"Cancel: do not import",
+        L"LOCUS - Taiko direction grid", MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (choice == IDYES) return TaikoGridChoice::Automatic;
+    if (choice == IDNO) return TaikoGridChoice::HalfSpeed;
+    if (choice == IDCANCEL) return TaikoGridChoice::Cancel;
+    return TaikoGridChoice::Unavailable;
+#else
+    return TaikoGridChoice::Unavailable;
+#endif
+}
+
 MusicPickResult ChooseChartFile() {
     return PickFile(L"LOCUS - Open a Chart JSON",
                     L"LOCUS charts (*.locus.json;*.json)\0*.locus.json;*.json\0"
