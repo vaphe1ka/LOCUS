@@ -633,7 +633,7 @@ int main(int argc, char** argv) try {
                 const auto command=nativeMenu.UpdateOnline(input,onlineSession,
                     onlineAccount->CatalogSnapshot(),onlineAccount->MapFetchSnapshot(),
                     onlineAccount->LaunchSnapshot(),onlinePlaybackError,onlineAccount->ReplayQueueSnapshot(),
-                    onlineAccount->HistorySnapshot(),onlineAccount->LeaderboardSnapshot(),onlineAccount->ProfileSnapshot());
+                    onlineAccount->HistorySnapshot(),onlineAccount->LeaderboardSnapshot(),onlineAccount->ProfileSnapshot(),onlineAccount->RankingSnapshot());
                 using locus::app::CatalogAction;
                 switch(command.action) {
                     case CatalogAction::First: onlineAccount->BeginCatalog(); break;
@@ -646,6 +646,8 @@ int main(int argc, char** argv) try {
                     case CatalogAction::LeaderboardCancel: onlineAccount->CancelLeaderboard(); break;
                     case CatalogAction::Profile: onlineAccount->BeginProfile(command.revisionId); break;
                     case CatalogAction::ProfileCancel: onlineAccount->CancelProfile(); break;
+                    case CatalogAction::Ranking: onlineAccount->BeginRanking(); break;
+                    case CatalogAction::RankingCancel: onlineAccount->CancelRanking(); break;
                     case CatalogAction::Download:
                         onlineAccount->BeginCatalogMapFetch(command.revisionId,command.pageRevision); break;
                     case CatalogAction::CancelMap: onlineAccount->CancelMapFetch(); break;
@@ -1009,6 +1011,7 @@ int main(int argc, char** argv) try {
             onlineAccount->CancelHistory();
             onlineAccount->CancelLeaderboard();
             onlineAccount->CancelProfile();
+            onlineAccount->CancelRanking();
             onlineAccount->CancelMapFetch();
             onlineAccount->CancelOnlineLaunch();
         }

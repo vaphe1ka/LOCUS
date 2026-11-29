@@ -71,6 +71,25 @@ struct ProfileResult {
 std::optional<std::string> ProfilePath(std::string_view id);
 std::optional<PublicProfile> ParsePublicProfile(const net::HttpResult&,std::string_view id);
 ProfileResult ReadPublicProfile(const net::HttpResult&,std::string_view id);
+inline constexpr std::size_t RankingLimit=50;
+inline constexpr std::size_t RankingResponseLimit=128*1024;
+struct RankingEntry {
+    std::string playerId,displayName;
+    double totalPp=0;
+    std::uint64_t rankedDifficulties=0;
+};
+struct RankingPage {
+    std::string refreshedAt;
+    int rankingVersion=0,performanceVersion=0;
+    std::vector<RankingEntry> items;
+};
+struct RankingResult {
+    FetchStatus status=FetchStatus::TransportFailed;
+    std::optional<RankingPage> page;
+};
+std::string RankingPath();
+std::optional<RankingPage> ParseRanking(const net::HttpResult&);
+RankingResult ReadRanking(const net::HttpResult&);
 struct VerifiedScore {
     std::string attemptId;
     core::GradeCounts grades;

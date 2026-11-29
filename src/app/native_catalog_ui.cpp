@@ -80,6 +80,7 @@ void NativeCatalogUi::Attach(Rml::ElementDocument* document) {
     queueOpen_=queueEditable_=historyOpen_=false;queueRevision_=~std::uint64_t(0);
     history_={};historyRows_.reset();historyRevision_=~std::uint64_t(0);
     leaderboard_={};leaderboardRows_.reset();leaderboardOpen_=false;leaderboardRevision_=~std::uint64_t(0);
+    ranking_={};rankingRows_.reset();rankingOpen_=profileFromRanking_=false;rankingRevision_=~std::uint64_t(0);
     profile_={};profileRows_.reset();profileTarget_.clear();profileOpen_=profileFromBoard_=false;profileRevision_=~std::uint64_t(0);
     sessionRevision_=catalogRevision_=fetchRevision_=launchRevision_=~std::uint64_t(0);
     if(document_) {
@@ -88,6 +89,7 @@ void NativeCatalogUi::Attach(Rml::ElementDocument* document) {
         if(auto* e=document_->GetElementById("online-history-rows"))e->SetInnerRML("");
         if(auto* e=document_->GetElementById("online-leaderboard-rows"))e->SetInnerRML("");
         if(auto* e=document_->GetElementById("online-profile-rows"))e->SetInnerRML("");
+        if(auto* e=document_->GetElementById("online-ranking-rows"))e->SetInnerRML("");
         // Generate controls from the shared core registry, not a second
         // table of modifier bits/conflict rules. Autoplay is offline only.
         if(auto* e=document_->GetElementById("online-mod-buttons")){
@@ -108,10 +110,10 @@ void NativeCatalogUi::Attach(Rml::ElementDocument* document) {
 }
 bool NativeCatalogUi::Sync(const account::SessionView& session,const account::CatalogView& catalog,
                            const account::MapFetchView& fetch,const account::LaunchView& launch,std::string_view playbackError,
-                           const account::ReplayQueueView& queue,const account::HistoryView& history,const account::LeaderboardView& leaderboard,const account::PublicProfileView& profile) {
+                           const account::ReplayQueueView& queue,const account::HistoryView& history,const account::LeaderboardView& leaderboard,const account::PublicProfileView& profile,const account::RankingView& ranking) {
     if(!document_) return false;
     if(sessionRevision_==session.revision&&catalogRevision_==catalog.revision&&fetchRevision_==fetch.revision&&
-        launchRevision_==launch.revision&&queueRevision_==queue.revision&&historyRevision_==history.revision&&leaderboardRevision_==leaderboard.revision&&profileRevision_==profile.revision&&playbackError_==playbackError) return false;
+        launchRevision_==launch.revision&&queueRevision_==queue.revision&&historyRevision_==history.revision&&leaderboardRevision_==leaderboard.revision&&profileRevision_==profile.revision&&rankingRevision_==ranking.revision&&playbackError_==playbackError) return false;
     sessionRevision_=session.revision;catalogRevision_=catalog.revision;fetchRevision_=fetch.revision;
     launchRevision_=launch.revision;playbackError_=std::string(playbackError);
     if(queueRevision_!=queue.revision)confirmDiscard_.clear();
@@ -124,8 +126,10 @@ bool NativeCatalogUi::Sync(const account::SessionView& session,const account::Ca
     fetch_=(!owner.empty()&&owner==fetch.playerId)?fetch:account::MapFetchView{};
     launch_=(!owner.empty()&&owner==launch.playerId)?launch:account::LaunchView{};
     auto page=sameOwner?catalog.page:nullptr;
-    if(owner!=owner_){selected_.clear();queueSelected_.clear();confirmDiscard_.clear();queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=profileFromBoard_=false;profileTarget_.clear();owner_=owner;}
+    if(owner!=owner_){selected_.clear();queueSelected_.clear();confirmDiscard_.clear();queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=profileFromBoard_=rankingOpen_=profileFromRanking_=false;profileTarget_.clear();owner_=owner;}
     queue_=(!owner.empty()&&queue.playerId==owner)?queue:account::ReplayQueueView{};
+    rankingRevision_=ranking.revision;
+    ranking_=(!owner.empty()&&ranking.playerId==owner)?ranking:account::RankingView{};
     profileRevision_=profile.revision;
     profile_=(!owner.empty()&&profile.playerId==owner)?profile:account::PublicProfileView{};
     leaderboardRevision_=leaderboard.revision;
@@ -170,9 +174,9 @@ void NativeCatalogUi::Details() {
     const bool launchBusy=LaunchActive(launch_.phase);
     using Q=account::QueueCommandStatus;
     const bool manualBusy=queue_.commandStatus==Q::Queued||queue_.commandStatus==Q::Running;
-    if(launchBusy)queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=false;
-    const bool historyBusy=Busy(history_.phase)||Busy(leaderboard_.phase)||Busy(profile_.phase);
-    const bool allowed=signedIn_&&!catalogBusy&&!mapBusy&&!launchBusy&&!manualBusy&&!queueOpen_&&!historyOpen_&&!profileOpen_&&!historyBusy;
+    if(launchBusy)queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=rankingOpen_=false;
+    const bool historyBusy=Busy(history_.phase)||Busy(leaderboard_.phase)||Busy(profile_.phase)||Busy(ranking_.phase);
+    const bool allowed=signedIn_&&!catalogBusy&&!mapBusy&&!launchBusy&&!manualBusy&&!queueOpen_&&!historyOpen_&&!profileOpen_&&!rankingOpen_&&!historyBusy;
     queueEditable_=signedIn_&&!catalogBusy&&!mapBusy&&!launchBusy&&!manualBusy&&!historyBusy&&!queue_.scanning&&!queue_.submitting;
     disable("online-show-maps",manualBusy||historyBusy);
     disable("online-show-queue",!signedIn_||catalogBusy||mapBusy||launchBusy||manualBusy||historyBusy);
@@ -181,6 +185,7 @@ void NativeCatalogUi::Details() {
     LeaderboardDetails(allowed,row&&row->ranked);
     const bool profileAvailable=signedIn_&&!catalogBusy&&!mapBusy&&!launchBusy&&!manualBusy&&!historyBusy;
     ProfileDetails(profileAvailable);
+    RankingDetails(profileAvailable);
     text("online-queue-tab-label","QUEUE ("+std::to_string(queue_.pending)+")");
     QueueDetails();
     std::string catalogStatus;
@@ -234,7 +239,7 @@ void NativeCatalogUi::QueueDetails(){
     const auto display=[&](const char* id,bool visible){
         if(auto* e=document_->GetElementById(id))e->SetProperty("display",visible?"flex":"none");
     };
-    display("online-map-panel",!queueOpen_&&!historyOpen_&&!leaderboardOpen_&&!profileOpen_);display("online-queue-panel",queueOpen_&&!historyOpen_);
+    display("online-map-panel",!queueOpen_&&!historyOpen_&&!leaderboardOpen_&&!profileOpen_&&!rankingOpen_);display("online-queue-panel",queueOpen_&&!historyOpen_);
     if(!queueOpen_)return;
     const auto text=[&](const char* id,const std::string& v){UpdateRmlText(document_->GetElementById(id),v);};
     const auto disable=[&](const char* id,bool disabled){
@@ -320,6 +325,45 @@ void NativeCatalogUi::LeaderboardDetails(bool allowed,bool ranked){
     }
     UpdateRmlText(document_->GetElementById("online-leaderboard-status"),status);
 }
+void NativeCatalogUi::RankingDetails(bool available){
+    const auto disable=[&](const char* id,bool value){
+        if(auto* e=document_->GetElementById(id)){
+            if(value)e->SetAttribute("disabled",true);else e->RemoveAttribute("disabled");
+        }
+    };
+    if(auto* e=document_->GetElementById("online-ranking-panel"))e->SetProperty("display",rankingOpen_?"flex":"none");
+    const bool busy=Busy(ranking_.phase);
+    disable("online-show-ranking",!available);
+    disable("online-ranking-refresh",!available||!rankingOpen_);
+    disable("online-ranking-cancel",!busy);
+    auto page=rankingOpen_?ranking_.page:nullptr;
+    if(rankingRows_!=page){
+        rankingRows_=std::move(page);
+        std::string markup;
+        std::size_t rank=0;
+        if(rankingRows_)for(const auto& e:rankingRows_->items){
+            const auto name="#"+std::to_string(++rank)+"  "+e.displayName+(e.playerId==owner_?" (YOU)":"");
+            const auto stats=Stars(e.totalPp)+" PP / "+std::to_string(e.rankedDifficulties)+" ranked difficulties";
+            markup+="<div class='online-history-row'><button class='online-player-link quiet' data-action='online-ranking-profile' data-player='"+
+                EscapeRml(e.playerId)+"'><span class='button-label'>"+EscapeRml(name)+
+                "</span></button><div class='online-history-stats'>"+EscapeRml(stats)+"</div></div>";
+        }
+        if(auto* rows=document_->GetElementById("online-ranking-rows"))rows->SetInnerRML(markup);
+        if(auto* scroll=document_->GetElementById("online-ranking-scroll"))scroll->SetScrollTop(0);
+    }
+    if(auto* rows=document_->GetElementById("online-ranking-rows"))
+        for(int i=0;i<rows->GetNumChildren();++i){
+            auto* button=rows->GetChild(i)->GetChild(0);
+            if(button){if(available)button->RemoveAttribute("disabled");else button->SetAttribute("disabled",true);}
+        }
+    std::string status="Refresh to load global ranking";
+    if(busy)status="Loading global ranking...";
+    else if(ranking_.phase==Phase::Failed||ranking_.phase==Phase::Cancelled)status=Status(ranking_.status);
+    else if(rankingRows_)status=(rankingRows_->items.empty()?std::string("No ranked players yet"):
+        "Top "+std::to_string(rankingRows_->items.size())+" / weighted PP V1")+
+        " / Snapshot "+rankingRows_->refreshedAt.substr(0,10)+" "+rankingRows_->refreshedAt.substr(11,8)+" UTC";
+    UpdateRmlText(document_->GetElementById("online-ranking-status"),status);
+}
 void NativeCatalogUi::ProfileDetails(bool available){
     const auto disable=[&](const char* id,bool value){
         if(auto* e=document_->GetElementById(id)){
@@ -332,9 +376,10 @@ void NativeCatalogUi::ProfileDetails(bool available){
     disable("online-show-profile",!available);
     disable("online-profile-refresh",!available||!profileOpen_||profileTarget_.empty());
     disable("online-profile-cancel",!busy);
-    disable("online-profile-back",!available||!profileFromBoard_||selected_.empty());
+    disable("online-profile-back",!available||(!profileFromRanking_&&(!profileFromBoard_||selected_.empty())));
     if(auto* back=document_->GetElementById("online-profile-back"))
-        back->SetProperty("display",profileFromBoard_?"block":"none");
+        back->SetProperty("display",profileFromBoard_||profileFromRanking_?"block":"none");
+    text("online-profile-back-label",profileFromRanking_?"RANKING":"LEADERBOARD");
     auto profile=profileOpen_&&profile_.targetId==profileTarget_?profile_.profile:nullptr;
     if(profileRows_!=profile){
         profileRows_=std::move(profile);
@@ -363,7 +408,7 @@ void NativeCatalogUi::ProfileDetails(bool available){
 void NativeCatalogUi::HistoryDetails(){
     if(!document_)return;
     if(auto* e=document_->GetElementById("online-history-panel"))e->SetProperty("display",historyOpen_?"flex":"none");
-    if(auto* e=document_->GetElementById("online-details"))e->SetProperty("display",historyOpen_||profileOpen_?"none":"flex");
+    if(auto* e=document_->GetElementById("online-details"))e->SetProperty("display",historyOpen_||profileOpen_||rankingOpen_?"none":"flex");
     if(!historyOpen_)return;
     const bool busy=Busy(history_.phase);
     const auto disable=[&](const char* id,bool value){
@@ -400,7 +445,7 @@ void NativeCatalogUi::HistoryDetails(){
 }
 bool NativeCatalogUi::ClickQueue(Rml::Element* target,std::string_view action){
     if(action=="online-show-queue"||action=="online-show-maps"){
-        historyOpen_=leaderboardOpen_=profileOpen_=profileFromBoard_=false;queueOpen_=action=="online-show-queue";confirmDiscard_.clear();Details();return true;
+        historyOpen_=leaderboardOpen_=profileOpen_=profileFromBoard_=rankingOpen_=profileFromRanking_=false;queueOpen_=action=="online-show-queue";confirmDiscard_.clear();Details();return true;
     }
     if(action.substr(0,13)!="online-queue-")return false;
     if(!queueOpen_||!queueEditable_)return true;
@@ -474,7 +519,7 @@ void NativeCatalogUi::Click(Rml::Element* target) {
     if(!target||target->HasAttribute("disabled")||pending_.action!=CatalogAction::None)return;
     const auto action=target->GetAttribute<Rml::String>("data-action","");
     if(action=="online-show-history"){
-        historyOpen_=true;queueOpen_=leaderboardOpen_=profileOpen_=profileFromBoard_=false;confirmDiscard_.clear();Details();
+        historyOpen_=true;queueOpen_=leaderboardOpen_=profileOpen_=profileFromBoard_=rankingOpen_=profileFromRanking_=false;confirmDiscard_.clear();Details();
         pending_.action=CatalogAction::HistoryFirst;return;
     }
     if(action=="online-history-first"||action=="online-history-next"||action=="online-history-cancel"){
@@ -482,19 +527,34 @@ void NativeCatalogUi::Click(Rml::Element* target) {
             action=="online-history-next"?CatalogAction::HistoryNext:CatalogAction::HistoryCancel;
         return;
     }
-    if(action=="online-show-profile"||action=="online-player-profile"||action=="online-profile-refresh"){
+    if(action=="online-show-ranking"||action=="online-ranking-refresh"){
+        if(action=="online-ranking-refresh"&&!rankingOpen_)return;
+        rankingOpen_=true;queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=profileFromBoard_=profileFromRanking_=false;
+        confirmDiscard_.clear();Details();pending_.action=CatalogAction::Ranking;return;
+    }
+    if(action=="online-ranking-cancel"){
+        if(rankingOpen_)pending_.action=CatalogAction::RankingCancel;
+        return;
+    }
+    if(action=="online-show-profile"||action=="online-player-profile"||action=="online-ranking-profile"||action=="online-profile-refresh"){
         std::string id=profileTarget_;
-        if(action=="online-show-profile"){id=owner_;profileFromBoard_=false;}
+        if(action=="online-show-profile"){id=owner_;profileFromBoard_=profileFromRanking_=false;}
         else if(action=="online-player-profile"){
             if(!leaderboardOpen_||!leaderboardRows_)return;
             id=target->GetAttribute<Rml::String>("data-player","");
             if(std::none_of(leaderboardRows_->items.begin(),leaderboardRows_->items.end(),
                 [&](const auto& row){return row.playerId==id;}))return;
-            profileFromBoard_=true;
+            profileFromBoard_=true;profileFromRanking_=false;
+        }else if(action=="online-ranking-profile"){
+            if(!rankingOpen_||!rankingRows_)return;
+            id=target->GetAttribute<Rml::String>("data-player","");
+            if(std::none_of(rankingRows_->items.begin(),rankingRows_->items.end(),
+                [&](const auto& row){return row.playerId==id;}))return;
+            profileFromRanking_=true;profileFromBoard_=false;
         }else if(!profileOpen_)return;
         if(!online::ProfilePath(id))return;
         profileTarget_=std::move(id);profileOpen_=true;
-        queueOpen_=historyOpen_=leaderboardOpen_=false;confirmDiscard_.clear();Details();
+        queueOpen_=historyOpen_=leaderboardOpen_=rankingOpen_=false;confirmDiscard_.clear();Details();
         pending_.action=CatalogAction::Profile;pending_.revisionId=profileTarget_;return;
     }
     if(action=="online-profile-cancel"){
@@ -502,14 +562,16 @@ void NativeCatalogUi::Click(Rml::Element* target) {
         return;
     }
     if(action=="online-profile-back"){
-        if(profileOpen_&&profileFromBoard_&&!selected_.empty()){
+        if(profileOpen_&&profileFromRanking_){
+            profileOpen_=profileFromRanking_=false;rankingOpen_=true;Details();
+        }else if(profileOpen_&&profileFromBoard_&&!selected_.empty()){
             profileOpen_=profileFromBoard_=false;leaderboardOpen_=true;Details();
         }
         return;
     }
     if(action=="online-show-leaderboard"||action=="online-leaderboard-refresh"){
         if(selected_.empty()||!page_)return;
-        leaderboardOpen_=true;queueOpen_=historyOpen_=profileOpen_=profileFromBoard_=false;Details();
+        leaderboardOpen_=true;queueOpen_=historyOpen_=profileOpen_=profileFromBoard_=rankingOpen_=profileFromRanking_=false;Details();
         const auto row=std::find_if(page_->items.begin(),page_->items.end(),[&](const auto& e){return e.revisionId==selected_;});
         if(row!=page_->items.end()&&row->ranked){
             pending_.action=CatalogAction::Leaderboard;pending_.revisionId=selected_;pending_.pageRevision=catalog_.revision;

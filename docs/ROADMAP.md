@@ -97,7 +97,8 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [x] Native per-revision ranked leaderboard: top 50, best approved PP per active player, explicit refresh/cancel.
 - [x] Public online profile with ranked revision count and top 10 approved scores, native self/profile-from-leaderboard navigation.
 - [x] Global Ranking V1 formula, indexed persistent ranking snapshot and bounded HTTP endpoint.
-- [ ] Native global ranking screen, automatic eligibility refresh/moderation integration and physical profile/leaderboard acceptance before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
+- [x] Native global ranking screen with top 50, snapshot timestamp, profile navigation and refresh/cancel.
+- [ ] Automatic eligibility refresh/moderation integration and physical profile/leaderboard acceptance before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
   implement the actual rights/reporting workflow described in the [README](../README.md#community-chart-packs-with-music--future-hosting-policy).
 
 No pre-release compatibility guarantee: report every incompatible format

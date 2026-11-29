@@ -804,10 +804,10 @@ void NativeMenuUi::UpdateHome(FrameInput& input, const std::string& status,
 
 CatalogCommand NativeMenuUi::UpdateOnline(FrameInput& input,const account::SessionView& session,
     const account::CatalogView& catalog,const account::MapFetchView& fetch,
-    const account::LaunchView& launch,std::string_view playbackError,const account::ReplayQueueView& queue,const account::HistoryView& history,const account::LeaderboardView& leaderboard,const account::PublicProfileView& profile) {
+    const account::LaunchView& launch,std::string_view playbackError,const account::ReplayQueueView& queue,const account::HistoryView& history,const account::LeaderboardView& leaderboard,const account::PublicProfileView& profile,const account::RankingView& ranking) {
     if(!OnlineAvailable())return {};
     Activate(Page::Online);
-    const bool changed=onlinePresenter_.Sync(session,catalog,fetch,launch,playbackError,queue,history,leaderboard,profile);
+    const bool changed=onlinePresenter_.Sync(session,catalog,fetch,launch,playbackError,queue,history,leaderboard,profile,ranking);
     PumpInput(true,changed,false);
     if(auto* focus=context_->GetFocusElement();focus&&focus->GetTagName()=="button"&&
         !focus->HasAttribute("disabled")&&(IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER)))

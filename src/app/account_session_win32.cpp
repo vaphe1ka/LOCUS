@@ -110,6 +110,13 @@ public:
         return upload?online::SubmitPublication(*api_,current.tokens.access,request,archive,cancel):
             online::PollPublication(*api_,current.tokens.access,request,cancel);
     }
+    online::RankingResult FetchRanking(const Session&,const std::atomic_bool& cancel) override {
+        if(cancel.load())return {online::FetchStatus::Cancelled,{}};
+        if(!leased_)return {online::FetchStatus::Unauthorized,{}};
+        if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if(!api_)return {online::FetchStatus::TransportFailed,{}};
+        return online::ReadRanking(api_->Get(online::RankingPath(),{},online::RankingResponseLimit,cancel));
+    }
     online::ProfileResult FetchProfile(const Session&,std::string_view id,const std::atomic_bool& cancel) override {
         if(cancel.load())return {online::FetchStatus::Cancelled,{}};
         if(!leased_)return {online::FetchStatus::Unauthorized,{}};

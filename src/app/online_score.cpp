@@ -258,6 +258,58 @@ ProfileResult ReadPublicProfile(const net::HttpResult& response,std::string_view
     default:return {FetchStatus::TransportFailed,{}};
     }
 }
+std::string RankingPath(){
+    return "/api/v1/rankings/players?limit="+std::to_string(RankingLimit);
+}
+std::optional<RankingPage> ParseRanking(const net::HttpResult& response){
+    if(response.error!=net::HttpError::None||response.status!=200||
+        (response.contentType!="application/json"&&response.contentType!="application/json; charset=utf-8")||
+        response.body.empty()||response.body.size()>RankingResponseLimit)return {};
+    std::string error;
+    if(!core::detail::ValidateJsonStructure(response.body,error))return {};
+    const auto j=Json::parse(response.body,nullptr,false);
+    if(!j.is_object()||j.size()!=4)return {};
+    RankingPage page;
+    std::set<std::string> players;
+    try{
+        page.refreshedAt=j.at("refreshedAt").get<std::string>();
+        if(!Int(j,"rankingVersion",1,page.rankingVersion)||page.rankingVersion!=1||
+            !Int(j,"performanceVersion",1,page.performanceVersion)||page.performanceVersion!=1||
+            page.refreshedAt.size()<20||page.refreshedAt.size()>40||page.refreshedAt.back()!='Z')return {};
+        for(char c:page.refreshedAt)if(!((c>='0'&&c<='9')||c=='-'||c==':'||c=='.'||c=='T'||c=='Z'))return {};
+        const auto& items=j.at("items");
+        if(!items.is_array()||items.size()>RankingLimit)return {};
+        for(const auto& row:items){
+            if(!row.is_object()||row.size()!=4)return {};
+            RankingEntry e;
+            e.playerId=row.at("playerId").get<std::string>();e.displayName=row.at("displayName").get<std::string>();
+            if(!PackagePath(e.playerId)||!players.insert(e.playerId).second||
+                !core::utf8::ValidName(e.displayName,64,256)||
+                !Number(row,"totalPp",0,std::numeric_limits<double>::max(),e.totalPp)||
+                !row.at("rankedDifficulties").is_number_unsigned())return {};
+            e.rankedDifficulties=row.at("rankedDifficulties").get<std::uint64_t>();
+            if(!e.rankedDifficulties||e.rankedDifficulties>9223372036854775807ULL||
+                (!page.items.empty()&&page.items.back().totalPp<e.totalPp))return {};
+            // Preserve server order for ties: the wire double can collapse
+            // distinct database numeric totals to the same representation.
+            page.items.push_back(std::move(e));
+        }
+        return page;
+    }catch(const Json::exception&){return {};}
+}
+RankingResult ReadRanking(const net::HttpResult& response){
+    switch(HttpStatus(response)){
+    case S::Cancelled:return {FetchStatus::Cancelled,{}};
+    case S::Unauthorized:return {FetchStatus::Unauthorized,{}};
+    case S::Unavailable:return {FetchStatus::Unavailable,{}};
+    case S::RateLimited:return {FetchStatus::RateLimited,{}};
+    case S::Waiting:{
+        auto page=ParseRanking(response);
+        return {page?FetchStatus::Success:FetchStatus::InvalidDescriptor,std::move(page)};
+    }
+    default:return {FetchStatus::TransportFailed,{}};
+    }
+}
 std::optional<VerifiedScore> ParseVerifiedScore(const net::HttpResult& response,
     const AttemptReceipt& attempt,std::size_t keys){
     if(!ValidBody(response)||!AttemptPath(attempt.id)||keys==0||keys>MaxKeys||

@@ -701,6 +701,30 @@ int main(int argc, char** argv) {
         account::MapFetchView fetch;
         ok &= Check(presenter.Sync(session,catalog,fetch),"online page synchronized");
         ok &= Check(!presenter.Sync(session,catalog,fetch),"unchanged snapshot does not rebuild");
+        auto* rankTab=onlineDoc->GetElementById("online-show-ranking");
+        ok &= Check(rankTab&&!rankTab->HasAttribute("disabled"),"ranking tab available");
+        if(rankTab){
+            presenter.Click(rankTab);
+            ok &= Check(presenter.TakeCommand().action==CatalogAction::Ranking,"ranking request");
+            account::RankingView rv;
+            rv.phase=P::Succeeded;rv.playerId="player-a";rv.revision=1;
+            auto data=std::make_shared<online::RankingPage>();
+            data->rankingVersion=data->performanceVersion=1;data->refreshedAt="2026-11-29T10:00:00Z";
+            const std::string target="20000000-0000-0000-0000-000000000001";
+            data->items.push_back({target,"Beta",39.5,2});rv.page=data;
+            presenter.Sync(session,catalog,fetch,{}, {}, {}, {},{}, {},rv);
+            auto* list=onlineDoc->GetElementById("online-ranking-rows");
+            ok &= Check(list&&list->GetNumChildren()==1,"ranking rows");
+            if(list&&list->GetNumChildren()==1){
+                presenter.Click(list->GetChild(0)->GetChild(0));
+                const auto cmd=presenter.TakeCommand();
+                ok &= Check(cmd.action==CatalogAction::Profile&&cmd.revisionId==target,"ranking opens player");
+                presenter.Click(onlineDoc->GetElementById("online-profile-back"));
+                ok &= Check(list->GetNumChildren()==1,"return to global ranking");
+            }
+            presenter.Click(onlineDoc->GetElementById("online-show-maps"));
+            presenter.TakeCommand();presenter.Sync(session,catalog,fetch);
+        }
         auto* rows=onlineDoc->GetElementById("online-rows");
         auto* download=onlineDoc->GetElementById("online-download");
         auto* next=onlineDoc->GetElementById("online-next");

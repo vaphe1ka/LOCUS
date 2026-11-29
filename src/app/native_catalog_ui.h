@@ -3,7 +3,7 @@
 #include <RmlUi/Core/ElementDocument.h>
 
 namespace locus::app {
-enum class CatalogAction { None, First, Next, CancelPage, Download, CancelMap, Play, RetryLaunch, CancelLaunch, QueueRefresh, QueueRetry, QueueDiscard, HistoryFirst, HistoryNext, HistoryCancel, Leaderboard, LeaderboardCancel, Profile, ProfileCancel };
+enum class CatalogAction { None, First, Next, CancelPage, Download, CancelMap, Play, RetryLaunch, CancelLaunch, QueueRefresh, QueueRetry, QueueDiscard, HistoryFirst, HistoryNext, HistoryCancel, Leaderboard, LeaderboardCancel, Profile, ProfileCancel, Ranking, RankingCancel };
 struct CatalogCommand {
     CatalogAction action=CatalogAction::None;
     std::string revisionId;
@@ -21,7 +21,7 @@ public:
     void Attach(Rml::ElementDocument* document);
     bool Sync(const account::SessionView& session,const account::CatalogView& catalog,
               const account::MapFetchView& fetch,const account::LaunchView& launch={},
-              std::string_view playbackError={},const account::ReplayQueueView& queue={},const account::HistoryView& history={},const account::LeaderboardView& leaderboard={},const account::PublicProfileView& profile={});
+              std::string_view playbackError={},const account::ReplayQueueView& queue={},const account::HistoryView& history={},const account::LeaderboardView& leaderboard={},const account::PublicProfileView& profile={},const account::RankingView& ranking={});
     void Click(Rml::Element* target);
     CatalogCommand TakeCommand();
 private:
@@ -30,6 +30,7 @@ private:
     void HistoryDetails();
     void LeaderboardDetails(bool allowed,bool ranked);
     void ProfileDetails(bool available);
+    void RankingDetails(bool available);
     bool ClickQueue(Rml::Element* target,std::string_view action);
     void SyncMods(bool editable,bool frozen);
     bool ClickMod(Rml::Element* target,std::string_view action);
@@ -51,6 +52,10 @@ private:
     account::LeaderboardView leaderboard_;
     bool leaderboardOpen_=false;
     bool profileOpen_=false,profileFromBoard_=false;
+    bool rankingOpen_=false,profileFromRanking_=false;
+    account::RankingView ranking_;
+    std::shared_ptr<const online::RankingPage> rankingRows_;
+    std::uint64_t rankingRevision_=~std::uint64_t(0);
     std::string profileTarget_;
     account::PublicProfileView profile_;
     std::shared_ptr<const online::PublicProfile> profileRows_;

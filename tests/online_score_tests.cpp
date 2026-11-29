@@ -22,6 +22,21 @@ struct Source:ScoreSource{
 }
 int main(){
     {
+        Json row={{"playerId","20000000-0000-0000-0000-000000000001"},{"displayName","Alpha"},
+            {"totalPp",39.5},{"rankedDifficulties",2}};
+        Json page={{"rankingVersion",1},{"performanceVersion",1},{"refreshedAt","2026-11-29T10:00:00Z"},
+            {"items",Json::array({row})}};
+        auto parsed=ParseRanking(Response(page));
+        Check(parsed&&parsed->items[0].totalPp==39.5&&parsed->items[0].rankedDifficulties==2,"ranking contract");
+        auto bad=page;bad["rankingVersion"]=2;Check(!ParseRanking(Response(bad)),"unknown ranking version");
+        bad=page;bad["items"][0]["rankedDifficulties"]=0;Check(!ParseRanking(Response(bad)),"zero ranked difficulties");
+        bad=page;bad["items"].push_back(row);Check(!ParseRanking(Response(bad)),"duplicate ranking player");
+        bad["items"][1]["playerId"]="20000000-0000-0000-0000-000000000002";
+        bad["items"][1]["totalPp"]=40;Check(!ParseRanking(Response(bad)),"invalid ranking order");
+        bad["items"][1]["totalPp"]=39.5;Check(ParseRanking(Response(bad)).has_value(),"preserve server tie order");
+        bad=page;bad["items"]=Json::array();Check(ParseRanking(Response(bad)).has_value(),"empty ranking");
+    }
+    {
         const std::string id="20000000-0000-0000-0000-000000000001";
         Json score={{"attemptId","10000000-0000-0000-0000-000000000001"},
             {"revisionId","30000000-0000-0000-0000-000000000001"},{"title","Song"},{"artist",""},
