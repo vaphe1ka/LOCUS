@@ -12,7 +12,9 @@ struct TaikoTiming {
     double eighthMs = 0; // inferred virtual eighth, not the source eighth
 };
 struct TaikoBeatmap {
-    std::string title;
+    std::string title; // difficulty Version
+    std::string songTitle, artist, creator, tags, audioFile, backgroundFile;
+    int previewMs = -1;
     std::vector<TaikoTiming> timing;
     std::vector<std::int64_t> notes;
 };

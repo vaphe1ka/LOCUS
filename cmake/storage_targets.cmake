@@ -15,16 +15,23 @@ add_library(locus_chart_storage STATIC
 target_link_libraries(locus_chart_storage PUBLIC locus_package locus_core
     PRIVATE locus_file_io nlohmann_json::nlohmann_json)
 
+# Foreign OSZ ZIP reader; native locuspack keeps its strict store-only codec.
+FetchContent_Declare(miniz
+    GIT_REPOSITORY https://github.com/richgel999/miniz.git
+    GIT_TAG 293d4db1b7d0ffee9756d035b9ac6f7431ef8492)
+FetchContent_MakeAvailable(miniz)
+
 add_library(locus_song_library STATIC
     src/app/library_chart_payload.cpp
     src/app/song_library.cpp
     src/app/song_library_scan.cpp
     src/app/song_library_metadata.cpp
     src/app/song_library_packages.cpp
+    src/app/osu_set_import.cpp
     src/app/song_library_install.cpp
     src/app/song_library_trash.cpp
 )
-target_link_libraries(locus_song_library PUBLIC locus_chart_storage)
+target_link_libraries(locus_song_library PUBLIC locus_chart_storage PRIVATE miniz)
 
 add_library(locus_library_selection STATIC
     src/app/library_selection.cpp

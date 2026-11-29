@@ -108,8 +108,34 @@ bool ParseOsuTaiko(std::string_view text, TaikoBeatmap& result, std::string& err
             const auto value=Trim(line.substr(colon+1));
             if (section=="[General]" && key=="Mode" && !Integer(value,mode))
                 return fail("Invalid osu! game mode.");
-            if (section=="[Metadata]" && key=="Version") map.title=std::string(value);
-        } else if (section=="[TimingPoints]") {
+            if (section=="[General]" && key=="AudioFilename") map.audioFile=std::string(value);
+            if (section=="[General]" && key=="PreviewTime") {
+                if (!Integer(value,map.previewMs)) map.previewMs=-1;
+            }
+            if (section=="[Metadata]") {
+                if (key=="Version") map.title=std::string(value);
+                if (key=="Title" && map.songTitle.empty()) map.songTitle=std::string(value);
+                if (key=="TitleUnicode" && !value.empty()) map.songTitle=std::string(value);
+                if (key=="Artist" && map.artist.empty()) map.artist=std::string(value);
+                if (key=="ArtistUnicode" && !value.empty()) map.artist=std::string(value);
+                if (key=="Creator") map.creator=std::string(value);
+                if (key=="Tags") map.tags=std::string(value);
+            }
+        } else if (section=="[Events]" && map.backgroundFile.empty()) {
+            const auto comma=line.find(',');
+            if (comma!=line.npos && (Trim(line.substr(0,comma))=="0" ||
+                                      Trim(line.substr(0,comma))=="Background")) {
+                auto rest=line.substr(comma+1);
+                const auto second=rest.find(',');
+                if (second!=rest.npos) {
+                    rest=Trim(rest.substr(second+1));
+                    if (!rest.empty() && rest.front()=='"') {
+                        const auto close=rest.find('"',1);
+                        if (close!=rest.npos) map.backgroundFile=std::string(rest.substr(1,close-1));
+                    } else map.backgroundFile=std::string(Trim(rest.substr(0,rest.find(','))));
+                }
+            }
+        } else if (section=="[TimingPoints]" && mode==1) {
             const auto f=Split(line);
             double start=0,beat=0;
             int red=1;
@@ -122,7 +148,7 @@ bool ParseOsuTaiko(std::string_view text, TaikoBeatmap& result, std::string& err
                 beat < 6 || beat > 86400000)
                 return fail("Unsupported osu! timing point.");
             map.timing.push_back({start,beat,0});
-        } else if (section=="[HitObjects]") {
+        } else if (section=="[HitObjects]" && mode==1) {
             const auto f=Split(line);
             std::int64_t ms=0;
             int type=0;

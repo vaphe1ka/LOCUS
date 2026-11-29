@@ -195,3 +195,16 @@ The new difficulty takes its name from Version and a fresh native identity;
 shared audio, pack metadata and existing difficulties remain unchanged.
 No audio is imported or compared with the osu! source, so select a map
 matching the pack's audio and timing. No chart-format changes are required.
+
+
+## Foreign osu! sets
+
+The OSZ conversion storage path creates a new Song Set with every native taiko
+difficulty, shared audio, first supported referenced background, metadata and
+uninherited timing markers from the first taiko map in sorted archive filename
+order. Each difficulty uses its own source timing for direction inference.
+Mixed-mode OSZ archives skip non-taiko difficulties. Maps using different audio
+references are rejected. Only WAV/MP3 and PNG/JPEG are supported. The archive
+is bounded and only referenced assets are materialized under fixed safe names.
+Publication is atomic after package validation. Loose osu files can also be
+converted to a new set using their sibling audio and background files.
