@@ -129,6 +129,66 @@ HistoryResult ReadHistory(const net::HttpResult& response,std::string_view after
     default:return {FetchStatus::TransportFailed,{}};
     }
 }
+std::optional<std::string> LeaderboardPath(std::string_view revision){
+    if(!PackagePath(revision))return {};
+    return "/api/v1/revisions/"+std::string(revision)+"/leaderboard?limit="+std::to_string(LeaderboardLimit);
+}
+std::optional<LeaderboardPage> ParseLeaderboard(const net::HttpResult& response,std::string_view revision){
+    if(!LeaderboardPath(revision)||response.error!=net::HttpError::None||response.status!=200||
+        (response.contentType!="application/json"&&response.contentType!="application/json; charset=utf-8")||
+        response.body.empty()||response.body.size()>LeaderboardResponseLimit)return {};
+    std::string error;
+    if(!core::detail::ValidateJsonStructure(response.body,error))return {};
+    const auto j=Json::parse(response.body,nullptr,false);
+    if(!j.is_object()||j.size()!=3)return {};
+    LeaderboardPage page;
+    std::set<std::string> players,attempts;
+    try{
+        page.revisionId=j.at("revisionId").get<std::string>();
+        if(page.revisionId!=revision||!Int(j,"performanceVersion",1,page.performanceVersion)||
+            page.performanceVersion!=1)return {};
+        const auto& items=j.at("items");
+        if(!items.is_array()||items.size()>LeaderboardLimit)return {};
+        for(const auto& row:items){
+            if(!row.is_object()||row.size()!=8)return {};
+            LeaderboardEntry e;
+            e.attemptId=row.at("attemptId").get<std::string>();
+            e.playerId=row.at("playerId").get<std::string>();
+            e.displayName=row.at("displayName").get<std::string>();
+            int flags=0;
+            if(!AttemptPath(e.attemptId)||!PackagePath(e.playerId)||
+                !players.insert(e.playerId).second||!attempts.insert(e.attemptId).second||
+                !core::utf8::ValidName(e.displayName,256,1024)||
+                !Number(row,"pp",0,std::numeric_limits<double>::max(),e.pp)||
+                !Number(row,"accuracyPercent",0,100,e.accuracyPercent)||
+                !Int(row,"maxCombo",static_cast<int>(MaxKeys),e.maxCombo)||
+                !Int(row,"ratePercent",150,e.ratePercent)||!core::ValidModRate(e.ratePercent)||
+                !Int(row,"modFlags",511,flags)||!core::ValidModFlags(static_cast<core::ModFlags>(flags))||
+                core::Assisted(static_cast<core::ModFlags>(flags)))return {};
+            e.modFlags=static_cast<core::ModFlags>(flags);
+            if(!page.items.empty()){
+                const auto& p=page.items.back();
+                if(std::make_tuple(-p.pp,-p.accuracyPercent,p.attemptId)>=
+                    std::make_tuple(-e.pp,-e.accuracyPercent,e.attemptId))return {};
+            }
+            page.items.push_back(std::move(e));
+        }
+        return page;
+    }catch(const Json::exception&){return {};}
+}
+LeaderboardResult ReadLeaderboard(const net::HttpResult& response,std::string_view revision){
+    switch(HttpStatus(response)){
+    case S::Cancelled:return {FetchStatus::Cancelled,{}};
+    case S::Unauthorized:return {FetchStatus::Unauthorized,{}};
+    case S::Unavailable:return {FetchStatus::Unavailable,{}};
+    case S::RateLimited:return {FetchStatus::RateLimited,{}};
+    case S::Waiting:{
+        auto page=ParseLeaderboard(response,revision);
+        return {page?FetchStatus::Success:FetchStatus::InvalidDescriptor,std::move(page)};
+    }
+    default:return {FetchStatus::TransportFailed,{}};
+    }
+}
 std::optional<VerifiedScore> ParseVerifiedScore(const net::HttpResult& response,
     const AttemptReceipt& attempt,std::size_t keys){
     if(!ValidBody(response)||!AttemptPath(attempt.id)||keys==0||keys>MaxKeys||

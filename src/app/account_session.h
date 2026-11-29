@@ -55,6 +55,9 @@ public:
         const std::filesystem::path&,bool,const std::atomic_bool&) {
         return {online::PublicationStatus::Unavailable,{}};
     }
+    virtual online::LeaderboardResult FetchLeaderboard(const Session&,std::string_view,const std::atomic_bool&){
+        return {online::FetchStatus::Unavailable,{}};
+    }
     virtual online::HistoryResult FetchHistory(const Session&,std::string_view,const std::atomic_bool&) {
         return {online::FetchStatus::Unavailable,{}};
     }
@@ -104,6 +107,13 @@ struct PublicationView {
     std::uint64_t revision=0;
 };
 
+struct LeaderboardView {
+    MapFetchPhase phase=MapFetchPhase::Idle;
+    std::string playerId,revisionId;
+    online::FetchStatus status=online::FetchStatus::Success;
+    std::shared_ptr<const online::LeaderboardPage> page;
+    std::uint64_t revision=0;
+};
 struct HistoryView {
     MapFetchPhase phase=MapFetchPhase::Idle;
     std::string playerId,after;
@@ -202,6 +212,9 @@ public:
     bool BeginPublication(const online::PublicationRequest& request,const std::filesystem::path& archive);
     bool RefreshPublication(std::uint64_t revision,bool retryUpload=false);
     PublicationView PublicationSnapshot() const;
+    bool BeginLeaderboard(std::string_view revisionId,std::uint64_t catalogRevision);
+    void CancelLeaderboard();
+    LeaderboardView LeaderboardSnapshot() const;
     bool BeginHistory(bool nextPage=false);
     void CancelHistory();
     HistoryView HistorySnapshot() const;
@@ -253,6 +266,8 @@ private:
     MapFetchView mapFetch_;
     CatalogView catalog_;
     HistoryView history_;
+    LeaderboardView leaderboard_;
+    std::atomic_bool leaderboardCancel_{false};
     PublicationView publication_;
     std::filesystem::path publicationArchive_;
     bool publicationRetry_=false;

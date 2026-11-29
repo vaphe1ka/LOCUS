@@ -28,6 +28,28 @@ struct HistoryResult {
 std::optional<std::string> HistoryPath(std::string_view after={});
 std::optional<HistoryPage> ParseHistory(const net::HttpResult&,std::string_view after={});
 HistoryResult ReadHistory(const net::HttpResult&,std::string_view after);
+// Public ranked top 50, bound to one immutable revision. The server owns
+// eligibility, PP and order; this read model is never a local score source.
+inline constexpr std::size_t LeaderboardLimit=50;
+inline constexpr std::size_t LeaderboardResponseLimit=128*1024;
+struct LeaderboardEntry {
+    std::string attemptId,playerId,displayName;
+    double pp=0,accuracyPercent=0;
+    int maxCombo=0,ratePercent=100;
+    core::ModFlags modFlags=0;
+};
+struct LeaderboardPage {
+    std::string revisionId;
+    int performanceVersion=0;
+    std::vector<LeaderboardEntry> items;
+};
+struct LeaderboardResult {
+    FetchStatus status=FetchStatus::TransportFailed;
+    std::optional<LeaderboardPage> page;
+};
+std::optional<std::string> LeaderboardPath(std::string_view revision);
+std::optional<LeaderboardPage> ParseLeaderboard(const net::HttpResult&,std::string_view revision);
+LeaderboardResult ReadLeaderboard(const net::HttpResult&,std::string_view revision);
 struct VerifiedScore {
     std::string attemptId;
     core::GradeCounts grades;

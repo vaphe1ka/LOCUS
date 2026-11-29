@@ -3,7 +3,7 @@
 #include <RmlUi/Core/ElementDocument.h>
 
 namespace locus::app {
-enum class CatalogAction { None, First, Next, CancelPage, Download, CancelMap, Play, RetryLaunch, CancelLaunch, QueueRefresh, QueueRetry, QueueDiscard, HistoryFirst, HistoryNext, HistoryCancel };
+enum class CatalogAction { None, First, Next, CancelPage, Download, CancelMap, Play, RetryLaunch, CancelLaunch, QueueRefresh, QueueRetry, QueueDiscard, HistoryFirst, HistoryNext, HistoryCancel, Leaderboard, LeaderboardCancel };
 struct CatalogCommand {
     CatalogAction action=CatalogAction::None;
     std::string revisionId;
@@ -21,13 +21,14 @@ public:
     void Attach(Rml::ElementDocument* document);
     bool Sync(const account::SessionView& session,const account::CatalogView& catalog,
               const account::MapFetchView& fetch,const account::LaunchView& launch={},
-              std::string_view playbackError={},const account::ReplayQueueView& queue={},const account::HistoryView& history={});
+              std::string_view playbackError={},const account::ReplayQueueView& queue={},const account::HistoryView& history={},const account::LeaderboardView& leaderboard={});
     void Click(Rml::Element* target);
     CatalogCommand TakeCommand();
 private:
     void Details();
     void QueueDetails();
     void HistoryDetails();
+    void LeaderboardDetails(bool allowed,bool ranked);
     bool ClickQueue(Rml::Element* target,std::string_view action);
     void SyncMods(bool editable,bool frozen);
     bool ClickMod(Rml::Element* target,std::string_view action);
@@ -46,6 +47,10 @@ private:
     std::string queueSelected_,confirmDiscard_;
     bool queueOpen_=false,queueEditable_=false,historyOpen_=false;
     account::HistoryView history_;
+    account::LeaderboardView leaderboard_;
+    bool leaderboardOpen_=false;
+    std::shared_ptr<const online::LeaderboardPage> leaderboardRows_;
+    std::uint64_t leaderboardRevision_=~std::uint64_t(0);
     std::shared_ptr<const online::HistoryPage> historyRows_;
     std::uint64_t historyRevision_=~std::uint64_t(0);
     std::uint64_t queueRevision_=~std::uint64_t(0);

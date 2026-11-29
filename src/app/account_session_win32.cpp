@@ -110,6 +110,17 @@ public:
         return upload?online::SubmitPublication(*api_,current.tokens.access,request,archive,cancel):
             online::PollPublication(*api_,current.tokens.access,request,cancel);
     }
+    online::LeaderboardResult FetchLeaderboard(const Session&,std::string_view id,
+        const std::atomic_bool& cancel) override {
+        if(cancel.load())return {online::FetchStatus::Cancelled,{}};
+        if(!leased_)return {online::FetchStatus::Unauthorized,{}};
+        auto path=online::LeaderboardPath(id);
+        if(!path)return {online::FetchStatus::InvalidDescriptor,{}};
+        if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if(!api_)return {online::FetchStatus::TransportFailed,{}};
+        // Public endpoint: never send the account bearer unnecessarily.
+        return online::ReadLeaderboard(api_->Get(*path,{},online::LeaderboardResponseLimit,cancel),id);
+    }
     online::HistoryResult FetchHistory(const Session& current,std::string_view after,
         const std::atomic_bool& cancel) override {
         if(cancel.load())return {online::FetchStatus::Cancelled,{}};

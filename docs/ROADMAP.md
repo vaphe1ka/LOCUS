@@ -94,7 +94,8 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [ ] Physically test publication from editor, catalog delivery and a second account; durable publication recovery after restart.
 - [x] Private authenticated verified-score history API with best-first keyset pagination.
 - [x] Native ONLINE / SCORES tab with authenticated verified-score pages.
-- [ ] Aggregate online profile and leaderboard UI before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
+- [x] Native per-revision ranked leaderboard: top 50, best approved PP per active player, explicit refresh/cancel.
+- [ ] Aggregate online profile, global PP ranking and physical leaderboard acceptance before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
   implement the actual rights/reporting workflow described in the [README](../README.md#community-chart-packs-with-music--future-hosting-policy).
 
 No pre-release compatibility guarantee: report every incompatible format

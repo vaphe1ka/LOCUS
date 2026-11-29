@@ -694,7 +694,7 @@ int main(int argc, char** argv) {
         entry.revisionId="10000000-0000-0000-0000-000000000001";
         entry.title="<button data-action='online-download'>曲 & тест</button>";
         entry.artist="Artist";entry.difficulty="Hard";
-        entry.stars=3.25;entry.difficultyVersion=4;entry.keyPresses=123;entry.audioDurationMs=3000;
+        entry.stars=3.25;entry.ranked=true;entry.difficultyVersion=4;entry.keyPresses=123;entry.audioDurationMs=3000;
         page->items.push_back(entry);page->next=entry.revisionId;
         account::CatalogView catalog;
         catalog.phase=P::Succeeded;catalog.playerId="player-a";catalog.page=page;catalog.revision=7;
@@ -719,6 +719,24 @@ int main(int argc, char** argv) {
             ok &= Check(presenter.TakeCommand().action==CatalogAction::None,"disabled command ignored");
             presenter.Click(row);
             ok &= Check(!download->HasAttribute("disabled")&&row->IsClassSet("selected"),"revision selected");
+            auto* board=onlineDoc->GetElementById("online-show-leaderboard");
+            ok &= Check(board&&!board->HasAttribute("disabled"),"leaderboard available on selected revision");
+            if(board){
+                presenter.Click(board);
+                auto cmd=presenter.TakeCommand();
+                ok &= Check(cmd.action==CatalogAction::Leaderboard&&cmd.revisionId==entry.revisionId&&
+                    cmd.pageRevision==catalog.revision,"leaderboard command bound to selection");
+                account::LeaderboardView view;
+                view.phase=P::Succeeded;view.playerId="player-a";view.revisionId=entry.revisionId;view.revision=1;
+                auto scores=std::make_shared<online::LeaderboardPage>();
+                scores->revisionId=entry.revisionId;scores->performanceVersion=1;
+                scores->items.push_back({"attempt","player-a","<b>Player</b>",12.5,99,10,100,0});
+                view.page=scores;presenter.Sync(session,catalog,fetch,{}, {}, {}, {},view);
+                auto* list=onlineDoc->GetElementById("online-leaderboard-rows");
+                ok &= Check(list&&list->GetNumChildren()==1,"ranked results rendered");
+                presenter.Click(onlineDoc->GetElementById("online-show-maps"));
+                presenter.TakeCommand();presenter.Sync(session,catalog,fetch);
+            }
             presenter.Click(download);
             const auto command=presenter.TakeCommand();
             ok &= Check(command.action==CatalogAction::Download&&command.revisionId==entry.revisionId&&

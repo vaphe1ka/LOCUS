@@ -14,6 +14,7 @@
       <div id="online-difficulty"></div>
       <div id="online-meta" class="meta"></div>
       <div id="online-ranked" class="meta"></div>
+      <button id="online-show-leaderboard" data-action="online-show-leaderboard" class="secondary" disabled="disabled"><span class="button-label">LEADERBOARD</span></button>
       <div id="online-mods">
         <div class="online-mod-heading">
           <span class="eyebrow">MODIFIERS</span>
@@ -59,6 +60,14 @@
       <button id="online-next" data-action="online-next" class="secondary" disabled="disabled"><span class="button-label">NEXT</span></button>
       <button id="online-cancel-page" data-action="online-cancel-page" class="quiet" disabled="disabled"><span class="button-label">CANCEL</span></button>
     </div>
+    </div>
+    <div id="online-leaderboard-panel">
+      <div id="online-leaderboard-status" class="meta"></div>
+      <div id="online-leaderboard-scroll"><div id="online-leaderboard-rows"></div></div>
+      <div id="online-leaderboard-actions">
+        <button id="online-leaderboard-refresh" data-action="online-leaderboard-refresh" class="quiet"><span class="button-label">REFRESH</span></button>
+        <button id="online-leaderboard-cancel" data-action="online-leaderboard-cancel" class="quiet" disabled="disabled"><span class="button-label">CANCEL</span></button>
+      </div>
     </div>
     <div id="online-history-panel">
       <div id="online-history-status" class="meta">Loading verified scores...</div>

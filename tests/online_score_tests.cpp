@@ -22,6 +22,27 @@ struct Source:ScoreSource{
 }
 int main(){
     {
+        const std::string revision="30000000-0000-0000-0000-000000000001";
+        Json row={{"attemptId","10000000-0000-0000-0000-000000000001"},
+            {"playerId","20000000-0000-0000-0000-000000000001"},{"displayName","Player"},
+            {"pp",12.5},{"accuracyPercent",99.0},{"maxCombo",10},{"ratePercent",100},{"modFlags",0}};
+        Json page={{"revisionId",revision},{"performanceVersion",1},{"items",Json::array({row})}};
+        Check(LeaderboardPath(revision)&&!LeaderboardPath("../bad"),"leaderboard request path");
+        auto parsed=ParseLeaderboard(Response(page),revision);
+        Check(parsed&&parsed->items.size()==1&&parsed->items[0].pp==12.5,"leaderboard contract");
+        auto bad=page;bad["revisionId"]=row["attemptId"];Check(!ParseLeaderboard(Response(bad),revision),"wrong revision");
+        bad=page;bad["performanceVersion"]=2;Check(!ParseLeaderboard(Response(bad),revision),"wrong PP version");
+        bad=page;bad["items"].push_back(row);Check(!ParseLeaderboard(Response(bad),revision),"duplicate player");
+        bad=page;bad["items"][0]["accuracyPercent"]=101;Check(!ParseLeaderboard(Response(bad),revision),"invalid accuracy");
+        bad=page;bad["items"][0]["pp"]=-1;Check(!ParseLeaderboard(Response(bad),revision),"invalid PP");
+        bad=page;auto second=row;second["playerId"]="20000000-0000-0000-0000-000000000002";
+        second["attemptId"]="10000000-0000-0000-0000-000000000002";second["pp"]=13;
+        bad["items"].push_back(second);Check(!ParseLeaderboard(Response(bad),revision),"invalid order");
+        second["pp"]=12;bad["items"][1]=second;Check(ParseLeaderboard(Response(bad),revision).has_value(),"server order");
+        bad=page;bad["items"]=Json::array();Check(ParseLeaderboard(Response(bad),revision).has_value(),"empty ranked board");
+        Check(ReadLeaderboard({net::HttpError::None,404,{},{ }},revision).status==FetchStatus::Unavailable,"unranked unavailable");
+    }
+    {
         const std::string id="10000000-0000-0000-0000-000000000001";
         const std::string request="20000000-0000-0000-0000-000000000001";
         const std::string revision="30000000-0000-0000-0000-000000000001";
