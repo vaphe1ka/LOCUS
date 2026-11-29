@@ -51,6 +51,7 @@ SessionManager::~SessionManager() {
         mapCancel_.store(true);
         catalogCancel_.store(true);
         historyCancel_.store(true);
+        publicationCancel_.store(true);
         launchCancel_.store(true);
     }
     wake_.notify_one();
@@ -113,6 +114,10 @@ void SessionManager::ClearContentLocked() {
     catalog_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},catalog_.revision+1};
     historyCancel_.store(true);
     history_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},history_.revision+1};
+    publicationCancel_.store(true);
+    const auto publicationRevision=publication_.revision+1;
+    publication_={};publication_.revision=publicationRevision;publicationArchive_.clear();
+    publicationRetry_=false;
     ResetLaunchLocked(LaunchPhase::Idle);
     const auto queueRevision=queueView_.revision+1;
     queueView_={};queueView_.revision=queueRevision;queueAction_.reset();queueCursor_.clear();queueAfter_={};
@@ -124,7 +129,7 @@ bool SessionManager::BeginMapFetch(std::string_view id) {
 }
 bool SessionManager::QueueMapLocked(std::string_view id) {
     if (!online::PackagePath(id) || shutdown_ || !desired_ || view_.phase!=SessionPhase::SignedIn || !view_.player ||
-        Busy(mapFetch_.phase) || Busy(catalog_.phase) || Busy(history_.phase) || LaunchBusyLocked() || queueAction_) return false;
+        Busy(mapFetch_.phase) || Busy(catalog_.phase) || Busy(history_.phase) || Busy(publication_.phase) || LaunchBusyLocked() || queueAction_) return false;
     mapCancel_.store(false);
     mapFetch_={MapFetchPhase::Queued,std::string(id),view_.player->id,
         online::FetchStatus::Success,mapFetch_.revision+1};
@@ -150,7 +155,7 @@ MapFetchView SessionManager::MapFetchSnapshot() const {
 bool SessionManager::BeginCatalog(bool nextPage) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (shutdown_ || !desired_ || view_.phase!=SessionPhase::SignedIn || !view_.player ||
-        Busy(mapFetch_.phase) || Busy(catalog_.phase) || Busy(history_.phase) || LaunchBusyLocked() || queueAction_) return false;
+        Busy(mapFetch_.phase) || Busy(catalog_.phase) || Busy(history_.phase) || Busy(publication_.phase) || LaunchBusyLocked() || queueAction_) return false;
     if (nextPage && (!catalog_.page || catalog_.page->next.empty() ||
         catalog_.playerId!=view_.player->id)) return false;
     auto after=nextPage?catalog_.page->next:std::string{};
@@ -175,10 +180,40 @@ CatalogView SessionManager::CatalogSnapshot() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return catalog_;
 }
+bool SessionManager::BeginPublication(const online::PublicationRequest& request,const std::filesystem::path& archive) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
+        Busy(mapFetch_.phase)||Busy(catalog_.phase)||Busy(history_.phase)||Busy(publication_.phase)||
+        LaunchBusyLocked()||queueAction_||!online::ValidPublicationRequest(request)||!archive.is_absolute())
+        return false;
+    // A nonterminal or ambiguous job must be reconciled, not silently replaced.
+    if(publication_.phase!=MapFetchPhase::Idle&&
+        (!publication_.receipt||!online::PublicationTerminal(publication_.receipt->state)))return false;
+    if(publication_.request.requestId==request.requestId)return false;
+    publicationArchive_=archive;
+    publicationRetry_=true;
+    publicationCancel_.store(false);
+    publication_={MapFetchPhase::Queued,view_.player->id,request,online::PublicationStatus::Success,{},publication_.revision+1};
+    wake_.notify_one();return true;
+}
+bool SessionManager::RefreshPublication(std::uint64_t revision,bool retryUpload) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
+        Busy(mapFetch_.phase)||Busy(catalog_.phase)||Busy(history_.phase)||Busy(publication_.phase)||
+        LaunchBusyLocked()||queueAction_||publication_.revision!=revision||
+        publication_.playerId!=view_.player->id||!online::ValidPublicationRequest(publication_.request)||
+        (publication_.receipt&&online::PublicationTerminal(publication_.receipt->state)))return false;
+    publicationRetry_=retryUpload&&!publication_.receipt;
+    publicationCancel_.store(false);publication_.phase=MapFetchPhase::Queued;++publication_.revision;
+    wake_.notify_one();return true;
+}
+PublicationView SessionManager::PublicationSnapshot() const {
+    std::lock_guard<std::mutex> lock(mutex_);return publication_;
+}
 bool SessionManager::BeginHistory(bool nextPage) {
     std::lock_guard<std::mutex> lock(mutex_);
     if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
-        Busy(mapFetch_.phase)||Busy(catalog_.phase)||Busy(history_.phase)||LaunchBusyLocked()||queueAction_)return false;
+        Busy(mapFetch_.phase)||Busy(catalog_.phase)||Busy(history_.phase)||Busy(publication_.phase)||LaunchBusyLocked()||queueAction_)return false;
     if(nextPage&&(!history_.page||history_.page->next.empty()||history_.playerId!=view_.player->id))return false;
     auto after=nextPage?history_.page->next:std::string{};
     historyCancel_.store(false);
@@ -232,7 +267,7 @@ void SessionManager::ResetLaunchLocked(LaunchPhase phase) {
 bool SessionManager::BeginOnlineLaunch(std::string_view id,std::uint64_t pageRevision,int rate,core::ModFlags flags) {
     std::lock_guard<std::mutex> lock(mutex_);
     if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
-        Busy(mapFetch_.phase)||Busy(catalog_.phase)||Busy(history_.phase)||LaunchBusyLocked()||saveJob_||queueAction_||
+        Busy(mapFetch_.phase)||Busy(catalog_.phase)||Busy(history_.phase)||Busy(publication_.phase)||LaunchBusyLocked()||saveJob_||queueAction_||
         !online::PackagePath(id)||!core::ValidModRate(rate)||!core::ValidModFlags(flags)||core::Assisted(flags)||
         !catalog_.page||catalog_.revision!=pageRevision||catalog_.playerId!=view_.player->id) return false;
     const auto& rows=catalog_.page->items;
@@ -369,7 +404,7 @@ bool SessionManager::QueueEligibleLocked() const {
     // Do not compete with preparing or actively playing a map. A taken
     // lease may submit after its completion is durably saved.
     return outboxSupported_&&(!outstanding_||saveView_.phase==ReplaySavePhase::Saved||saveView_.phase==ReplaySavePhase::Failed)&&
-        !Busy(mapFetch_.phase)&&!Busy(catalog_.phase)&&!Busy(history_.phase)&&
+        !Busy(mapFetch_.phase)&&!Busy(catalog_.phase)&&!Busy(history_.phase)&&!Busy(publication_.phase)&&
         (launch_.phase==LaunchPhase::Idle||launch_.phase==LaunchPhase::Failed||
          launch_.phase==LaunchPhase::Cancelled||launch_.phase==LaunchPhase::Taken);
 }
@@ -584,7 +619,7 @@ void SessionManager::Run() {
                     (ScoreEligibleLocked()&&Clock::now()>=scoreAfter_) ||
                     launch_.phase==LaunchPhase::QueuedPrepare||launch_.phase==LaunchPhase::QueuedIssue||
                     mapFetch_.phase==MapFetchPhase::Queued || catalog_.phase==MapFetchPhase::Queued ||
-                    history_.phase==MapFetchPhase::Queued;
+                    history_.phase==MapFetchPhase::Queued||publication_.phase==MapFetchPhase::Queued;
             };
             // Recompute deadlines after notifications (e.g. a new disk
             // save due earlier than the previous refresh deadline).
@@ -683,8 +718,33 @@ void SessionManager::Run() {
             }
             // A wake for cleanup/ready expiry is not a refresh deadline.
             if(Clock::now()<RefreshAt(*session)&&mapFetch_.phase!=MapFetchPhase::Queued&&
-                catalog_.phase!=MapFetchPhase::Queued&&history_.phase!=MapFetchPhase::Queued)continue;
+                catalog_.phase!=MapFetchPhase::Queued&&history_.phase!=MapFetchPhase::Queued&&publication_.phase!=MapFetchPhase::Queued)continue;
             // Refresh first when due, even with queued content work.
+            if(Clock::now()<RefreshAt(*session)&&publication_.phase==MapFetchPhase::Queued){
+                const auto request=publication_.request;
+                const auto owner=publication_.playerId;
+                const auto archive=publicationArchive_;
+                const bool retry=publicationRetry_;
+                publication_.phase=MapFetchPhase::Running;++publication_.revision;
+                lock.unlock();
+                online::PublicationResult result;
+                try{result=backend_->PublishMap(*session,request,archive,retry,publicationCancel_);}catch(...){}
+                lock.lock();
+                if(shutdown_||!desired_||publication_.phase!=MapFetchPhase::Running||
+                    publication_.playerId!=owner||publication_.request.requestId!=request.requestId)continue;
+                if(result.status==online::PublicationStatus::Success&&
+                    (!result.receipt||!online::ValidPublicationReceipt(*result.receipt,request)||
+                    (publication_.receipt&&(publication_.receipt->id!=result.receipt->id||
+                     publication_.receipt->runs>result.receipt->runs))))
+                    result.status=online::PublicationStatus::InvalidResponse;
+                if(publicationCancel_.load())result.status=online::PublicationStatus::Cancelled;
+                publication_.status=result.status;
+                if(result.status==online::PublicationStatus::Success)publication_.receipt=std::move(result.receipt);
+                publication_.phase=result.status==online::PublicationStatus::Success?MapFetchPhase::Succeeded:
+                    result.status==online::PublicationStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
+                ++publication_.revision;
+                continue;
+            }
             if(Clock::now()<RefreshAt(*session)&&history_.phase==MapFetchPhase::Queued){
                 const auto after=history_.after,owner=history_.playerId;
                 history_.phase=MapFetchPhase::Running;

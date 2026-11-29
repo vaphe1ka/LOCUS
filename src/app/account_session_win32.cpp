@@ -100,6 +100,16 @@ private:
         return {SignInStatus::Success, std::move(next)};
     }
 public:
+    online::PublicationResult PublishMap(const Session& current,const online::PublicationRequest& request,
+        const std::filesystem::path& archive,bool upload,const std::atomic_bool& cancel) override {
+        using S=online::PublicationStatus;
+        if(cancel.load())return {S::Cancelled,{}};
+        if(!leased_)return {S::Unauthorized,{}};
+        if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if(!api_)return {S::TransportFailed,{}};
+        return upload?online::SubmitPublication(*api_,current.tokens.access,request,archive,cancel):
+            online::PollPublication(*api_,current.tokens.access,request,cancel);
+    }
     online::HistoryResult FetchHistory(const Session& current,std::string_view after,
         const std::atomic_bool& cancel) override {
         if(cancel.load())return {online::FetchStatus::Cancelled,{}};

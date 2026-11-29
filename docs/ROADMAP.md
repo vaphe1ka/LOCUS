@@ -89,7 +89,8 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [x] First physical Windows/WSL private playtest: sign-in, catalog/download, HD gameplay, replay submission and server-verified result (10.7 PP).
 - [ ] Complete the remaining [private stand](../infra/dev/README.md) manual acceptance cases.
 - [x] Native bounded file-backed HTTPS upload transport for map publication.
-- [ ] Native authenticated map publication request/status, editor publish action and private upload opt-in.
+- [x] Native authenticated map publication request/status contract and account-worker operation, same-request reconciliation.
+- [ ] Editor publication action, immutable archive preparation, status UI and private upload opt-in.
 - [x] Private authenticated verified-score history API with best-first keyset pagination.
 - [x] Native ONLINE / SCORES tab with authenticated verified-score pages.
 - [ ] Aggregate online profile and leaderboard UI before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,

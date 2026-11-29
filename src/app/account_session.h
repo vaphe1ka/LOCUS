@@ -4,6 +4,7 @@
 #include "app/online_attempt.h"
 #include "app/replay_submission.h"
 #include "app/online_score.h"
+#include "app/online_publication.h"
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -50,6 +51,10 @@ public:
         std::size_t,const std::atomic_bool&) {
         return {online::ScoreStatus::Unavailable,{}};
     }
+    virtual online::PublicationResult PublishMap(const Session&,const online::PublicationRequest&,
+        const std::filesystem::path&,bool,const std::atomic_bool&) {
+        return {online::PublicationStatus::Unavailable,{}};
+    }
     virtual online::HistoryResult FetchHistory(const Session&,std::string_view,const std::atomic_bool&) {
         return {online::FetchStatus::Unavailable,{}};
     }
@@ -88,6 +93,15 @@ struct CatalogView {
     online::FetchStatus status = online::FetchStatus::Success;
     std::shared_ptr<const online::CatalogPage> page;
     std::uint64_t revision = 0;
+};
+
+struct PublicationView {
+    MapFetchPhase phase=MapFetchPhase::Idle;
+    std::string playerId;
+    online::PublicationRequest request;
+    online::PublicationStatus status=online::PublicationStatus::Success;
+    std::optional<online::PublicationReceipt> receipt;
+    std::uint64_t revision=0;
 };
 
 struct HistoryView {
@@ -183,6 +197,11 @@ public:
     bool BeginCatalog(bool nextPage = false);
     void CancelCatalog();
     CatalogView CatalogSnapshot() const;
+    // Caller owns the already exported immutable archive and its identity.
+    // No file IO on the calling thread; retry reconciles the same UUID.
+    bool BeginPublication(const online::PublicationRequest& request,const std::filesystem::path& archive);
+    bool RefreshPublication(std::uint64_t revision,bool retryUpload=false);
+    PublicationView PublicationSnapshot() const;
     bool BeginHistory(bool nextPage=false);
     void CancelHistory();
     HistoryView HistorySnapshot() const;
@@ -234,6 +253,10 @@ private:
     MapFetchView mapFetch_;
     CatalogView catalog_;
     HistoryView history_;
+    PublicationView publication_;
+    std::filesystem::path publicationArchive_;
+    bool publicationRetry_=false;
+    std::atomic_bool publicationCancel_{false};
     std::atomic_bool historyCancel_{false};
     LaunchView launch_;
     std::atomic_bool launchCancel_{false};
