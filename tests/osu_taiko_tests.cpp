@@ -1,5 +1,6 @@
 #include "core/osu_taiko.h"
 #include "core/taiko_patterns.h"
+#include "core/taiko_motif_index.h"
 #include <algorithm>
 #include <array>
 #include <iostream>
@@ -23,6 +24,41 @@ std::vector<H> Convert(const TaikoBeatmap& map,const TaikoOptions& options={},
         headings.push_back(chart.route.turns[i].direction);
     }
     return headings;
+}
+
+void MotifVariations() {
+    TaikoMotifIndex index;
+    const TaikoMotifIndex::Key original{0,48,97,144,193};
+    index.Remember(original,7);
+    auto match=index.Find({0,48,72,97,144,193});
+    Check(match && match->reference==7 && match->aligned.size()==5);
+    Check(match->aligned[2]==std::make_pair(std::size_t(3),std::size_t(2)));
+    match=index.Find({0,48,144,193});
+    Check(match && match->aligned.size()==4);
+    Check(match->aligned[2]==std::make_pair(std::size_t(2),std::size_t(3)));
+    match=index.Find({0,48,98,144,193});
+    Check(match && match->aligned.size()==4);
+    Check(match->aligned[2]==std::make_pair(std::size_t(3),std::size_t(3)));
+    Check(!index.Find({0,50,98,144,193}));
+    Check(!index.Find({1,48,97,144,193})); // stable opening
+    Check(!index.Find({0,48,97})); // insufficient evidence
+    index.Remember({0,48,72,97,144,193},8);
+    Check(index.Find({0,48,72,97,144,193})->reference==8);
+
+    TaikoBeatmap map;
+    map.timing={{0,500,125,4}};
+    for (int bar=0;bar<8;++bar) {
+        const int base=bar*2000;
+        map.notes.push_back({base,false,false});
+        map.notes.push_back({base+250,false,false});
+        map.notes.push_back({base+500,true,false});
+        if (bar%2) map.notes.push_back({base+625,false,false});
+        map.notes.push_back({base+750,false,false});
+        map.notes.push_back({base+1000,true,true});
+    }
+    const auto converted=Convert(map);
+    Check(converted==Convert(map));
+    Check(IsDiagonal(converted[4]) && IsDiagonal(converted[10]));
 }
 
 void ThemeRecognition() {
@@ -162,6 +198,7 @@ int main() {
     MusicalPatterns();
     OrientationSearch();
     ThemeRecognition();
+    MotifVariations();
     const std::string header="osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:鬼\n";
     const std::string map=header+
         "[TimingPoints]\n100,600,4,2,0,100,1,0\n"

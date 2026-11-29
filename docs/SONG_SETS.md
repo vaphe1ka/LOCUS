@@ -211,6 +211,18 @@ orientation, never note timing, motif geometry or accents. **Literal repeats**
 keeps a recognised motif's orientation and bypasses the orientation search.
 Local audio accents may still change.
 
+Musical recognizes small variations of an established motif, not just identical
+interval sequences. Its index uses beat-normalized onset positions relative
+to the first hit and source/audio voices, ignoring accent decoration. With
+at least four matching hits it can align one inserted, omitted, shifted or
+changed-voice hit without shifting the rest of the correspondence. Matching
+positions can inherit the reference geometry modulo square symmetry; independent
+gestures remain candidates with a soft cost for departing from the reference.
+New hits are generated normally, and the physical strain model can override
+inheritance. Exact motifs still take precedence, and Flow and Classic retain
+their previous matching rules. This index is bounded by phrase length (24 hits),
+not by all pairs of phrases.
+
 Musical also searches for recurring sequences of two to eight distinct-in-context
 phrases, using the motif identities and beat-normalized gaps between phrases.
 Longer non-overlapping matches take precedence; uniform streams do not create

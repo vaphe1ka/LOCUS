@@ -1,4 +1,5 @@
 #include "core/taiko_patterns.h"
+#include "core/taiko_motif_index.h"
 #include "core/tempo_map.h"
 
 #include <algorithm>
@@ -104,6 +105,7 @@ struct Phrase {
     std::size_t begin;
     int entryGap=0;
     std::vector<int> tokens;
+    TaikoMotifIndex::Key onsets;
     std::vector<bool> accent,voice;
     double switches=0, pairs=0, uneven=0;
     std::vector<bool> echoSecond;
@@ -143,6 +145,11 @@ Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
         else if (onset.strength>=75 && std::abs(onset.brightness)>26) voice=onset.brightness>0;
         p.voice.push_back(voice);
         p.tokens.push_back(Token(h,dt,timing.beatMs)+(useTimbre && voice ? 4 : 0));
+        // Quantize from the phrase origin, not by summing rounded intervals.
+        // Accent strength is decoration, not part of this approximate identity.
+        const auto onsetTick=static_cast<int>(std::round(std::min(1000000.0,
+            (h.timeMs-hits[begin].timeMs)*48.0/timing.beatMs)));
+        p.onsets.push_back(onsetTick*4+(h.rim ? 1 : 0)+(useTimbre && voice ? 2 : 0));
         if (i>begin && voice!=p.voice[i-begin-1]) {
             ++changes;
             if (run==2) pairedHits+=2;
@@ -559,6 +566,8 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
     // Prefixes refer to stable std::map values. Store one representative to
     // preserve the common opening when a later phrase changes its ending.
     std::map<std::vector<int>,const Motif*> prefixes;
+    TaikoMotifIndex motifIndex;
+    std::vector<const Motif*> references;
     const auto phrases=AnalyzePhrases(map,options,audio,guide,motifs);
 
     Hands hands;
@@ -576,31 +585,61 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
             }
         } else {
             const Motif* related=nullptr;
+            const auto match=options.style==TaikoStyle::Musical ?
+                motifIndex.Find(p.onsets) : std::optional<TaikoMotifIndex::Match>{};
+            if (match) related=references[match->reference];
             auto prefix=p.tokens;
-            while (prefix.size()>3) {
+            while (!related && prefix.size()>3) {
                 prefix.pop_back();
                 const auto it=prefixes.find(prefix);
                 if (it!=prefixes.end()) { related=it->second; break; }
             }
             for (auto g:{Gesture::Stream,Gesture::Pendulum,Gesture::Echo,Gesture::Anchor,Gesture::Contour}) {
-                const auto composed=Compose(g,p);
+                auto composed=Compose(g,p);
+                // Align the independent candidate to the reference modulo
+                // square symmetry before comparing its matched positions.
+                // A rotated copy is not a different musical shape.
+                if (match) {
+                    std::size_t bestMismatch=match->aligned.size()+1;
+                    int alignment=0;
+                    for (int s=0;s<8;++s) {
+                        std::size_t mismatch=0;
+                        for (const auto& [q,r]:match->aligned)
+                            mismatch+=Transform(composed[q],s)!=related->original[r];
+                        if (mismatch<bestMismatch) {
+                            bestMismatch=mismatch;
+                            alignment=s;
+                        }
+                    }
+                    for (auto& heading:composed) heading=Transform(heading,alignment);
+                }
                 const int variants=related ? 2 : 1;
                 for (int v=0;v<variants;++v) {
                     auto base=composed;
                     double deviation=0;
-                    if (related) {
+                    if (match) {
+                        for (const auto& [q,r]:match->aligned) {
+                            if (v==0) base[q]=related->original[r];
+                            else if (base[q]!=related->original[r]) deviation+=2.0;
+                        }
+                    } else if (related) {
                         for (std::size_t j=0;j<prefix.size();++j) {
                             if (v==0) base[j]=related->original[j];
                             else if (base[j]!=related->original[j]) deviation+=2.0;
                         }
                     }
                     const double prior=deviation+GestureCost(base,g,p,map.notes,options.style,motif);
-                    for (int s=0;s<8;++s) Consider(base,s,p,map.notes,hands,options.style,g,prior,best);
+                    const int accentTurn=match && v==0 ? related->accentTurn : 1;
+                    for (int s=0;s<8;++s) Consider(base,s,p,map.notes,hands,options.style,g,prior,best,accentTurn);
                 }
             }
             motif.original=best.skeleton;
             motif.gesture=best.gesture;
             motif.accentTurn=best.accentTurn;
+            if (options.style==TaikoStyle::Musical && p.onsets.size()>=4) {
+                motifIndex.Remember(p.onsets,references.size());
+                references.push_back(&motif);
+            }
             prefix=p.tokens;
             while (prefix.size()>3) {
                 prefix.pop_back();
