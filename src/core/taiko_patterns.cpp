@@ -300,7 +300,8 @@ void Consider(const Shape& base,int symmetry,const Phrase& phrase,
         if (phrase.accent[j]) h=RotateHeading(h,accentTurn);
         played.push_back(Transform(h,symmetry));
     }
-    const double cost=prior+EvaluatePlayed(played,phrase,hits,hands,style,gesture)+.42*hands.Imbalance();
+    const double strain=EvaluatePlayed(played,phrase,hits,hands,style,gesture);
+    const double cost=prior+strain+.42*hands.Imbalance();
     if (cost>=best.cost) return;
     best.cost=cost;
     best.gesture=gesture;
