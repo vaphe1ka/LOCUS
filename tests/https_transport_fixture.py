@@ -146,7 +146,7 @@ with tempfile.TemporaryDirectory() as tmp:
         destination.mkdir()
         subprocess.run([str(exe), *[f"https://127.0.0.1:{s.server_port}" for s in servers],
                         str(destination), large_hash], check=True, timeout=90)
-        assert seen == ["/ok", "/form", "/attempt", "/attempt", "/redirect", "/replay", "/replay-redirect", "/redirect", "/large", "/encoded", "/denied",
+        assert seen == ["/ok", "/form", "/attempt", "/attempt", "/redirect", "/replay", "/replay-redirect", "/replay", "/redirect", "/large", "/encoded", "/denied",
                         "/binary", "/binary", "/binary-wrong-bytes", "/binary-wrong-hash",
                         "/binary-wrong-size", "/binary-no-hash", "/binary-duplicate", "/binary-encoded",
                         "/binary-type", "/redirect", "/denied", "/binary-short", "/binary-slow"], seen
@@ -160,4 +160,4 @@ with tempfile.TemporaryDirectory() as tmp:
             thread.join(timeout=5)
         if fingerprint:
             run("certutil", "-f", "-delstore", "Root", fingerprint)
-print("WinHTTP TLS, redirect, bounded responses and verified streaming downloads passed.")
+print("WinHTTP TLS, redirect, bounded responses and verified streaming downloads and uploads passed.")
