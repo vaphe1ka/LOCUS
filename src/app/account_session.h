@@ -50,6 +50,9 @@ public:
         std::size_t,const std::atomic_bool&) {
         return {online::ScoreStatus::Unavailable,{}};
     }
+    virtual online::HistoryResult FetchHistory(const Session&,std::string_view,const std::atomic_bool&) {
+        return {online::FetchStatus::Unavailable,{}};
+    }
     virtual online::CatalogResult FetchCatalog(const Session&, std::string_view, const std::atomic_bool&) {
         return {online::FetchStatus::Unavailable,{}};
     }
@@ -85,6 +88,14 @@ struct CatalogView {
     online::FetchStatus status = online::FetchStatus::Success;
     std::shared_ptr<const online::CatalogPage> page;
     std::uint64_t revision = 0;
+};
+
+struct HistoryView {
+    MapFetchPhase phase=MapFetchPhase::Idle;
+    std::string playerId,after;
+    online::FetchStatus status=online::FetchStatus::Success;
+    std::shared_ptr<const online::HistoryPage> page;
+    std::uint64_t revision=0;
 };
 
 enum class LaunchPhase { Idle, QueuedPrepare, Preparing, QueuedIssue, Issuing, Ready, Retryable,
@@ -172,6 +183,9 @@ public:
     bool BeginCatalog(bool nextPage = false);
     void CancelCatalog();
     CatalogView CatalogSnapshot() const;
+    bool BeginHistory(bool nextPage=false);
+    void CancelHistory();
+    HistoryView HistorySnapshot() const;
     // Selection is a revision UUID from the current visible page, not a row index.
     bool BeginCatalogMapFetch(std::string_view revisionId, std::uint64_t catalogRevision);
     bool BeginOnlineLaunch(std::string_view revisionId,std::uint64_t catalogRevision,
@@ -219,6 +233,8 @@ private:
     SessionView view_;
     MapFetchView mapFetch_;
     CatalogView catalog_;
+    HistoryView history_;
+    std::atomic_bool historyCancel_{false};
     LaunchView launch_;
     std::atomic_bool launchCancel_{false};
     std::unique_ptr<online::PreparedRevision> prepared_;

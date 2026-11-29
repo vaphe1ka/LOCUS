@@ -623,12 +623,16 @@ int main(int argc, char** argv) try {
             else if (state.screen == Screen::Online && nativeMenu.OnlineAvailable() && onlineAccount) {
                 const auto command=nativeMenu.UpdateOnline(input,onlineSession,
                     onlineAccount->CatalogSnapshot(),onlineAccount->MapFetchSnapshot(),
-                    onlineAccount->LaunchSnapshot(),onlinePlaybackError,onlineAccount->ReplayQueueSnapshot());
+                    onlineAccount->LaunchSnapshot(),onlinePlaybackError,onlineAccount->ReplayQueueSnapshot(),
+                    onlineAccount->HistorySnapshot());
                 using locus::app::CatalogAction;
                 switch(command.action) {
                     case CatalogAction::First: onlineAccount->BeginCatalog(); break;
                     case CatalogAction::Next: onlineAccount->BeginCatalog(true); break;
                     case CatalogAction::CancelPage: onlineAccount->CancelCatalog(); break;
+                    case CatalogAction::HistoryFirst: onlineAccount->BeginHistory(); break;
+                    case CatalogAction::HistoryNext: onlineAccount->BeginHistory(true); break;
+                    case CatalogAction::HistoryCancel: onlineAccount->CancelHistory(); break;
                     case CatalogAction::Download:
                         onlineAccount->BeginCatalogMapFetch(command.revisionId,command.pageRevision); break;
                     case CatalogAction::CancelMap: onlineAccount->CancelMapFetch(); break;
@@ -989,6 +993,7 @@ int main(int argc, char** argv) try {
         }
         if(previousScreen==Screen::Online && state.screen!=Screen::Online && onlineAccount) {
             onlineAccount->CancelCatalog();
+            onlineAccount->CancelHistory();
             onlineAccount->CancelMapFetch();
             onlineAccount->CancelOnlineLaunch();
         }

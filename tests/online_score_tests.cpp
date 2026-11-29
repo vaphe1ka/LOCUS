@@ -21,6 +21,30 @@ struct Source:ScoreSource{
 };
 }
 int main(){
+    {
+        const std::string id="10000000-0000-0000-0000-000000000001";
+        const std::string request="20000000-0000-0000-0000-000000000001";
+        const std::string revision="30000000-0000-0000-0000-000000000001";
+        nlohmann::json row={{"attemptId",id},{"requestId",request},{"revisionId",revision},
+            {"title","Song"},{"artist",""},{"difficulty","Hard"},{"ratePercent",100},
+            {"modFlags",0},{"modSeed",0},{"judgementVersion",1},{"difficultyVersion",4},
+            {"performanceVersion",1},{"stars",2.5},{"pp",10.0},{"accuracyPercent",100.0},
+            {"maxCombo",3},{"perfect",3},{"good",0},{"bad",0},{"miss",0},
+            {"rankApproved",false},{"verifiedAt","2026-11-29T10:00:00Z"}};
+        nlohmann::json page={{"items",nlohmann::json::array({row})},{"next",nullptr}};
+        const auto parse=[&]{
+            return locus::app::online::ParseHistory({locus::app::net::HttpError::None,200,
+                page.dump(),"application/json"});
+        };
+        if(!parse()||parse()->items.front().pp!=10.0)return 1;
+        page["items"][0]["accuracyPercent"]=99;
+        if(parse())return 1;
+        page["items"][0]=row;
+        page["items"].push_back(row);
+        if(parse())return 1;
+        page["items"]=nlohmann::json::array({row});page["next"]=id;
+        if(parse())return 1;
+    }
     AttemptReceipt a;
     a.id="10000000-0000-0000-0000-000000000001";
     a.request={"20000000-0000-4000-8000-000000000001","30000000-0000-0000-0000-000000000001",std::string(64,'a'),3000,100,0};

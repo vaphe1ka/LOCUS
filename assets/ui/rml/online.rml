@@ -48,6 +48,7 @@
   <div id="online-library" class="panel">
     <div id="online-tabs">
       <button id="online-show-maps" data-action="online-show-maps" class="secondary"><span class="button-label">MAPS</span></button>
+      <button id="online-show-history" data-action="online-show-history" class="secondary"><span class="button-label">SCORES</span></button>
       <button id="online-show-queue" data-action="online-show-queue" class="quiet"><span id="online-queue-tab-label" class="button-label">QUEUE (0)</span></button>
     </div>
     <div id="online-map-panel">
@@ -58,6 +59,15 @@
       <button id="online-next" data-action="online-next" class="secondary" disabled="disabled"><span class="button-label">NEXT</span></button>
       <button id="online-cancel-page" data-action="online-cancel-page" class="quiet" disabled="disabled"><span class="button-label">CANCEL</span></button>
     </div>
+    </div>
+    <div id="online-history-panel">
+      <div id="online-history-status" class="meta">Loading verified scores...</div>
+      <div id="online-history-scroll"><div id="online-history-rows"></div></div>
+      <div id="online-history-actions">
+        <button id="online-history-first" data-action="online-history-first" class="quiet"><span class="button-label">FIRST / REFRESH</span></button>
+        <button id="online-history-next" data-action="online-history-next" class="secondary" disabled="disabled"><span class="button-label">NEXT</span></button>
+        <button id="online-history-cancel" data-action="online-history-cancel" class="quiet" disabled="disabled"><span class="button-label">CANCEL</span></button>
+      </div>
     </div>
     <div id="online-queue-panel">
       <div id="online-queue-status" class="meta"></div>

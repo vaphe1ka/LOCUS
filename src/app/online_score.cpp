@@ -1,4 +1,7 @@
 #include "app/online_score.h"
+#include "core/utf8.h"
+#include <set>
+#include <tuple>
 #include "core/strict_json.h"
 #include <cmath>
 #include <limits>
@@ -34,6 +37,97 @@ S HttpStatus(const net::HttpResult& r){
     default:return S::TransportFailed;
     }
 }
+}
+std::optional<std::string> HistoryPath(std::string_view after) {
+    if(!after.empty()&&!AttemptPath(after))return {};
+    auto path=std::string("/api/v1/attempts/history?limit=")+std::to_string(HistoryPageSize);
+    if(!after.empty())path+="&after="+std::string(after);
+    return path;
+}
+std::optional<HistoryPage> ParseHistory(const net::HttpResult& response,std::string_view after) {
+    if(!HistoryPath(after)||response.error!=net::HttpError::None||response.status!=200||
+        (response.contentType!="application/json"&&response.contentType!="application/json; charset=utf-8")||
+        response.body.empty()||response.body.size()>HistoryResponseLimit)return {};
+    std::string error;
+    if(!core::detail::ValidateJsonStructure(response.body,error))return {};
+    const auto j=Json::parse(response.body,nullptr,false);
+    if(!j.is_object()||j.size()!=2)return {};
+    HistoryPage result;
+    std::set<std::string> ids,requests;
+    try {
+        const auto& items=j.at("items");
+        if(!items.is_array()||items.size()>HistoryPageSize)return {};
+        for(const auto& v:items) {
+            if(!v.is_object()||v.size()!=22||!v.at("rankApproved").is_boolean())return {};
+            HistoryEntry e;
+            e.attemptId=v.at("attemptId").get<std::string>();
+            e.requestId=v.at("requestId").get<std::string>();
+            e.revisionId=v.at("revisionId").get<std::string>();
+            if(!AttemptPath(e.attemptId)||!AttemptPath(e.requestId)||!PackagePath(e.revisionId)||
+                e.attemptId==after||!ids.insert(e.attemptId).second||!requests.insert(e.requestId).second)return {};
+            e.title=v.at("title").get<std::string>();
+            e.artist=v.at("artist").get<std::string>();
+            e.difficulty=v.at("difficulty").get<std::string>();
+            e.verifiedAt=v.at("verifiedAt").get<std::string>();
+            if(!core::utf8::ValidName(e.title,256,1024)||
+                (!e.artist.empty()&&!core::utf8::ValidName(e.artist,256,1024))||
+                !core::utf8::ValidName(e.difficulty,256,1024)||
+                e.verifiedAt.size()<20||e.verifiedAt.size()>40||e.verifiedAt.back()!='Z')return {};
+            for(char c:e.verifiedAt)if(!((c>='0'&&c<='9')||c=='-'||c==':'||c=='.'||c=='T'||c=='Z'))return {};
+            int flags=0;
+            if(!Int(v,"ratePercent",150,e.ratePercent)||!core::ValidModRate(e.ratePercent)||
+                !Int(v,"modFlags",511,flags)||!core::ValidModFlags(static_cast<core::ModFlags>(flags))||
+                core::Assisted(static_cast<core::ModFlags>(flags)))return {};
+            e.modFlags=static_cast<core::ModFlags>(flags);
+            const auto& seed=v.at("modSeed");
+            if(!seed.is_number_unsigned()||seed.get<std::uint64_t>()>4294967295ULL)return {};
+            e.modSeed=seed.get<std::uint32_t>();
+            if(!core::HasMod(e.modFlags,core::PlayMod::Random)&&e.modSeed)return {};
+            if(!Int(v,"judgementVersion",2147483647,e.judgementVersion)||!e.judgementVersion||
+                !Int(v,"difficultyVersion",2147483647,e.difficultyVersion)||!e.difficultyVersion||
+                !Int(v,"performanceVersion",2147483647,e.performanceVersion)||!e.performanceVersion||
+                !Number(v,"stars",0,100000,e.stars)||
+                !Number(v,"pp",0,std::numeric_limits<double>::max(),e.pp)||
+                !Number(v,"accuracyPercent",0,100,e.accuracyPercent))return {};
+            auto& g=e.grades;
+            if(!Int(v,"perfect",2000000,g.perfect)||!Int(v,"good",2000000,g.good)||
+                !Int(v,"bad",2000000,g.bad)||!Int(v,"miss",2000000,g.miss)||
+                g.Resolved()<1||g.Resolved()>2000000)return {};
+            const int hits=g.perfect+g.good+g.bad;
+            if(!Int(v,"maxCombo",hits,e.maxCombo)||e.maxCombo<(hits+g.miss)/(g.miss+1)||
+                (core::HasMod(e.modFlags,core::PlayMod::SuddenDeath)&&g.miss)||
+                (core::HasMod(e.modFlags,core::PlayMod::Perfect)&&(g.good||g.bad||g.miss)))return {};
+            if(e.judgementVersion==core::kJudgementRulesVersion&&
+                std::abs(e.accuracyPercent-g.AccuracyPercent())>1e-9)return {};
+            e.rankApproved=v.at("rankApproved").get<bool>();
+            if(!result.items.empty()){
+                const auto& p=result.items.back();
+                if(std::make_tuple(-p.performanceVersion,-p.pp,-p.accuracyPercent,p.attemptId)>=
+                    std::make_tuple(-e.performanceVersion,-e.pp,-e.accuracyPercent,e.attemptId))return {};
+            }
+            result.items.push_back(std::move(e));
+        }
+        const auto& next=j.at("next");
+        if(!next.is_null()){
+            result.next=next.get<std::string>();
+            if(result.items.size()!=HistoryPageSize||result.next!=result.items.back().attemptId)return {};
+        }
+        return result;
+    }catch(const Json::exception&){return {};}
+}
+HistoryResult ReadHistory(const net::HttpResult& response,std::string_view after){
+    if(response.error==net::HttpError::Cancelled)return {FetchStatus::Cancelled,{}};
+    if(response.error!=net::HttpError::None)return {FetchStatus::TransportFailed,{}};
+    switch(response.status){
+    case 401:case 403:return {FetchStatus::Unauthorized,{}};
+    case 404:return {FetchStatus::Unavailable,{}};
+    case 429:return {FetchStatus::RateLimited,{}};
+    case 200:{
+        auto page=ParseHistory(response,after);
+        return {page?FetchStatus::Success:FetchStatus::InvalidDescriptor,std::move(page)};
+    }
+    default:return {FetchStatus::TransportFailed,{}};
+    }
 }
 std::optional<VerifiedScore> ParseVerifiedScore(const net::HttpResult& response,
     const AttemptReceipt& attempt,std::size_t keys){

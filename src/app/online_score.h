@@ -1,8 +1,33 @@
 #pragma once
 #include "app/online_attempt.h"
+#include "app/online_catalog.h"
 #include "core/judgement.h"
 
 namespace locus::app::online {
+// A compact verified server history, independent of the local result store.
+inline constexpr std::size_t HistoryPageSize=50;
+inline constexpr std::size_t HistoryResponseLimit=1024*1024;
+struct HistoryEntry {
+    std::string attemptId, requestId, revisionId, title, artist, difficulty, verifiedAt;
+    int ratePercent=100, judgementVersion=0, difficultyVersion=0, performanceVersion=0;
+    core::ModFlags modFlags=0;
+    std::uint32_t modSeed=0;
+    double stars=0,pp=0,accuracyPercent=0;
+    int maxCombo=0;
+    core::GradeCounts grades;
+    bool rankApproved=false;
+};
+struct HistoryPage {
+    std::vector<HistoryEntry> items;
+    std::string next;
+};
+struct HistoryResult {
+    FetchStatus status=FetchStatus::TransportFailed;
+    std::optional<HistoryPage> page;
+};
+std::optional<std::string> HistoryPath(std::string_view after={});
+std::optional<HistoryPage> ParseHistory(const net::HttpResult&,std::string_view after={});
+HistoryResult ReadHistory(const net::HttpResult&,std::string_view after);
 struct VerifiedScore {
     std::string attemptId;
     core::GradeCounts grades;

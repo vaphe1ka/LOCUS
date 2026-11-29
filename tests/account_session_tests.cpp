@@ -108,6 +108,15 @@ public:
         return {SignInStatus::Success, Session{{c.wrongOwner ? "player-b" : "player-a", "Alpha"},
             {"access.b", "refresh.b", 120}, Clock::now() + 120s}};
     }
+    online::HistoryResult FetchHistory(const Session& current,std::string_view after,
+        const std::atomic_bool& cancel) override {
+        Check(current.player.id=="player-a"&&after.empty(),"history owner/cursor");
+        if(cancel.load())return {online::FetchStatus::Cancelled,{}};
+        online::HistoryPage page;
+        online::HistoryEntry row;row.title="Verified score";row.pp=12.0;
+        page.items.push_back(row);
+        return {online::FetchStatus::Success,std::move(page)};
+    }
     online::CatalogResult FetchCatalog(const Session& current,std::string_view after,
                                         const std::atomic_bool& cancel) override {
         Check(current.player.id=="player-a","catalog owner");
@@ -358,9 +367,16 @@ int main() {
     {
         Control c;
         SessionManager manager(std::make_unique<Backend>(c));
+        Check(!manager.BeginHistory(),"anonymous history");
         Check(!manager.BeginCatalog(),"anonymous catalog");
         Check(manager.BeginSignIn(),"login");
         Wait(manager,SessionPhase::SignedIn);
+        Check(!manager.BeginHistory(true),"history next without page");
+        Check(manager.BeginHistory(),"request history");
+        Until([&]{return manager.HistorySnapshot().phase==MapFetchPhase::Succeeded;},"history page");
+        const auto history=manager.HistorySnapshot();
+        Check(history.page&&history.playerId=="player-a"&&history.page->items.size()==1&&
+            history.page->items[0].pp==12.0&&!manager.BeginHistory(true),"owner-bound history");
         Check(!manager.BeginCatalog(true),"next without page");
         Check(manager.BeginCatalog(),"catalog");
         Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"catalog page");
@@ -377,7 +393,7 @@ int main() {
             !manager.BeginCatalogMapFetch(id,last.revision),"stale selection");
         Check(first.page->items[0].revisionId==id,"immutable previous page");
         manager.SignOut();
-        Check(!manager.CatalogSnapshot().page,"logout clears catalog");
+        Check(!manager.CatalogSnapshot().page&&!manager.HistorySnapshot().page,"logout clears catalog and history");
         Wait(manager,SessionPhase::SignedOut);
     }
     for(bool logout:{false,true}) {

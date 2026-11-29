@@ -846,8 +846,21 @@ int main(int argc, char** argv) {
                 ok &= Check(discardCommand.action==CatalogAction::QueueDiscard&&discardCommand.queueRevision==12&&
                     discardCommand.revisionId==entry.revisionId,"confirmed discard binds request");
             }
+            account::HistoryView history;
+            history.playerId="player-a";history.phase=account::MapFetchPhase::Succeeded;history.revision=15;
+            auto scores=std::make_shared<online::HistoryPage>();
+            online::HistoryEntry score;
+            score.title="<button>private score</button>";score.difficulty="Hard";score.pp=25;
+            score.accuracyPercent=100;score.maxCombo=3;score.verifiedAt="2026-11-29T10:00:00Z";
+            scores->items.push_back(score);history.page=scores;
+            presenter.Sync(session,catalog,fetch,{},"",queue,history);
+            presenter.Click(onlineDoc->GetElementById("online-show-history"));
+            auto* historyRows=onlineDoc->GetElementById("online-history-rows");
+            ok &= Check(presenter.TakeCommand().action==CatalogAction::HistoryFirst&&
+                historyRows&&historyRows->GetNumChildren()==1,"SCORES loads verified history");
             session.player.reset();session.phase=account::SessionPhase::SigningOut;++session.revision;
-            presenter.Sync(session,catalog,fetch,{},"",queue);
+            presenter.Sync(session,catalog,fetch,{},"",queue,history);
+            ok &= Check(historyRows&&historyRows->GetNumChildren()==0,"logout clears private score rows");
             ok &= Check(rows->GetNumChildren()==0&&download->HasAttribute("disabled")&&next->HasAttribute("disabled"),
                 "logout clears stale online page");
             session.player=account::Player{"player-b","Beta"};session.phase=account::SessionPhase::SignedIn;++session.revision;

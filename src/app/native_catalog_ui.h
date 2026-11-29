@@ -3,7 +3,7 @@
 #include <RmlUi/Core/ElementDocument.h>
 
 namespace locus::app {
-enum class CatalogAction { None, First, Next, CancelPage, Download, CancelMap, Play, RetryLaunch, CancelLaunch, QueueRefresh, QueueRetry, QueueDiscard };
+enum class CatalogAction { None, First, Next, CancelPage, Download, CancelMap, Play, RetryLaunch, CancelLaunch, QueueRefresh, QueueRetry, QueueDiscard, HistoryFirst, HistoryNext, HistoryCancel };
 struct CatalogCommand {
     CatalogAction action=CatalogAction::None;
     std::string revisionId;
@@ -21,12 +21,13 @@ public:
     void Attach(Rml::ElementDocument* document);
     bool Sync(const account::SessionView& session,const account::CatalogView& catalog,
               const account::MapFetchView& fetch,const account::LaunchView& launch={},
-              std::string_view playbackError={},const account::ReplayQueueView& queue={});
+              std::string_view playbackError={},const account::ReplayQueueView& queue={},const account::HistoryView& history={});
     void Click(Rml::Element* target);
     CatalogCommand TakeCommand();
 private:
     void Details();
     void QueueDetails();
+    void HistoryDetails();
     bool ClickQueue(Rml::Element* target,std::string_view action);
     void SyncMods(bool editable,bool frozen);
     bool ClickMod(Rml::Element* target,std::string_view action);
@@ -43,7 +44,10 @@ private:
     account::ReplayQueueView queue_;
     std::shared_ptr<const std::vector<account::ReplayQueueEntry>> queueRows_;
     std::string queueSelected_,confirmDiscard_;
-    bool queueOpen_=false,queueEditable_=false;
+    bool queueOpen_=false,queueEditable_=false,historyOpen_=false;
+    account::HistoryView history_;
+    std::shared_ptr<const online::HistoryPage> historyRows_;
+    std::uint64_t historyRevision_=~std::uint64_t(0);
     std::uint64_t queueRevision_=~std::uint64_t(0);
     std::uint64_t sessionRevision_=~std::uint64_t(0), catalogRevision_=~std::uint64_t(0),
         fetchRevision_=~std::uint64_t(0), launchRevision_=~std::uint64_t(0);
