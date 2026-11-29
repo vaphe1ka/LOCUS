@@ -332,7 +332,9 @@ void NativeCatalogUi::ProfileDetails(bool available){
     disable("online-show-profile",!available);
     disable("online-profile-refresh",!available||!profileOpen_||profileTarget_.empty());
     disable("online-profile-cancel",!busy);
-    disable("online-profile-back",!available||!profileFromBoard_);
+    disable("online-profile-back",!available||!profileFromBoard_||selected_.empty());
+    if(auto* back=document_->GetElementById("online-profile-back"))
+        back->SetProperty("display",profileFromBoard_?"block":"none");
     auto profile=profileOpen_&&profile_.targetId==profileTarget_?profile_.profile:nullptr;
     if(profileRows_!=profile){
         profileRows_=std::move(profile);

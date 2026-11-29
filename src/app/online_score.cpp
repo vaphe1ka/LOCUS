@@ -1,6 +1,7 @@
 #include "app/online_score.h"
 #include "core/utf8.h"
 #include <set>
+#include <algorithm>
 #include <tuple>
 #include "core/strict_json.h"
 #include <cmath>

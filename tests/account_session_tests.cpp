@@ -83,6 +83,8 @@ struct Control {
     std::atomic_int catalogCalls{0};
     bool blockCatalog=false;
     bool blockLeaderboard=false,rankedCatalog=false;
+    bool blockProfile=false,wrongProfile=false;
+    std::atomic_bool profileEntered{false},profileRelease{false};
     std::atomic_bool leaderboardEntered{false},leaderboardRelease{false};
     std::atomic_int leaderboardCalls{0};
     online::FetchStatus catalogStatus=online::FetchStatus::Success;
@@ -134,6 +136,15 @@ public:
     }
     void publicationRecord(const online::PublicationRequest& request,bool upload) {
         c.publicationRequests.push_back(request);c.publicationUploads.push_back(upload);
+    }
+    online::ProfileResult FetchProfile(const Session& current,std::string_view id,const std::atomic_bool&) override {
+        Check(current.player.id=="player-a","profile requesting owner");
+        c.profileEntered=true;
+        while(c.blockProfile&&!c.profileRelease.load())std::this_thread::sleep_for(1ms);
+        online::PublicProfile p;
+        p.id=c.wrongProfile?"20000000-0000-0000-0000-000000000099":std::string(id);
+        p.displayName="Beta";p.createdAt="2026-01-01T00:00:00Z";p.performanceVersion=1;
+        return {online::FetchStatus::Success,std::move(p)};
     }
     online::LeaderboardResult FetchLeaderboard(const Session& current,std::string_view id,const std::atomic_bool&) override {
         Check(current.player.id=="player-a","leaderboard owner");
@@ -468,6 +479,37 @@ int main() {
         manager.SignOut();
         Check(!manager.CatalogSnapshot().page&&!manager.HistorySnapshot().page,"logout clears catalog and history");
         Wait(manager,SessionPhase::SignedOut);
+    }
+    for(int mode:{0,1,2,3}){
+        Control c;c.blockProfile=mode==1||mode==2;c.wrongProfile=mode==3;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(!manager.BeginProfile(id),"anonymous profile");
+        Check(manager.BeginSignIn(),"profile login");
+        Wait(manager,SessionPhase::SignedIn);
+        Check(!manager.BeginProfile("../bad"),"invalid profile target");
+        Check(manager.BeginProfile(id),"profile request");
+        Until([&]{return c.profileEntered.load();},"profile started");
+        if(mode==1){
+            Check(!manager.BeginCatalog()&&!manager.BeginHistory()&&!manager.BeginProfile(id),"exclusive profile");
+            manager.CancelProfile();c.profileRelease=true;
+            Until([&]{return manager.ProfileSnapshot().phase==MapFetchPhase::Cancelled;},"profile cancelled");
+            Check(!manager.ProfileSnapshot().profile,"cancelled profile ignored");
+        }else if(mode==2){
+            manager.SignOut();
+            Check(!manager.ProfileSnapshot().profile&&manager.ProfileSnapshot().targetId.empty(),"logout clears profile");
+            c.profileRelease=true;
+            Wait(manager,SessionPhase::SignedOut);
+            Check(!manager.ProfileSnapshot().profile,"late profile ignored");
+        }else if(mode==3){
+            Until([&]{return manager.ProfileSnapshot().phase==MapFetchPhase::Failed;},"wrong profile rejected");
+            Check(manager.ProfileSnapshot().status==online::FetchStatus::InvalidDescriptor&&
+                !manager.ProfileSnapshot().profile,"profile identity mismatch");
+        }else{
+            Until([&]{return manager.ProfileSnapshot().phase==MapFetchPhase::Succeeded;},"profile fetched");
+            const auto profile=manager.ProfileSnapshot();
+            Check(profile.playerId=="player-a"&&profile.targetId==id&&profile.profile&&
+                profile.profile->displayName=="Beta"&&profile.profile->id==id,"owner and target scoped profile");
+        }
     }
     for(int mode:{0,1,2}){
         Control c;c.rankedCatalog=true;c.blockLeaderboard=mode!=0;
