@@ -24,6 +24,8 @@ struct EditorSetRequest {
     std::filesystem::path chart;
     bool discardsDraft = false;
     int previewMs = 0;
+    std::vector<std::filesystem::path> importPaths;
+    bool halfSpeed = false;
 };
 bool EditorSetNeedsConfirmation(const EditorSetRequest& request) noexcept;
 // Parse a whole-millisecond Song Set preview position without touching the chart.
@@ -44,8 +46,6 @@ struct EditorSetPickers {
     ImportPickResult (*chooseImport)();
     MusicPickResult (*chooseExport)(const std::wstring&);
     MusicPickResult (*chooseBackground)() = nullptr;
-    MusicPickResult (*chooseTaiko)() = ChooseTaikoFile;
-    TaikoGridChoice (*chooseTaikoGrid)() = ChooseTaikoGrid;
 };
 
 class EditorSetController {
@@ -82,7 +82,7 @@ public:
     const EditorSetRequest* Pending() const noexcept {
         return pending_ ? &*pending_ : nullptr;
     }
-    void Confirm(bool approve, bool cancel);
+    void Confirm(bool approve, bool cancel, bool alternate = false);
     void CancelPending() noexcept { pending_.reset(); }
 
 private:

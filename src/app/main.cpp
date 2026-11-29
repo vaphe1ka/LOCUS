@@ -295,7 +295,7 @@ int main(int argc, char** argv) try {
     locus::app::EditorSetController editorSet{
         {library, editorFiles, editor, editorUi, editorChartPath,
          editorStatus, libraryUi, menuStatus},
-        {locus::app::ChooseLibraryImportFiles,
+        {locus::app::ChooseEditorImportFiles,
          locus::app::ChooseSongSetExportFile,
          locus::app::ChooseSongBackgroundFile}
     };
@@ -892,12 +892,14 @@ int main(int argc, char** argv) try {
                 const bool save = editorChoice == ConfirmationChoice::Save;
                 bool approve = editorChoice == ConfirmationChoice::Approve;
                 const bool cancel = editorChoice == ConfirmationChoice::Cancel;
-                if (save) {
+                const bool gridChoice = editorSet.Pending()->action ==
+                    locus::app::EditorSetAction::ImportTaiko;
+                if (save && !gridChoice) {
                     double saveNow = MonotonicSeconds();
                     approve = editorFiles.SaveAll(saveNow);
                 }
                 input = FrameInput{}; // No actions beneath a modal confirmation.
-                editorSet.Confirm(approve, cancel);
+                editorSet.Confirm(approve, cancel, save && gridChoice);
                 editorChoice = ConfirmationChoice::None; // one dialog owns one decision
             }
         }

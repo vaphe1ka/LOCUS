@@ -55,7 +55,6 @@
       <div id="editor-set-manage"><button data-action="set-bg"><span class="button-label">ADD BACKGROUND</span></button>
         <button data-action="set-remove-bg"><span class="button-label">REMOVE BG</span></button>
         <button data-action="set-import"><span class="button-label">IMPORT</span></button>
-        <button data-action="set-import-taiko"><span class="button-label">IMPORT TAIKO</span></button>
         <button data-action="set-export"><span class="button-label">EXPORT</span></button>
         <button id="editor-publish" data-action="set-publish" disabled="disabled"><span id="editor-publish-label" class="button-label">PUBLISH</span></button>
         <button data-action="set-folder"><span class="button-label">OPEN FOLDER</span></button>

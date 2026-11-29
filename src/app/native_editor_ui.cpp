@@ -487,7 +487,6 @@ void NativeEditorUi::ProcessEvent(Rml::Event& event) {
     } else if (action == "set-new") input_->editor.setRequest = EditorSetAction::NewDifficulty;
     else if (action == "set-duplicate") input_->editor.setRequest = EditorSetAction::Duplicate;
     else if (action == "set-import") input_->editor.setRequest = EditorSetAction::Import;
-    else if (action == "set-import-taiko") input_->editor.setRequest = EditorSetAction::ImportTaiko;
     else if (action == "set-export") input_->editor.setRequest = EditorSetAction::Export;
     else if (action == "set-publish") input_->editor.setRequest = EditorSetAction::Publish;
     else if (action == "set-delete-chart") input_->editor.setRequest = EditorSetAction::DeleteDifficulty;

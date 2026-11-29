@@ -401,12 +401,15 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
                 editorSetPending->action == locus::app::EditorSetAction::DeleteSongSet;
             const bool deleteDifficulty =
                 editorSetPending->action == locus::app::EditorSetAction::DeleteDifficulty;
-            const char* heading = wholeSet ? "DELETE ENTIRE SONG SET?"
+            const bool gridChoice=editorSetPending->action==locus::app::EditorSetAction::ImportTaiko;
+            const char* heading = gridChoice ? "TAIKO DIRECTION GRID"
+                                : wholeSet ? "DELETE ENTIRE SONG SET?"
                                 : deleteDifficulty ? "DELETE THIS DIFFICULTY?"
                                 : "UNSAVED CHART CHANGES";
             DrawTextLabel(font, heading, {170.0f, 175.0f}, 29.0f,
                           Color{244, 206, 143, 255});
-            DrawTextLabel(font, wholeSet
+            DrawTextLabel(font, gridChoice ? "CHOOSE DIRECTION GRID - HIT TIMES STAY UNCHANGED"
+                          : wholeSet
                           ? "SONG, AUDIO AND ALL CHARTS GO TO TRASH"
                           : deleteDifficulty
                           ? "SELECTED CHART GOES TO RECOVERABLE TRASH"
@@ -417,10 +420,10 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
                 DrawTextLabel(font, "WARNING: UNSAVED EDITS WILL BE LOST",
                               {195.0f, 281.0f}, 18.0f,
                               Color{239, 161, 146, 255});
-            if (editorSetPending->discardsDraft) {
-                DrawUiButton(font, kEditorSaveDraftButton, "S / SAVE FIRST",
+            if (gridChoice || editorSetPending->discardsDraft) {
+                DrawUiButton(font, kEditorSaveDraftButton, gridChoice?"S / HALF SPEED":"S / SAVE FIRST",
                              MenuButtonStyle({130, 226, 215, 255}));
-                DrawUiButton(font, kEditorDiscardDraftButton, "Y / DISCARD",
+                DrawUiButton(font, kEditorDiscardDraftButton, gridChoice?"Y / AUTOMATIC":"Y / DISCARD",
                              MenuButtonStyle({235, 156, 156, 255}));
                 DrawUiButton(font, kEditorCancelDraftButton, "N / CANCEL",
                              MenuButtonStyle({155, 178, 216, 255}));

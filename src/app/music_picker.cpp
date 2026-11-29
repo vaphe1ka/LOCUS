@@ -55,7 +55,7 @@ MusicPickResult ChooseLocalMusicFile() {
                     L"WAV (*.wav)\0*.wav\0MP3 (*.mp3)\0*.mp3\0\0");
 }
 
-ImportPickResult ChooseLibraryImportFiles() {
+static ImportPickResult ChooseImportFiles(bool osu) {
 #ifdef _WIN32
     // Explorer returns either one full path or a directory followed by a
     // NUL-delimited list of filenames. Other pickers remain single-select.
@@ -66,7 +66,11 @@ ImportPickResult ChooseLibraryImportFiles() {
     dialog.lpstrFile=buffer.data();
     dialog.nMaxFile=static_cast<DWORD>(buffer.size());
     dialog.lpstrTitle=L"LOCUS - Import Charts or Song Sets";
-    dialog.lpstrFilter=L"LOCUS files (*.locuspack;*.locus.json;*.json)\0"
+    dialog.lpstrFilter=osu
+        ? L"Supported files (*.locuspack;*.json;*.osu;*.osz)\0*.locuspack;*.json;*.osu;*.osz\0"
+          L"osu! files (*.osu;*.osz)\0*.osu;*.osz\0"
+          L"LOCUS files (*.locuspack;*.json)\0*.locuspack;*.json\0\0"
+        : L"LOCUS files (*.locuspack;*.locus.json;*.json)\0"
                        L"*.locuspack;*.locus.json;*.json\0"
                        L"Song Set (*.locuspack)\0*.locuspack\0"
                        L"Chart (*.locus.json;*.json)\0*.locus.json;*.json\0\0";
@@ -90,31 +94,13 @@ ImportPickResult ChooseLibraryImportFiles() {
     }
     return result;
 #else
+    (void)osu;
     return {{},"File picker requires Windows.",false};
 #endif
 }
 
-MusicPickResult ChooseTaikoFile() {
-    return PickFile(L"LOCUS - Import osu!taiko difficulty",
-                    L"osu! beatmap (*.osu)\0*.osu\0\0");
-}
-
-TaikoGridChoice ChooseTaikoGrid() {
-#ifdef _WIN32
-    const int choice = MessageBoxW(GetActiveWindow(),
-        L"Choose the direction grid. All original hit times are preserved.\n\n"
-        L"Yes: automatic (shortest non-triplet interval)\n"
-        L"No: half speed (twice the grid interval)\n"
-        L"Cancel: do not import",
-        L"LOCUS - Taiko direction grid", MB_YESNOCANCEL | MB_ICONQUESTION);
-    if (choice == IDYES) return TaikoGridChoice::Automatic;
-    if (choice == IDNO) return TaikoGridChoice::HalfSpeed;
-    if (choice == IDCANCEL) return TaikoGridChoice::Cancel;
-    return TaikoGridChoice::Unavailable;
-#else
-    return TaikoGridChoice::Unavailable;
-#endif
-}
+ImportPickResult ChooseLibraryImportFiles() { return ChooseImportFiles(false); }
+ImportPickResult ChooseEditorImportFiles() { return ChooseImportFiles(true); }
 
 MusicPickResult ChooseChartFile() {
     return PickFile(L"LOCUS - Open a Chart JSON",

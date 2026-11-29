@@ -12,7 +12,7 @@
 #include "core/chart_editor.h"
 #include "core/utf8.h"
 #include "core/osu_taiko.h"
-#include <fstream>
+#include "app/osu_set_import.h"
 
 #include <algorithm>
 #include <cmath>
@@ -54,6 +54,15 @@ std::string FieldValue(const EditorSetView& view, EditorSetField field) {
     return "";
 }
 
+std::wstring ImportExtension(const fs::path& path) {
+    auto ext=path.extension().wstring();
+    for (auto& c:ext) if (c>=L'A' && c<=L'Z') c+=L'a'-L'A';
+    return ext;
+}
+bool IsOsuImport(const fs::path& path) {
+    const auto ext=ImportExtension(path);
+    return ext==L".osu" || ext==L".osz";
+}
 bool ReplacesDraft(EditorSetAction action) {
     // Opening a different document is checked separately by identity.
     return action == EditorSetAction::NewDifficulty ||
@@ -691,16 +700,17 @@ void EditorSetController::Request(EditorSetAction action) {
     Execute(request);
 }
 
-void EditorSetController::Confirm(bool approve, bool cancel) {
+void EditorSetController::Confirm(bool approve, bool cancel, bool alternate) {
     if (!pending_) return;
     if (cancel) {
         pending_.reset();
         Notice("ACTION CANCELED; YOUR CHART IS UNCHANGED");
         return;
     }
-    if (!approve) return;
-    const EditorSetRequest saved = *pending_;
+    if (!approve && !alternate) return;
+    EditorSetRequest saved = std::move(*pending_);
     pending_.reset();
+    if (saved.action == EditorSetAction::ImportTaiko) saved.halfSpeed = alternate;
     Execute(saved);
 }
 
@@ -860,76 +870,73 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
                 : "SONG SET EXPORTED");
             return true;
         }
-        case EditorSetAction::ImportTaiko: {
-            if (!song || !pickers_.chooseTaiko || !pickers_.chooseTaikoGrid) {
-                error="Save the Song Set first; taiko import requires shared audio.";
-                break;
-            }
-            const auto picked=pickers_.chooseTaiko();
-            if (picked.canceled) return true;
-            if (picked.path.empty()) {
-                error=picked.error.empty()?"No osu! file selected.":picked.error;
-                break;
-            }
-            std::ifstream file(fs::path(picked.path),std::ios::binary | std::ios::ate);
-            const auto size=file.tellg();
-            if (!file || size<0 || size>static_cast<std::streamoff>(core::kMaxTaikoFileBytes)) {
-                error="Cannot read osu! file or file exceeds size limit."; break;
-            }
-            std::string contents(static_cast<std::size_t>(size),'\0');
-            file.seekg(0);
-            if (!file.read(contents.data(),static_cast<std::streamsize>(contents.size()))) {
-                error="Cannot read osu! file."; break;
-            }
-            core::TaikoBeatmap source;
-            if (!core::ParseOsuTaiko(contents,source,error)) break;
-            const auto choice=pickers_.chooseTaikoGrid();
-            if (choice==TaikoGridChoice::Cancel) return true;
-            if (choice==TaikoGridChoice::Unavailable) {
-                error="Taiko grid dialog unavailable."; break;
-            }
-            core::LoadedChart chart;
-            if (!core::ConvertOsuTaiko(source,choice==TaikoGridChoice::HalfSpeed
-                ?core::TaikoGrid::HalfSpeed:core::TaikoGrid::Automatic,chart,error)) break;
-            const auto audio=song->audioFile;
-            fs::path installed;
-            if (!ctx_.library.CreateDifficulty(audio,chart,installed,error,folder)) break;
-            int si=-1,di=-1;
-            if (ctx_.library.FindChart(installed,si,di)) {
-                ctx_.ui.setSelectedId=ctx_.library.Songs()[si].charts[di].metadata.difficultyId;
-                ctx_.ui.setupDraftSelected=false;
-            }
-            Notice("TAIKO DIFFICULTY IMPORTED - "+std::to_string(source.notes.size())+" NOTES");
-            return true;
-        }
         case EditorSetAction::Import: {
-            if (!pickers_.chooseImport) { error = "Import file dialog unavailable."; break; }
-            const auto picked = pickers_.chooseImport();
+            if (!pickers_.chooseImport) { error="Import file dialog unavailable."; break; }
+            const auto picked=pickers_.chooseImport();
             if (picked.canceled) return true;
             if (picked.paths.empty()) {
-                error=picked.error.empty()?"No file selected.":picked.error;
-                break;
+                error=picked.error.empty()?"No file selected.":picked.error; break;
             }
+            EditorSetRequest next=request;
+            next.importPaths=picked.paths;
+            next.action=EditorSetAction::ImportTaiko;
+            if (std::any_of(picked.paths.begin(),picked.paths.end(),IsOsuImport)) {
+                pending_=std::move(next);
+                return true;
+            }
+            return Execute(next);
+        }
+        case EditorSetAction::ImportTaiko: {
+            const auto grid=request.halfSpeed?core::TaikoGrid::HalfSpeed:core::TaikoGrid::Automatic;
             const bool hadSet=song!=nullptr;
-            const auto batch=ctx_.library.ImportFiles(picked.paths,hadSet?folder:fs::path{});
-            for (const auto& item : batch.files)
-                if (!item.indexed) std::cerr << "IMPORT: " << item.source.u8string()
-                                            << ": " << item.error << '\n';
-            if (!hadSet && !ctx_.files.AnyDirty()) {
-                // Preserve an existing editor session; only a clean draft
-                // may open one of the newly imported charts.
-                for (const auto& item : batch.files) {
-                    if (!item.indexed) continue;
-                    fs::path chart=item.installed;
+            const auto targetAudio=hadSet?song->audioFile:fs::path{};
+            std::vector<fs::path> native;
+            LibraryImportBatch batch;
+            for (const auto& source:request.importPaths) {
+                const auto ext=ImportExtension(source);
+                if (!IsOsuImport(source)) { native.push_back(source); continue; }
+                LibraryImportResult item;
+                item.source=source;
+                item.package=ext==L".osz" || !hadSet;
+                if (item.package) {
+                    item.indexed=ctx_.library.ImportOsuSet(source,grid,item.installed,item.error);
+                } else {
+                    core::TaikoBeatmap map;
+                    core::LoadedChart chart;
+                    if (ReadOsuTaikoFile(source,map,item.error) &&
+                        core::ConvertOsuTaiko(map,grid,chart,item.error))
+                        item.indexed=ctx_.library.CreateDifficulty(targetAudio,chart,item.installed,item.error,folder);
+                }
+                batch.files.push_back(std::move(item));
+            }
+            if (!native.empty()) {
+                auto ordinary=ctx_.library.ImportFiles(native,hadSet?folder:fs::path{});
+                for (auto& item:ordinary.files) batch.files.push_back(std::move(item));
+            }
+            // Never discard a dirty workspace just to show an imported set.
+            if (!ctx_.files.AnyDirty()) {
+                for (const auto& item:batch.files) {
+                    if (!item.indexed || (hadSet && !(item.package && IsOsuImport(item.source)))) continue;
+                    auto candidate=item.installed;
                     if (item.package) {
-                        const auto* imported=FindSet(ctx_.library,item.installed);
-                        if (!imported || imported->charts.empty()) continue;
-                        chart=imported->charts.front().file;
+                        const auto* set=FindSet(ctx_.library,item.installed);
+                        if (!set || set->charts.empty()) continue;
+                        candidate=set->charts.front().file;
                     }
-                    if (ctx_.files.OpenFromLibrary(chart.wstring(),error))
-                        ctx_.ui.tab=EditorTab::Set;
+                    if (ctx_.files.OpenFromLibrary(candidate.wstring(),error)) ctx_.ui.tab=EditorTab::Set;
                     else { Notice(batch.Summary()+"; OPEN FAILED: "+error,true); return false; }
                     break;
+                }
+            }
+            for (const auto& item:batch.files) {
+                if (!item.indexed) std::cerr<<"IMPORT: "<<item.source.u8string()<<": "<<item.error<<'\n';
+                if (item.indexed && !item.package && IsOsuImport(item.source) && hadSet) {
+                    int si=-1,di=-1;
+                    if (ctx_.library.FindChart(item.installed,si,di) &&
+                        ctx_.files.ActiveSetFolder()==folder) {
+                        ctx_.ui.setSelectedId=ctx_.library.Songs()[si].charts[di].metadata.difficultyId;
+                        ctx_.ui.setupDraftSelected=false;
+                    }
                 }
             }
             Notice(batch.Summary(),batch.ImportedCount()!=batch.files.size());

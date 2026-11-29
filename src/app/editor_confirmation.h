@@ -12,6 +12,15 @@ inline ConfirmationView EditorConfirmationView(const EditorSetRequest* set,
     ConfirmationView view;
     if (!set && !closePane && leave == EditorPending::None) return view;
     view.visible = true;
+    if (set && set->action == EditorSetAction::ImportTaiko) {
+        view.heading="TAIKO DIRECTION GRID";
+        view.message="Automatic uses the shortest non-triplet interval. Half speed doubles the interval. All hit times are preserved.";
+        view.canSave=true; // shared third-choice slot; no document save
+        view.approveLabel="Y / AUTOMATIC";
+        view.saveLabel="S / HALF SPEED";
+        view.cancelLabel="N / CANCEL";
+        return view;
+    }
     view.canSave = !set || set->discardsDraft;
     view.approveLabel = view.canSave ? "Y / DISCARD" : "Y / CONFIRM";
     if (set && set->action == EditorSetAction::DeleteSongSet) {

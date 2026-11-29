@@ -181,7 +181,7 @@ required.
 
 ## Import osu!taiko difficulty
 
-In a saved Song Set, choose **IMPORT TAIKO** and select one native mode-1
+In a saved Song Set, choose **IMPORT** and select one native mode-1
 `.osu` file for the same audio. Choose automatic or half-speed direction
 grid (double the inferred eighth-note interval). The importer uses original
 uninherited timing points as independent virtual 4/4 anchors, detects the
@@ -208,3 +208,10 @@ references are rejected. Only WAV/MP3 and PNG/JPEG are supported. The archive
 is bounded and only referenced assets are materialized under fixed safe names.
 Publication is atomic after package validation. Loose osu files can also be
 converted to a new set using their sibling audio and background files.
+
+
+The editor's single IMPORT dialog accepts native JSON, locuspack, osu and osz.
+The common LOCUS modal offers one grid choice for all selected osu! files.
+A loose osu map adds a difficulty to the current saved set; otherwise it
+creates a new set with sibling assets. OSZ always creates a new set. Clean
+editors open the imported osu! set; dirty workspaces are preserved.
