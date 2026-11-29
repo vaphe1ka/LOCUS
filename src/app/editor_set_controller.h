@@ -56,6 +56,11 @@ public:
     EditorSetView View() const { return FrameView(); }
     void HandleControls(const EditorControls& input);
     void Request(EditorSetAction action);
+    using PublishAction=std::function<void(const std::filesystem::path&,const std::string&,const std::string&)>;
+    void SetPublishAction(PublishAction action){publishAction_=std::move(action);}
+    void SetPublicationPresentation(const std::string& status,const std::string& button,bool enabled){
+        publicationStatus_=status;publicationButton_=button;publicationEnabled_=enabled;
+    }
     // The native SET panel and legacy authoring handler share one validated
     // metadata publication path. The identity prevents stale-focus writes.
     bool CommitMetadata(EditorSetField field, const std::string& value,
@@ -95,6 +100,9 @@ private:
     EditorSetContext ctx_;
     EditorSetPickers pickers_;
     std::optional<EditorSetRequest> pending_;
+    PublishAction publishAction_;
+    std::string publicationStatus_,publicationButton_="PUBLISH";
+    bool publicationEnabled_=false;
 };
 
 } // namespace locus::app

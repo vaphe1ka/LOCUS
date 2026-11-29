@@ -1,6 +1,7 @@
 #include "app/async_player_summary.h"
 #include "app/player_profile.h"
 #include "app/account_session.h"
+#include "app/editor_publication.h"
 #include "app/account_view.h"
 #include "core/route.h"
 #include "core/judgement.h"
@@ -411,6 +412,10 @@ int main(int argc, char** argv) try {
         }
     }
 #endif
+    locus::app::EditorPublication editorPublication(userData/"PublicationStaging");
+    editorSet.SetPublishAction([&](const auto& folder,const auto& id,const auto& title){
+        editorPublication.Click(onlineAccount.get(),library.Root(),folder,id,title);
+    });
     locus::app::RunKey playedRunKey;
     std::string playedGameplayRevision;
     std::string playedSongTitle = "BUILT-IN DEMO";
@@ -443,6 +448,8 @@ int main(int argc, char** argv) try {
     };
 
     while (state.running) {
+        editorPublication.Tick(onlineAccount.get());
+        if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled());
         if (state.screen==Screen::Home || state.screen==Screen::Profile)
             playerSummary.Update(homeUi.profile);
         std::string onlineResultStatus;

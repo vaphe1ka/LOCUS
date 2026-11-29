@@ -210,6 +210,7 @@ include(cmake/application_targets.cmake)
 
 add_executable(locus
     src/app/main.cpp
+    src/app/editor_publication.cpp
     src/app/app_smoke_checks.cpp
     src/app/app_frame_renderer.cpp
     src/app/image_asset_texture.cpp

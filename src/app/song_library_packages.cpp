@@ -32,12 +32,16 @@ bool SongLibrary::ExportPackage(const fs::path& setFolder,
         error = "Choose an installed managed Song Set to export.";
         return false;
     }
+    return ExportSavedSongSet(root_,setFolder,selected->id,archive,error);
+}
+
+bool ExportSavedSongSet(const fs::path& libraryRoot,const fs::path& setFolder,
+    const std::string& expectedSetId,const fs::path& archive,std::string& error) {
     std::error_code ec;
-    const fs::path root = fs::canonical(root_, ec);
+    const fs::path root = fs::canonical(libraryRoot, ec);
     if (ec) { error = "Cannot access Songs folder."; return false; }
     FolderWriteLock libraryLock, setLock;
-    if (!libraryLock.Acquire(root, error) ||
-        !setLock.Acquire(setFolder, error)) return false;
+    if (!libraryLock.Acquire(root, error)) return false;
     // Export is a read-only snapshot of the saved Song Set, not a
     // mutation based on cached chart metadata. Enumerate and validate
     // the authoritative files while holding the same locks as writers.
@@ -46,10 +50,11 @@ bool SongLibrary::ExportPackage(const fs::path& setFolder,
         error="Song Set resolves outside the library.";
         return false;
     }
+    if (!setLock.Acquire(folder,error)) return false;
     SongSetManifest published;
     if (!LoadSongSetManifest(folder / L"set.locus.json",published,error))
         return false;
-    if (published.id!=selected->id) {
+    if (published.id!=expectedSetId) {
         error="Song Set identity changed on disk; refresh before exporting.";
         return false;
     }

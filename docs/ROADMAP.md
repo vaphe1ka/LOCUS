@@ -90,7 +90,8 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [ ] Complete the remaining [private stand](../infra/dev/README.md) manual acceptance cases.
 - [x] Native bounded file-backed HTTPS upload transport for map publication.
 - [x] Native authenticated map publication request/status contract and account-worker operation, same-request reconciliation.
-- [ ] Editor publication action, immutable archive preparation, status UI and private upload opt-in.
+- [x] Native editor SET publication action, background saved-set export, status polling and explicit private upload opt-in.
+- [ ] Physically test publication from editor, catalog delivery and a second account; durable publication recovery after restart.
 - [x] Private authenticated verified-score history API with best-first keyset pagination.
 - [x] Native ONLINE / SCORES tab with authenticated verified-score pages.
 - [ ] Aggregate online profile and leaderboard UI before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,

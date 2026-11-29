@@ -128,6 +128,9 @@ const EditorSetView& EditorSetController::FrameView() const {
         cache.selected=ui.setSelected;
         cache.firstVisible=ui.setFirstVisible;
     }
+    cache.view.publicationStatus=publicationStatus_;
+    cache.view.publicationButton=publicationButton_;
+    cache.view.publicationEnabled=publicationEnabled_;
     return cache.view;
 }
 
@@ -845,6 +848,14 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
         case EditorSetAction::Restore: {
             if (!ctx_.library.RestoreLastDeleted(error)) break;
             Notice("LAST DELETED ITEM RESTORED");
+            return true;
+        }
+        case EditorSetAction::Publish: {
+            if (!song || !publishAction_) {error="Online publication unavailable.";break;}
+            if (ctx_.files.AnyDirty() || ctx_.chartPath.empty()) {
+                error="Save all difficulties before publishing.";break;
+            }
+            publishAction_(folder,song->id,song->title);
             return true;
         }
         case EditorSetAction::Export: {

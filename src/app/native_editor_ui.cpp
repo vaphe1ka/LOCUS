@@ -200,6 +200,12 @@ void NativeEditorUi::Sync(const EditorUiState& ui, const std::string& title,
             selectedInstalled || setView->newDifficultyDraft);
         SetText("editor-set-hint", setView->managed ? "" :
                 "ATTACH AUDIO, THEN OPEN THE DRAFT TO CREATE THE SET");
+        SetText("editor-publication-status",setView->publicationStatus);
+        SetText("editor-publish-label",setView->publicationButton);
+        if(auto* button=document_->GetElementById("editor-publish")){
+            if(setView->managed&&setView->publicationEnabled)button->RemoveAttribute("disabled");
+            else button->SetAttribute("disabled","");
+        }
         SetText("editor-attach-audio", setView->hasAudio ? "AUDIO LOADED / CHANGE" : "ATTACH AUDIO");
         SetText("editor-audio-name", setView->audioName.empty() && draft
             ? draft->Data().audioPath : setView->audioName);
@@ -479,6 +485,7 @@ void NativeEditorUi::ProcessEvent(Rml::Event& event) {
     else if (action == "set-duplicate") input_->editor.setRequest = EditorSetAction::Duplicate;
     else if (action == "set-import") input_->editor.setRequest = EditorSetAction::Import;
     else if (action == "set-export") input_->editor.setRequest = EditorSetAction::Export;
+    else if (action == "set-publish") input_->editor.setRequest = EditorSetAction::Publish;
     else if (action == "set-delete-chart") input_->editor.setRequest = EditorSetAction::DeleteDifficulty;
     else if (action == "set-delete-set") input_->editor.setRequest = EditorSetAction::DeleteSongSet;
     else if (action == "set-restore") input_->editor.setRequest = EditorSetAction::Restore;

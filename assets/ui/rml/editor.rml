@@ -56,8 +56,10 @@
         <button data-action="set-remove-bg"><span class="button-label">REMOVE BG</span></button>
         <button data-action="set-import"><span class="button-label">IMPORT</span></button>
         <button data-action="set-export"><span class="button-label">EXPORT</span></button>
+        <button id="editor-publish" data-action="set-publish" disabled="disabled"><span id="editor-publish-label" class="button-label">PUBLISH</span></button>
         <button data-action="set-folder"><span class="button-label">OPEN FOLDER</span></button>
         <button data-action="set-restore"><span class="button-label">RESTORE</span></button></div>
+      <div id="editor-publication-status" class="editor-setup-caption"></div>
     </div>
     <div id="editor-set-audio" class="editor-set-panel">
       <div class="editor-set-title">AUDIO &amp; TIMING</div>

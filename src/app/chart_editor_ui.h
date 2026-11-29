@@ -89,7 +89,7 @@ enum class EditorTab { Route, Audio, Field, Set };
 enum class EditorSetAction {
     None, Open, NewDifficulty, Duplicate, Import, Export,
     DeleteDifficulty, DeleteSongSet, Restore,
-    AttachBackground, RemoveBackground, SetPreviewExact, OpenFolder
+    AttachBackground, RemoveBackground, SetPreviewExact, OpenFolder, Publish
 };
 struct EditorComparisonOption {
     std::filesystem::path file;
@@ -102,6 +102,8 @@ struct EditorComparisonOption {
 };
 
 struct EditorSetView {
+    std::string publicationStatus,publicationButton="PUBLISH";
+    bool publicationEnabled=false;
     bool managed = false;
     bool newDifficultyDraft = false;
     bool hasAudio = false;

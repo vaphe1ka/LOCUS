@@ -17,6 +17,11 @@ namespace locus::app {
 // changes and application restarts. On Windows: %LOCALAPPDATA%/LOCUS.
 std::filesystem::path UserDataDirectory();
 
+// Disk-only export of an explicitly selected saved set. Safe to call
+// off the frame thread: no borrowed catalog or editor state.
+bool ExportSavedSongSet(const std::filesystem::path& root,const std::filesystem::path& setFolder,
+    const std::string& expectedSetId,const std::filesystem::path& archive,std::string& error);
+
 // UI-facing catalog record, owned independently of the heavy gameplay payload.
 // This boundary allows lazy chart loading without redesigning menu presenters.
 struct LibraryChartMetadata {
