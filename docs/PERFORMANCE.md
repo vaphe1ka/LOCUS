@@ -22,7 +22,7 @@ skin, combo and UR do not add PP. The short-chart factor saturates at 200
 physical presses; the difficulty estimator itself still measures sustained
 strain. All-miss results yield zero. Partial, assisted, failed and
 unsupported-rule attempts do not qualify; the built-in demo is excluded
-from local PP. No online ranking policy has been selected.
+from local PP. Online Ranking V1 is defined separately below.
 
 The portable core calculator accepts authoritative chart and score data.
 The desktop saves optional `performanceDifficulty` inputs (difficulty
@@ -49,3 +49,7 @@ Local profile policy is not the final competitive leaderboard policy.
 
 Next: collect representative charts and real human runs, calibrate PP and
 mod eligibility, then define server-owned ranking eligibility and the profile API.
+
+## Online Ranking V1
+
+For each active player, select the best positive rank-approved Performance V1 score per stable server difficulty ID across published ranked revisions (PP, accuracy, attempt UUID). Sort descending, then sum the first 100 contributions as PP[i] × 0.95^i, i=0…99. Round aggregate PP to six decimal places, order descending then player UUID. No retry, play-count or participation bonus. Provisional, distinct from live per-revision profile count and the local unlimited projection. The durable materialized ranking is refreshed explicitly after eligibility changes; public readiness requires automatic refresh/moderation integration and calibration.
