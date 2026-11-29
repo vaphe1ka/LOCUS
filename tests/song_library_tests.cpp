@@ -802,6 +802,18 @@ int main(int argc,char** argv) {
                                      packageFile, error) &&
                 Read(packageFile).substr(0, 4) == std::string("PK\x03\x04", 4),
                 "Song Set exported as portable ZIP");
+    {
+        const auto staged=packageFile.parent_path()/"publication-snapshot.locuspack";
+        SongSetManifest selected;
+        const auto saved=easyInstalled.parent_path();
+        ok &= Check(LoadSongSetManifest(saved/"set.locus.json",selected,error)&&
+            !ExportSavedSongSet(library.Root(),saved,selected.id+"-stale",staged,error)&&
+            !fs::exists(staged),"publication rejects stale set identity");
+        ok &= Check(ExportSavedSongSet(library.Root(),saved,selected.id,staged,error)&&
+            Read(staged)==Read(packageFile),"publication and ordinary export share exact saved archive");
+        fs::remove(staged,ec);
+        ec.clear();
+    }
     ok &= Check(copiedLibrary.Refresh(note) &&
                 copiedLibrary.ImportPackage(packageFile, importedFolder, error) &&
                 copiedLibrary.Songs().size() == 1 &&

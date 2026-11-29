@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace locus::core { class ChartEditor; }
 namespace locus::app {

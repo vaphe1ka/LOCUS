@@ -81,7 +81,7 @@ void EditorPublication::Click(account::SessionManager* account,const fs::path& r
     if(request_){
         const auto view=account->PublicationSnapshot();
         if(owner_==session.player->id&&submitted_&&view.request.requestId==request_->requestId&&
-            view.phase==Phase::Failed&&account->RefreshPublication(view.revision,true)){
+            (view.phase==Phase::Failed||view.phase==Phase::Cancelled)&&account->RefreshPublication(view.revision,true)){
             status_=title_+" / CHECKING STATUS";enabled_=false;button_="PUBLISH";
         }
         return;

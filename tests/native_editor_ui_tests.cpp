@@ -73,6 +73,21 @@ bool TestNativeEditorVirtualLists() {
             context->Update();
         };
         sync();
+        auto* publish=document->GetElementById("editor-publish");
+        auto* publishLabel=document->GetElementById("editor-publish-label");
+        ok &= Check(publish&&publish->HasAttribute("disabled"),"offline publication disabled");
+        view.publicationEnabled=true;
+        view.publicationStatus="Test <&> / VERIFYING";
+        view.publicationButton="RETRY";
+        sync();
+        ok &= Check(publish&&!publish->HasAttribute("disabled")&&publishLabel&&
+            publishLabel->GetInnerRML()=="RETRY","publication retry presentation");
+        if(publish)publish->Click();
+        ok &= Check(input.editor.setRequest==EditorSetAction::Publish,"publish emits semantic set action");
+        input.editor.setRequest.reset();
+        view.managed=false;sync();
+        ok &= Check(publish&&publish->HasAttribute("disabled"),"unmanaged set cannot publish");
+        view.managed=true;sync();
         auto* scroll=document->GetElementById("editor-set-list");
         auto* list=document->GetElementById("editor-set-rows");
         ok &= Check(scroll && list && list->GetNumChildren()<60 &&

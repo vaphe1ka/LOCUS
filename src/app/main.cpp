@@ -386,6 +386,9 @@ int main(int argc, char** argv) try {
     locus::app::AsyncPlayerSummary playerSummary(resultsStore);
     // Online is explicitly enabled by the operator/developer. No default
     // public endpoint, and no network worker for an offline installation.
+    // Construct before the account worker: even exceptional teardown
+    // must join the network owner before removing its staged archive.
+    locus::app::EditorPublication editorPublication(userData/"PublicationStaging");
     std::unique_ptr<locus::app::account::SessionManager> onlineAccount;
     std::uint64_t onlineRevision = ~std::uint64_t(0);
     locus::app::account::SessionView onlineSession;
@@ -412,7 +415,6 @@ int main(int argc, char** argv) try {
         }
     }
 #endif
-    locus::app::EditorPublication editorPublication(userData/"PublicationStaging");
     editorSet.SetPublishAction([&](const auto& folder,const auto& id,const auto& title){
         editorPublication.Click(onlineAccount.get(),library.Root(),folder,id,title);
     });
@@ -448,7 +450,7 @@ int main(int argc, char** argv) try {
     };
 
     while (state.running) {
-        editorPublication.Tick(onlineAccount.get());
+        if(state.screen==Screen::Editor||editorPublication.Active())editorPublication.Tick(onlineAccount.get());
         if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled());
         if (state.screen==Screen::Home || state.screen==Screen::Profile)
             playerSummary.Update(homeUi.profile);

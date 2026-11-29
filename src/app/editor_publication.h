@@ -1,6 +1,7 @@
 #pragma once
 #include "app/account_session.h"
 #include <future>
+#include <utility>
 
 namespace locus::app {
 // One publication per desktop session. Owns the staged archive until a
@@ -16,6 +17,7 @@ public:
     const std::string& Status() const noexcept {return status_;}
     const std::string& Button() const noexcept {return button_;}
     bool Enabled() const noexcept {return enabled_;}
+    bool Active() const noexcept {return preparing_.valid()||request_.has_value();}
 private:
     struct Prepared {
         std::filesystem::path folder;
