@@ -82,6 +82,9 @@ struct Control {
     std::atomic_bool catalogEntered{false}, catalogRelease{false}, catalogCancelled{false};
     std::atomic_int catalogCalls{0};
     bool blockCatalog=false;
+    bool blockLeaderboard=false,rankedCatalog=false;
+    std::atomic_bool leaderboardEntered{false},leaderboardRelease{false};
+    std::atomic_int leaderboardCalls{0};
     online::FetchStatus catalogStatus=online::FetchStatus::Success;
     online::FetchStatus mapStatus = online::FetchStatus::Success;
     std::string revoked; // read only after synchronized terminal snapshot
@@ -132,6 +135,15 @@ public:
     void publicationRecord(const online::PublicationRequest& request,bool upload) {
         c.publicationRequests.push_back(request);c.publicationUploads.push_back(upload);
     }
+    online::LeaderboardResult FetchLeaderboard(const Session& current,std::string_view id,const std::atomic_bool&) override {
+        Check(current.player.id=="player-a","leaderboard owner");
+        ++c.leaderboardCalls;c.leaderboardEntered=true;
+        while(c.blockLeaderboard&&!c.leaderboardRelease.load())std::this_thread::sleep_for(1ms);
+        online::LeaderboardPage page;
+        page.revisionId=std::string(id);page.performanceVersion=1;
+        page.items.push_back({"attempt","player-a","Alpha",12.0,99.0,10,100,0});
+        return {online::FetchStatus::Success,std::move(page)};
+    }
     online::HistoryResult FetchHistory(const Session& current,std::string_view after,
         const std::atomic_bool& cancel) override {
         Check(current.player.id=="player-a"&&after.empty(),"history owner/cursor");
@@ -153,7 +165,7 @@ public:
         online::CatalogEntry row;
         row.revisionId=after.empty()?"10000000-0000-0000-0000-000000000001":
             "10000000-0000-0000-0000-000000000002";
-        row.difficultyVersion=core::kChartDifficultyVersion;
+        row.difficultyVersion=core::kChartDifficultyVersion;row.ranked=c.rankedCatalog&&after.empty();
         page.items.push_back(row);
         if(after.empty()) page.next=row.revisionId;
         return {online::FetchStatus::Success,std::move(page)};
@@ -456,6 +468,42 @@ int main() {
         manager.SignOut();
         Check(!manager.CatalogSnapshot().page&&!manager.HistorySnapshot().page,"logout clears catalog and history");
         Wait(manager,SessionPhase::SignedOut);
+    }
+    for(int mode:{0,1,2}){
+        Control c;c.rankedCatalog=true;c.blockLeaderboard=mode!=0;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(!manager.BeginLeaderboard(id,0),"anonymous leaderboard");
+        Check(manager.BeginSignIn(),"leaderboard login");
+        Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginCatalog(),"leaderboard catalog");
+        Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"ranked catalog");
+        const auto first=manager.CatalogSnapshot();
+        Check(!manager.BeginLeaderboard(id,first.revision-1)&&
+            !manager.BeginLeaderboard("20000000-0000-0000-0000-000000000001",first.revision),"stale/foreign board selection");
+        Check(manager.BeginLeaderboard(id,first.revision),"selected leaderboard");
+        Until([&]{return c.leaderboardEntered.load();},"leaderboard started");
+        if(mode==2){
+            Check(!manager.BeginCatalog()&&!manager.BeginHistory()&&!manager.BeginMapFetch(id),"exclusive leaderboard");
+            manager.SignOut();
+            Check(!manager.LeaderboardSnapshot().page&&manager.LeaderboardSnapshot().playerId.empty(),"logout clears board");
+            c.leaderboardRelease=true;
+            Wait(manager,SessionPhase::SignedOut);
+            Check(!manager.LeaderboardSnapshot().page,"late board ignored");
+        }else if(mode==1){
+            manager.CancelLeaderboard();c.leaderboardRelease=true;
+            Until([&]{return manager.LeaderboardSnapshot().phase==MapFetchPhase::Cancelled;},"board cancellation");
+            Check(!manager.LeaderboardSnapshot().page,"cancelled board ignored");
+        }else{
+            Until([&]{return manager.LeaderboardSnapshot().phase==MapFetchPhase::Succeeded;},"board fetched");
+            const auto board=manager.LeaderboardSnapshot();
+            Check(board.playerId=="player-a"&&board.page&&board.page->revisionId==id&&
+                board.page->items[0].pp==12.0&&c.leaderboardCalls==1,"bound ranked snapshot");
+            Check(manager.BeginCatalog(true),"next unranked catalog");
+            Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"unranked catalog");
+            const auto next=manager.CatalogSnapshot();
+            Check(!manager.BeginLeaderboard(id,first.revision)&&
+                !manager.BeginLeaderboard(next.page->items.front().revisionId,next.revision),"unranked or stale board denied");
+        }
     }
     for(bool logout:{false,true}) {
         Control c;c.blockCatalog=true;

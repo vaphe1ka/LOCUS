@@ -733,7 +733,14 @@ int main(int argc, char** argv) {
                 scores->items.push_back({"attempt","player-a","<b>Player</b>",12.5,99,10,100,0});
                 view.page=scores;presenter.Sync(session,catalog,fetch,{}, {}, {}, {},view);
                 auto* list=onlineDoc->GetElementById("online-leaderboard-rows");
-                ok &= Check(list&&list->GetNumChildren()==1,"ranked results rendered");
+                ok &= Check(list&&list->GetNumChildren()==1&&
+                    list->GetChild(0)->GetChild(0)->GetNumChildren()==1,"ranked results rendered as escaped text");
+                auto* refresh=onlineDoc->GetElementById("online-leaderboard-refresh");
+                ok &= Check(refresh&&!refresh->HasAttribute("disabled"),"board refresh enabled");
+                if(refresh){
+                    presenter.Click(refresh);
+                    ok &= Check(presenter.TakeCommand().action==CatalogAction::Leaderboard,"board refresh command");
+                }
                 presenter.Click(onlineDoc->GetElementById("online-show-maps"));
                 presenter.TakeCommand();presenter.Sync(session,catalog,fetch);
             }

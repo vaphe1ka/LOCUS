@@ -280,8 +280,8 @@ void NativeCatalogUi::LeaderboardDetails(bool allowed,bool ranked){
     const bool busy=Busy(leaderboard_.phase);
     if(auto* e=document_->GetElementById("online-leaderboard-panel"))
         e->SetProperty("display",leaderboardOpen_?"flex":"none");
-    disable("online-show-leaderboard",!allowed||selected_.empty());
-    disable("online-leaderboard-refresh",!allowed||!ranked);
+    disable("online-show-leaderboard",!allowed||selected_.empty()||leaderboardOpen_);
+    disable("online-leaderboard-refresh",!allowed||!ranked||!leaderboardOpen_);
     disable("online-leaderboard-cancel",!busy);
     auto page=leaderboardOpen_&&ranked&&leaderboard_.revisionId==selected_?leaderboard_.page:nullptr;
     if(leaderboardRows_!=page){
