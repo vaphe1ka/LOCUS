@@ -190,17 +190,22 @@ press **S** (style), **G** (grid), **R** (motif repeats), then **Y** to import.
   strong hits and the recording. It groups hits into bounded phrases, recognises
   repeated rhythms and altered endings, and chooses streams, pendulums, echoes,
   anchors, contours or drifting streams. The fastest occurrence of a motif
-  informs its first layout. An isolated double can stay on one key. Fast
-  retriggers, overlapping chord transitions, repeated work for the same hand
-  and local route intersections/retracing cost more. Predictable pendulums
-  receive a reading-cost discount. Finger and chord impulses share the V4
-  difficulty primitives; reading remains a converter-only preference, not
-  part of stars. Strong hits need at least 150 ms on both sides (160 in Flow),
-  audio-only accents need 180 ms, and diagonals have a 300 ms recovery window
-  across phrase boundaries. These are conservative authoring heuristics, not
-  hard gameplay limits. The physical-key tally spans the entire chart.
+  informs its first layout. An isolated double can stay on one key. Finger
+  retrigger, chord coordination and hand workload have continuous costs;
+  input impulses share the V4 difficulty primitives. Reading combines
+  invisible turns (same heading), reversals, diagonal transitions, and
+  local geometric clutter. Corner contacts are less costly than extended
+  overlapping segments; the contribution of older segments fades smoothly.
+  The geometry term is bounded, and actual repeated heading/rhythm cycles
+  receive a partial reading discount. Closing a shape is not forbidden.
+  A bounded articulation search considers cardinal and both adjacent
+  diagonal forms for accented hits. Accent salience competes with strain,
+  reading and preparation/recovery on both sides without a minimum chord
+  interval or cooldown. These weights are authoring preferences, not
+  gameplay limits. Reading does not affect stars. The physical-key tally
+  spans the entire chart.
 - **Flow** uses the same motif analysis, favours alternating streams and
-  reserves diagonals for more widely spaced strong hits. It needs no audio analysis.
+  uses only source strong-hit evidence for optional diagonals. It needs no audio analysis.
 - **Classic** uses the original cycle NE, W, SE, N, SW, E, NW, S. Off-grid hits
   inherit the preceding virtual slot.
 

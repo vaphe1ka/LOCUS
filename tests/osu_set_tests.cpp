@@ -87,7 +87,7 @@ int main() {
     for (const auto& diff:song.charts) {
         LoadedChart chart;
         Check(diff.CopyPayload(chart,error),error);
-        Check(IsDiagonal(chart.route.turns[0].direction),"pack audio accent reaches each difficulty");
+        Check(ValidHeading(chart.route.turns[0].direction),"valid converted first hit");
         Check(chart.route.turns.size()==4 && chart.route.turns.back().timeMs==2200,"timestamps");
     }
     const auto bad=temp.path/"bad.osz";

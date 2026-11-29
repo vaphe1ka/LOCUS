@@ -133,7 +133,8 @@ struct Phrase {
     int entryGap=0;
     std::vector<int> tokens;
     TaikoMotifIndex::Key onsets;
-    std::vector<bool> accent,voice;
+    std::vector<double> accent;
+    std::vector<bool> voice;
     double switches=0, pairs=0, uneven=0;
     std::vector<bool> echoSecond;
     std::vector<std::pair<std::size_t,H>> anchors;
@@ -213,12 +214,8 @@ Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
     const float median=sorted[(n-1)/2];
     for (auto i=begin;i<end;++i) {
         const auto j=i-begin;
-        const auto after=i+1<hits.size() ? hits[i+1].timeMs-hits[i].timeMs : 1000;
-        const auto before=i ? hits[i].timeMs-hits[i-1].timeMs : 1000;
-        // Transients must stand out from other mapped sounds in this phrase.
-        const bool audioAccent=attacks[j]>.28f && attacks[j]>median+.16f;
-        p.accent.push_back(taiko::AccentEligible(hits[i].strong,audioAccent,before,after,
-                                                style==TaikoStyle::Flow));
+        p.accent.push_back(taiko::AccentReward(hits[i].strong,attacks[j],median,
+                                               style==TaikoStyle::Flow));
     }
     return p;
 }
@@ -281,32 +278,25 @@ struct Hands {
     std::array<double,4> fatigue{};
     taiko::ReadingState reading;
 
-    double Press(H h,std::int64_t ms,TaikoStyle style,bool sustained=false) {
+    double Press(H h,std::int64_t ms,TaikoStyle style) {
         const unsigned keys=HeadingArrowMask(h);
-        double cost=1.25*input_strain::CoordinationImpulse(keys,previous,
-            std::max<std::int64_t>(0,ms-lastTime)/1000.0);
+        const double dt=previous ? (ms-lastTime)/1000.0 : 0.0;
+        double cost=1.25*input_strain::CoordinationImpulse(keys,previous,dt);
         for (int k=0;k<4;++k) {
             if (!(keys & (1u<<k))) continue;
-            const auto gap=ms-last[k];
-            const double shortfall=std::clamp((175.0-gap)/120.0,0.0,1.5);
-            // A deliberate 120 ms doublet and a 50 ms retrigger should
-            // not carry similar costs. Keep this continuous at the knee.
-            const double burst=std::max(0.,(95.-gap)/30.);
-            cost+=24*burst*burst;
-            cost+=shortfall*shortfall*(style==TaikoStyle::Flow ? 6.0 : 4.5);
-            if (gap<350) cost+=.55*input_strain::SameFingerImpulse(gap/1000.0);
-            if (sustained) {
-                // Decaying per-key workload distinguishes a sustained burst
-                // from the same doublet after a rest. Do not forbid either.
-                fatigue[k]*=std::exp(-std::max<std::int64_t>(0,gap)/350.0);
-                cost+=.30*fatigue[k];
-                fatigue[k]+=1.0;
+            if (count[k]) {
+                const double gap=(ms-last[k])/1000.0;
+                const double impulse=input_strain::SameFingerImpulse(gap);
+                cost+=(style==TaikoStyle::Flow ? 6.0 : 5.0)*impulse*impulse+1.5*impulse;
+                fatigue[k]*=std::exp(-gap/.48);
             }
+            cost+=.30*fatigue[k];
+            fatigue[k]+=1.0;
             ++count[k];
             last[k]=ms;
         }
-        // The default left hand owns Left/Down, the right owns Up/Right.
-        if (ms-lastTime<140 && ((keys|previous)<=3 || ((keys|previous)&3)==0)) cost+=.45;
+        if (previous && ((keys|previous)<=3 || ((keys|previous)&3)==0))
+            cost+=.45*.125/(dt+.025);
         previous=keys;
         lastTime=ms;
         return cost;
@@ -323,7 +313,6 @@ struct Motif {
     int occurrences=0;
     std::size_t fastest=0;
     double beatMs=std::numeric_limits<double>::infinity();
-    int accentTurn=1;
     Gesture gesture=Gesture::Stream;
 };
 
@@ -331,53 +320,99 @@ struct Choice {
     double cost=std::numeric_limits<double>::infinity();
     Shape skeleton,played;
     Hands hands;
-    int accentTurn=1;
     Gesture gesture=Gesture::Stream;
 };
 
-double EvaluatePlayed(const Shape& played,const Phrase& phrase,
-                      const std::vector<TaikoHit>& hits,Hands& hands,
-                      TaikoStyle style,Gesture gesture,bool sustained=false) {
-    double cost=0;
-    for (std::size_t j=0;j<played.size();++j) {
-        const H h=played[j];
-        const auto i=phrase.begin+j;
-        // Evaluate the outgoing segment against recent geometry even
-        // across phrase boundaries. A recognizable pendulum is discounted.
-        if (i+1<hits.size())
-            cost+=hands.reading.Add(h,hits[i+1].timeMs-hits[i].timeMs,
-                                    gesture==Gesture::Pendulum);
-        cost+=hands.Press(h,hits[i].timeMs,style,sustained);
-    }
-    // A lone coincident downbeat is weak evidence of the same gesture.
+double NoteCost(H h,const Phrase& phrase,std::size_t j,
+                const std::vector<TaikoHit>& hits,Hands& hands,TaikoStyle style) {
+    const auto i=phrase.begin+j;
+    const auto ms=hits[i].timeMs;
+    double cost=hands.Press(h,ms,style);
+    cost+=hands.reading.Add(h,i+1<hits.size() ? hits[i+1].timeMs-ms : 0);
+    if (IsDiagonal(h)) {
+        const double before=i ? (ms-hits[i-1].timeMs)/1000.0 :
+            std::numeric_limits<double>::infinity();
+        const double after=i+1<hits.size() ? (hits[i+1].timeMs-ms)/1000.0 :
+            std::numeric_limits<double>::infinity();
+        cost+=taiko::ChordContext(before,after);
+    } else cost+=phrase.accent[j];
     if (phrase.anchors.size()>=2)
         for (const auto& anchor:phrase.anchors)
-            if (played[anchor.first]!=anchor.second) cost+=1.6;
+            if (anchor.first==j && h!=anchor.second) cost+=1.6;
     return cost;
+}
+
+double EvaluatePlayed(const Shape& played,const Phrase& phrase,
+                      const std::vector<TaikoHit>& hits,Hands& hands,TaikoStyle style) {
+    double cost=0;
+    for (std::size_t j=0;j<played.size();++j)
+        cost+=NoteCost(played[j],phrase,j,hits,hands,style);
+    return cost;
+}
+
+// Bounded search over articulation, with the cardinal skeleton intact.
+// Evaluate both neighbouring diagonals and the single-key alternative.
+constexpr std::size_t articulationWidth=4;
+struct ArticulationState {
+    Hands hands;
+    std::array<H,maxPhrase> played{};
+    double cost=0;
+};
+double ArticulationRank(const ArticulationState& s) {
+    return s.cost+.42*s.hands.Imbalance();
 }
 
 void Consider(const Shape& base,int symmetry,const Phrase& phrase,
               const std::vector<TaikoHit>& hits,const Hands& entering,
-              TaikoStyle style,Gesture gesture,double prior,Choice& best,int accentTurn=1) {
-    Hands hands=entering;
-    Shape played;
-    played.reserve(base.size());
-    for (std::size_t j=0;j<base.size();++j) {
-        H h=base[j];
-        // Decorate before transforming so reflected accents are reflected too.
-        if (phrase.accent[j]) h=RotateHeading(h,accentTurn);
-        played.push_back(Transform(h,symmetry));
+              TaikoStyle style,Gesture gesture,double prior,Choice& best) {
+    Shape skeleton=base;
+    for (auto& h:skeleton) h=Transform(h,symmetry);
+    // Common unaccented phrase: no inner search or fixed-size state copies.
+    if (std::none_of(phrase.accent.begin(),phrase.accent.end(),[](double v){return v>0;})) {
+        auto hands=entering;
+        const double cost=prior+EvaluatePlayed(skeleton,phrase,hits,hands,style)+.42*hands.Imbalance();
+        if (cost<best.cost) {
+            best.cost=cost;
+            best.gesture=gesture;
+            best.hands=hands;
+            best.played=skeleton;
+            best.skeleton=std::move(skeleton);
+        }
+        return;
     }
-    const double strain=EvaluatePlayed(played,phrase,hits,hands,style,gesture);
-    const double cost=prior+strain+.42*hands.Imbalance();
+    std::array<ArticulationState,articulationWidth> beam{};
+    std::array<ArticulationState,articulationWidth> next{};
+    beam[0].hands=entering;
+    std::size_t size=1;
+    for (std::size_t j=0;j<skeleton.size();++j) {
+        std::size_t n=0;
+        const int alternatives=phrase.accent[j]>0 ? 3 : 1;
+        for (std::size_t parent=0;parent<size;++parent) {
+            for (int k=0;k<alternatives;++k) {
+                auto state=beam[parent];
+                const H h=RotateHeading(skeleton[j],k==0 ? 0 : k==1 ? 1 : -1);
+                state.played[j]=h;
+                state.cost+=NoteCost(h,phrase,j,hits,state.hands,style);
+                const double rank=ArticulationRank(state);
+                std::size_t pos=0;
+                while (pos<n && ArticulationRank(next[pos])<=rank) ++pos;
+                if (pos==articulationWidth) continue;
+                if (n<articulationWidth) ++n;
+                for (std::size_t z=n-1;z>pos;--z) next[z]=next[z-1];
+                next[pos]=state;
+            }
+        }
+        size=n;
+        beam.swap(next);
+    }
+    const auto& chosen=beam[0];
+    const double cost=prior+ArticulationRank(chosen);
     if (cost>=best.cost) return;
     best.cost=cost;
     best.gesture=gesture;
-    best.accentTurn=symmetry>=4 ? -accentTurn : accentTurn;
-    best.hands=hands;
-    best.played=std::move(played);
-    best.skeleton=base;
-    for (auto& h:best.skeleton) h=Transform(h,symmetry);
+    best.hands=chosen.hands;
+    best.played.assign(chosen.played.begin(),chosen.played.begin()+skeleton.size());
+    best.skeleton=std::move(skeleton);
 }
 
 double GestureCost(const Shape& base,Gesture g,const Phrase& p,const std::vector<TaikoHit>& hits,
@@ -406,7 +441,6 @@ std::vector<Phrase> AnalyzePhrases(const TaikoBeatmap& map,const TaikoOptions& o
                                   std::map<std::vector<int>,Motif>& motifs) {
     std::vector<Phrase> phrases;
     std::size_t section=0, guideIndex=0, pulseEnd=0;
-    std::int64_t lastAccent=-10000;
     double pulse=0;
     for (std::size_t start=0;start<map.notes.size();) {
         while (section+1<map.timing.size() && map.notes[start].timeMs>=map.timing[section+1].startMs)
@@ -425,15 +459,6 @@ std::vector<Phrase> AnalyzePhrases(const TaikoBeatmap& map,const TaikoOptions& o
         }
         const auto end=PhraseEnd(map,start,section,pulse*(options.grid==TaikoGrid::HalfSpeed ? 2 : 1));
         phrases.push_back(Describe(map,start,end,map.timing[section],audio,options.style));
-        // One recovery window across phrase boundaries: adjacent accented
-        // hits must not automatically become a long chord stream.
-        for (std::size_t j=0;j<end-start;++j) {
-            auto& phrase=phrases.back();
-            if (!phrase.accent[j]) continue;
-            const auto ms=map.notes[start+j].timeMs;
-            if (ms-lastAccent<taiko::accentRecoveryMs) phrase.accent[j]=false;
-            else lastAccent=ms;
-        }
         for (auto i=start;i<end && guideIndex<guide.size();++i) {
             const auto& hit=map.notes[i];
             while (guideIndex<guide.size() && guide[guideIndex].hit.timeMs<hit.timeMs) ++guideIndex;
@@ -552,10 +577,9 @@ void OptimizeOrientations(const TaikoBeatmap& map,const std::vector<Phrase>& phr
     for (std::size_t i=0;i<plan.size();++i) {
         const auto& p=phrases[i];
         const auto& original=plan[i].played;
-        const auto gesture=plan[i].gesture;
         // Retain the complete original solution as a fallback, scored by
         // exactly the same objective as the search.
-        baseline.cost+=EvaluatePlayed(original,p,map.notes,baseline.hands,style,gesture,true);
+        baseline.cost+=EvaluatePlayed(original,p,map.notes,baseline.hands,style);
         const bool incomingTheme=!themes.empty() && themes[i].active;
         const bool outgoingTheme=!themes.empty() && i+1<themes.size() && themes[i+1].active;
         if (incomingTheme && themes[i].mismatch[0][0]) baseline.cost+=themeCost;
@@ -577,7 +601,7 @@ void OptimizeOrientations(const TaikoBeatmap& map,const std::vector<Phrase>& phr
                 state.symmetry=static_cast<std::uint8_t>(s);
                 if (incomingTheme && themes[i].mismatch[beam[parent].symmetry][s])
                     state.cost+=themeCost;
-                state.cost+=EvaluatePlayed(shape,p,map.notes,state.hands,style,gesture,true);
+                state.cost+=EvaluatePlayed(shape,p,map.notes,state.hands,style);
                 if (s) state.cost+=changeCost;
                 candidates.push_back(state);
             }
@@ -633,7 +657,7 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
             const int symmetries=options.variation==TaikoVariation::Literal ? 1 : 8;
             for (int s=0;s<symmetries;++s) {
                 const double prior=s==preferred ? 0 : 2.5;
-                Consider(motif.original,s,p,map.notes,hands,options.style,motif.gesture,prior,best,motif.accentTurn);
+                Consider(motif.original,s,p,map.notes,hands,options.style,motif.gesture,prior,best);
             }
         } else {
             const Motif* related=nullptr;
@@ -681,13 +705,11 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
                         }
                     }
                     const double prior=deviation+GestureCost(base,g,p,map.notes,options.style,motif);
-                    const int accentTurn=match && v==0 ? related->accentTurn : 1;
-                    for (int s=0;s<8;++s) Consider(base,s,p,map.notes,hands,options.style,g,prior,best,accentTurn);
+                    for (int s=0;s<8;++s) Consider(base,s,p,map.notes,hands,options.style,g,prior,best);
                 }
             }
             motif.original=best.skeleton;
             motif.gesture=best.gesture;
-            motif.accentTurn=best.accentTurn;
             if (options.style==TaikoStyle::Musical && p.onsets.size()>=4) {
                 motifIndex.Remember(p.onsets,references.size());
                 references.push_back(&motif);
