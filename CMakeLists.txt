@@ -295,6 +295,20 @@ add_custom_command(
 )
 add_custom_target(locus_ui_assets ALL DEPENDS "${LOCUS_UI_STAMP}")
 add_dependencies(locus locus_ui_assets)
+if(LOCUS_ENABLE_RMLUI)
+    include(cmake/ui_fonts.cmake)
+    add_custom_target(locus_ui_fonts ALL
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:locus>/assets/fonts"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${LOCUS_JAPANESE_FONT}"
+            "$<TARGET_FILE_DIR:locus>/assets/fonts/NotoSansJP-Regular.otf"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${LOCUS_JAPANESE_LICENSE}"
+            "$<TARGET_FILE_DIR:locus>/assets/fonts/OFL-Noto.txt"
+        DEPENDS "${LOCUS_JAPANESE_FONT}" "${LOCUS_JAPANESE_LICENSE}"
+        VERBATIM)
+    add_dependencies(locus_ui_assets locus_ui_fonts)
+    install(FILES "${LOCUS_JAPANESE_FONT}" DESTINATION assets/fonts)
+    install(FILES "${LOCUS_JAPANESE_LICENSE}" DESTINATION assets/fonts RENAME OFL-Noto.txt)
+endif()
 
 # The same portable layout is used by local installs and Windows CI artifacts.
 install(TARGETS locus RUNTIME DESTINATION ".")

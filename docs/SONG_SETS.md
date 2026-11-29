@@ -29,9 +29,14 @@ also store one optional **shared background image** (PNG/JPEG).
           origin.json                   original relative path
           payload                       deleted chart or whole Song Set
 
-The Song Set manifest stores optional `mapper` (UTF-8, up to 100 characters)
-and a single `tags` array (up to 16 nonempty unique tags, maximum 32 UTF-8
-characters each; commas separate tags only in the editor). New manifest writes
+The Song Set manifest stores title, artist and optional `mapper` in UTF-8
+(up to 256 Unicode scalar values and 1024 bytes each), and a single `tags`
+array (up to 64 nonempty unique tags, maximum 64 Unicode scalar values and
+256 bytes each). The editor offers a wrapping multiline tag field: commas or
+newlines separate tags, Ctrl+Enter or loss of focus commits, Esc cancels.
+The RmlUi client packages a pinned OFL Noto Sans JP fallback font so Japanese
+metadata does not depend on installed OS language packs. Manifest format
+version remains 2; the accepted mapper/tag bounds are expanded. New manifest writes
 include both fields; existing manifest v2 files without them load as empty
 metadata. Library indexing, portable `.locuspack` export/import and direct
 Song Set metadata updates preserve these fields without rewriting difficulty

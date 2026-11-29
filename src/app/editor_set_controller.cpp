@@ -55,9 +55,9 @@ std::vector<std::string> SplitTags(const std::string& input) {
     if (TrimWhitespace(input).empty()) return tags;
     std::size_t start = 0;
     do {
-        const std::size_t end = input.find(',', start);
-        tags.push_back(TrimWhitespace(input.substr(
-            start, end == input.npos ? input.npos : end - start)));
+        const std::size_t end = input.find_first_of(",\r\n", start);
+        auto tag=TrimWhitespace(input.substr(start,end==input.npos?input.npos:end-start));
+        if(!tag.empty())tags.push_back(std::move(tag));
         if (end == input.npos) break;
         start = end + 1;
     } while (true);
@@ -512,8 +512,11 @@ void EditorSetController::HandleControls(const EditorControls& input) {
             if (!input.typedUtf8.empty()) {
                 std::string next = ui.setFieldReplaceOnType
                     ? "" : ui.setFieldBuffer;
-                if (core::utf8::AppendLimited(
-                        next, input.typedUtf8, 700, 2048)) {
+                const bool tags=ui.editingSetField==EditorSetField::Tags;
+                const auto limit=tags?kMaxSongTagEditorCharacters:kMaxSongMetadataCharacters;
+                std::string incoming=input.typedUtf8;
+                if(tags)for(auto& ch:incoming)if(ch=='\n'||ch=='\r')ch=',';
+                if (core::utf8::AppendLimited(next,incoming,limit,4*limit)) {
                     ui.setFieldBuffer = std::move(next);
                     ui.setFieldReplaceOnType = false;
                 }

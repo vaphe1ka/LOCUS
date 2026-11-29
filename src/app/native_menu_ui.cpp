@@ -138,6 +138,11 @@ bool LoadUiFontFace() {
     if (!iconFontLoaded)
         Rml::LoadFontFace(regularPath, "LocusIcons",
             Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Normal);
+    // The packaged Japanese fallback is independent of OS language packs.
+    // RmlUi uses it only for glyphs missing from the primary UI font.
+    const auto japanese=ExecutableDirectory()/"assets"/"fonts"/"NotoSansJP-Regular.otf";
+    if(!Rml::LoadFontFace(japanese.u8string(),true))
+        std::cerr<<"LOCUS_UI Japanese fallback font unavailable\n";
     return true;
 }
 
@@ -384,7 +389,8 @@ bool NativeMenuUi::ShowingEditor() const noexcept {
 }
 bool NativeMenuUi::EditorTextFocused() const noexcept {
     const auto* focus = context_ ? context_->GetFocusElement() : nullptr;
-    return ShowingEditor() && focus && focus->GetTagName() == "input";
+    return ShowingEditor() && focus &&
+        (focus->GetTagName()=="input"||focus->GetTagName()=="textarea");
 }
 bool NativeMenuUi::ShowingResults() const noexcept {
     return visiblePage_ == Page::Results;
@@ -605,12 +611,16 @@ void NativeMenuUi::UpdateEditor(EditorUiState& ui, FrameInput& input,
     // Route the entire physical gesture to one owner BEFORE Rml receives
     // events. In particular, a comparison-popup dismissal cannot produce
     // a native click on release, and a native click cannot author a note.
+    const bool multiline=EditorTextFocused()&&context_->GetFocusElement()->GetTagName()=="textarea";
+    const bool enter=IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER);
+    const bool commitMultiline=multiline&&enter&&(Modifiers()&Rml::Input::KM_CTRL);
     DispatchInput(nativeTyping && EditorTextFocused() && !ui.comparisonPickerOpen,
-                  dispatch.nativeButtons, dispatch.nativeWheel);
-    // Enter commits any focused field; Esc reverts only that field.
+                  dispatch.nativeButtons, dispatch.nativeWheel,!commitMultiline);
+    // Enter inserts a line in tags; Ctrl+Enter commits. Esc restores the
+    // focused value. Single-line fields retain the existing Enter behavior.
     if (nativeTyping && EditorTextFocused()) {
         if (IsKeyPressed(KEY_ESCAPE)) editorPresenter_.CancelFocusedField();
-        else if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))
+        else if (enter&&(!multiline||commitMultiline))
             context_->GetFocusElement()->Blur();
     }
     if (ui.comparisonPickerOpen) {

@@ -21,6 +21,14 @@ struct SongSetManifest {
 };
 inline constexpr int kMaxSongPreviewStartMs = 3600000;
 
+// Metadata limits count Unicode scalar values independently from bytes.
+// Match the title/artist limits in the server inspection contract.
+inline constexpr std::size_t kMaxSongMetadataCharacters=256;
+inline constexpr std::size_t kMaxSongMetadataBytes=4*kMaxSongMetadataCharacters;
+inline constexpr std::size_t kMaxSongSetTags=64;
+inline constexpr std::size_t kMaxSongTagCharacters=64;
+inline constexpr std::size_t kMaxSongTagBytes=4*kMaxSongTagCharacters;
+inline constexpr std::size_t kMaxSongTagEditorCharacters=kMaxSongSetTags*(kMaxSongTagCharacters+2);
 // Optional UTF-8 pack metadata, shared by all difficulties.
 bool ValidSongSetMapper(const std::string& mapper) noexcept;
 bool ValidSongSetTags(const std::vector<std::string>& tags);

@@ -6,6 +6,7 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
+#include <RmlUi/Core/Elements/ElementFormControlTextArea.h>
 #include <RmlUi/Core/EventListener.h>
 #include <iostream>
 
@@ -73,6 +74,34 @@ bool TestNativeEditorVirtualLists() {
             context->Update();
         };
         sync();
+        auto* tags=dynamic_cast<Rml::ElementFormControlTextArea*>(document->GetElementById("editor-set-tags"));
+        auto* title=dynamic_cast<Rml::ElementFormControlInput*>(document->GetElementById("editor-set-title"));
+        auto* artist=dynamic_cast<Rml::ElementFormControlInput*>(document->GetElementById("editor-set-artist"));
+        ok &= Check(std::filesystem::exists("assets/fonts/OFL-Noto.txt")&&
+            std::filesystem::exists("assets/fonts/NotoSansJP-Regular.otf"),"Japanese font and license packaged");
+        ok &= Check(tags&&title&&artist&&tags->GetOffsetHeight()>title->GetOffsetHeight()*2,
+            "tags have multiline editing space");
+        if(tags&&title&&artist){
+            const std::string japanese=u8"日本語, 音楽";
+            tags->Focus();context->ProcessTextInput(japanese);
+            sync();
+            ok &= Check(tags->GetValue()==japanese,"Japanese tag input survives live sync");
+            tags->Blur();
+            ok &= Check(input.editor.metadataField==EditorSetField::Tags&&input.editor.metadataValue==japanese,
+                "Japanese tags committed");
+            input.editor.metadataField.reset();
+            view.tags={u8"日本語",u8"音楽"};
+            sync();
+            tags->Focus();tags->SetValue(u8"仮");
+            presenter.CancelFocusedField();
+            ok &= Check(tags->GetValue()==japanese&&!input.editor.metadataField,"cancel multiline edit");
+            title->Focus();context->ProcessTextInput(u8"夜の曲");title->Blur();
+            ok &= Check(input.editor.metadataField==EditorSetField::Title&&input.editor.metadataValue==u8"夜の曲","Japanese title");
+            input.editor.metadataField.reset();
+            artist->Focus();context->ProcessTextInput(u8"作曲者");artist->Blur();
+            ok &= Check(input.editor.metadataField==EditorSetField::Artist&&input.editor.metadataValue==u8"作曲者","Japanese artist");
+            input.editor.metadataField.reset();
+        }
         auto* publish=document->GetElementById("editor-publish");
         auto* publishLabel=document->GetElementById("editor-publish-label");
         ok &= Check(publish&&publish->HasAttribute("disabled"),"offline publication disabled");

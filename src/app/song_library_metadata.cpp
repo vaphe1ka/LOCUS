@@ -142,10 +142,14 @@ bool SongLibrary::SetSongMetadata(
         error = "Select a managed Song Set before editing metadata.";
         return false;
     }
-    if (!core::utf8::ValidName(title, 256, 1024) ||
-        (!artist.empty() && !core::utf8::ValidName(artist, 256, 1024)) ||
-        !ValidSongSetMapper(mapper) || !ValidSongSetTags(tags)) {
-        error = "Invalid Song Set title, artist, mapper or tags.";
+    if (!core::utf8::ValidName(title, kMaxSongMetadataCharacters, kMaxSongMetadataBytes) ||
+        (!artist.empty() && !core::utf8::ValidName(artist, kMaxSongMetadataCharacters, kMaxSongMetadataBytes)) ||
+        !ValidSongSetMapper(mapper)) {
+        error = "Title, artist and mapper must be valid UTF-8 (up to 256 characters each).";
+        return false;
+    }
+    if(!ValidSongSetTags(tags)){
+        error="Use up to 64 unique, nonempty tags of up to 64 characters each.";
         return false;
     }
     auto& song = songs_[static_cast<std::size_t>(songIndex)];

@@ -502,7 +502,11 @@ int main(int argc,char** argv) {
     unicodeMetadata.title = u8"Песня — Ночной город";
     unicodeMetadata.artist = u8"Исполнитель Ёж";
     unicodeMetadata.mapper = u8"Маппер Ёж";
-    unicodeMetadata.tags = {u8"электроника", u8"ночь"};
+    unicodeMetadata.tags = {u8"электроника", u8"ночь",u8"日本語",u8"音楽"};
+    unicodeMetadata.title=u8"夜の音楽 — Ночной город";
+    unicodeMetadata.artist=u8"作曲者 — Исполнитель";
+    for(std::size_t i=unicodeMetadata.tags.size();i<kMaxSongSetTags;++i)
+        unicodeMetadata.tags.push_back(u8"タグ "+std::to_string(i));
     const fs::path unicodeManifest = folder / "unicode-set.json";
     SongSetManifest unicodeLoaded;
     ok &= Check(WriteNewSongSetManifest(unicodeManifest, unicodeMetadata, error) &&
@@ -603,7 +607,9 @@ int main(int argc,char** argv) {
     ok &= Check(!locus::app::ValidSongSetTags(
                     {"rhythm,broken"}) &&
                 !locus::app::ValidSongSetTags(
-                    std::vector<std::string>(17, "x")) &&
+                    std::vector<std::string>(kMaxSongSetTags+1, "x")) &&
+                !locus::app::ValidSongSetTags({std::string(kMaxSongTagCharacters+1,'x')}) &&
+                locus::app::ValidSongSetTags(unicodeMetadata.tags) &&
                 locus::app::ValidSongSetTags(packTags),
                 "pack tag validation enforces flat array, count and encoding");
     ok &= Check(metadata.previewStartMs == 0 &&

@@ -13,6 +13,7 @@
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Event.h>
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
+#include <RmlUi/Core/Elements/ElementFormControl.h>
 #include <RmlUi/Core/Context.h>
 #include <sstream>
 #include <algorithm>
@@ -168,7 +169,7 @@ void NativeEditorUi::Sync(const EditorUiState& ui, const std::string& title,
         activeSetId_ = setView->id;
         auto* focus = document_->GetContext()->GetFocusElement();
         const auto update = [&](const char* id, const std::string& value) {
-            auto* input = dynamic_cast<Rml::ElementFormControlInput*>(
+            auto* input = dynamic_cast<Rml::ElementFormControl*>(
                 document_->GetElementById(id));
             if (!input) return;
             if (input != focus && input->GetValue() != value)
@@ -361,7 +362,7 @@ void NativeEditorUi::SyncDifficultyList(const EditorUiState& ui,
 }
 void NativeEditorUi::CancelFocusedField() {
     if (!document_) return;
-    if (auto* field = dynamic_cast<Rml::ElementFormControlInput*>(document_->GetContext()->GetFocusElement())) {
+    if (auto* field = dynamic_cast<Rml::ElementFormControl*>(document_->GetContext()->GetFocusElement())) {
         field->SetValue(field->GetId() == "editor-preview-rate"
             ? std::to_string(lastRatePercent_) : field->GetId()=="editor-preview-time"
                 ? std::to_string(lastSongTimeMs_) : focusedInitialValue_);
@@ -413,7 +414,7 @@ void NativeEditorUi::ProcessEvent(Rml::Event& event) {
         return;
     }
     if (ui_->tab == EditorTab::Set) {
-        if (auto* field = dynamic_cast<Rml::ElementFormControlInput*>(event.GetTargetElement())) {
+        if (auto* field = dynamic_cast<Rml::ElementFormControl*>(event.GetTargetElement())) {
             const auto kind = field->GetAttribute<Rml::String>("data-kind", "");
             if (kind == "set-field" || kind == "difficulty-title" ||
                 kind == "preview-ms" || kind == "tempo-offset" || kind == "tempo-bpm") {

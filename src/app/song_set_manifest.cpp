@@ -33,14 +33,14 @@ bool SafeAudioFilename(const std::string& name) {
 } // namespace
 
 bool ValidSongSetMapper(const std::string& mapper) noexcept {
-    return mapper.empty() || core::utf8::ValidName(mapper, 100, 512);
+    return mapper.empty() || core::utf8::ValidName(mapper, kMaxSongMetadataCharacters, kMaxSongMetadataBytes);
 }
 
 bool ValidSongSetTags(const std::vector<std::string>& tags) {
-    if (tags.size() > 16) return false;
+    if (tags.size() > kMaxSongSetTags) return false;
     std::set<std::string> unique;
     for (const auto& tag : tags) {
-        if (!core::utf8::ValidName(tag, 32, 128) ||
+        if (!core::utf8::ValidName(tag, kMaxSongTagCharacters, kMaxSongTagBytes) ||
             tag.find(',') != std::string::npos) return false;
         // Preserve UTF-8 tags as authored. Ignore ASCII case for duplicates.
         std::string key = tag;
@@ -82,9 +82,9 @@ bool LoadSongSetManifest(const fs::path& path, SongSetManifest& manifest,
     if (!field("setId", loaded.id) || !field("title", loaded.title) ||
         !field("artist", loaded.artist) || !field("audioFile", loaded.audioFile) ||
         loaded.id.empty() || loaded.id.size() > 128 ||
-        !core::utf8::ValidName(loaded.title, 256, 1024) ||
+        !core::utf8::ValidName(loaded.title, kMaxSongMetadataCharacters, kMaxSongMetadataBytes) ||
         (!loaded.artist.empty() &&
-         !core::utf8::ValidName(loaded.artist, 256, 1024)) ||
+         !core::utf8::ValidName(loaded.artist, kMaxSongMetadataCharacters, kMaxSongMetadataBytes)) ||
         !SafeAudioFilename(loaded.audioFile)) {
         error = "Song Set metadata has missing or invalid fields.";
         return false;
@@ -101,7 +101,7 @@ bool LoadSongSetManifest(const fs::path& path, SongSetManifest& manifest,
             error = "Song Set tags must be an array.";
             return false;
         }
-        if (data["tags"].size() > 16) {
+        if (data["tags"].size() > kMaxSongSetTags) {
             error = "Song Set tags exceed the supported limit.";
             return false;
         }
@@ -195,9 +195,9 @@ bool LoadSongSetManifest(const fs::path& path, SongSetManifest& manifest,
 bool EncodeSongSetManifest(const SongSetManifest& manifest,
                            std::string& encoded, std::string& error) {
     if (manifest.id.empty() || manifest.id.size() > 128 ||
-        !core::utf8::ValidName(manifest.title, 256, 1024) ||
+        !core::utf8::ValidName(manifest.title, kMaxSongMetadataCharacters, kMaxSongMetadataBytes) ||
         (!manifest.artist.empty() &&
-         !core::utf8::ValidName(manifest.artist, 256, 1024)) ||
+         !core::utf8::ValidName(manifest.artist, kMaxSongMetadataCharacters, kMaxSongMetadataBytes)) ||
         !ValidSongSetMapper(manifest.mapper) ||
         !ValidSongSetTags(manifest.tags) ||
         !SafeAudioFilename(manifest.audioFile) ||
@@ -232,7 +232,11 @@ bool EncodeSongSetManifest(const SongSetManifest& manifest,
     for (const auto& marker : tempo)
         data["tempoMap"].push_back({
             {"timeMs", marker.timeMs}, {"bpm", marker.bpm}});
-    encoded = data.dump(2) + '\n';
+    auto bytes = data.dump(2) + '\n';
+    if(bytes.size()>kMaxSongSetManifestBytes){
+        error="Song Set metadata exceeds 64 KiB.";return false;
+    }
+    encoded=std::move(bytes);
     error.clear();
     return true;
 }

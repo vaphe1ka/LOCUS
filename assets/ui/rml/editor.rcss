@@ -85,6 +85,9 @@
   background-color:#1c263e; border:1dp #606c92; border-radius:6dp;
   color:#edf1fc; font-family:Locus; font-size:13dp; padding:3dp 7dp; }
 .editor-set-input:focus { border-color:#b5a4f3; background-color:#323354; }
+#editor-set-tags { height:100dp; min-height:84dp; flex:0 0 auto; line-height:1.4;
+  white-space:pre-wrap; overflow-y:auto; }
+.editor-set-field .editor-tags-hint { font-size:10dp; color:#9da8c6; white-space:normal; }
 #editor-set-manage { display:flex; flex-direction:row; flex-wrap:wrap;
   gap:4dp; margin-top:auto; }
 #editor-set-manage button { flex:0 0 48%; height:25dp; padding:0;
