@@ -1,6 +1,8 @@
 #include "core/osu_taiko.h"
 #include "core/taiko_patterns.h"
 #include "core/taiko_motif_index.h"
+#include "core/taiko_playability.h"
+#include "core/input_strain_primitives.h"
 #include <algorithm>
 #include <array>
 #include <iostream>
@@ -24,6 +26,51 @@ std::vector<H> Convert(const TaikoBeatmap& map,const TaikoOptions& options={},
         headings.push_back(chart.route.turns[i].direction);
     }
     return headings;
+}
+
+void Playability() {
+    using taiko::ReadingState;
+    Check(!taiko::AccentEligible(true,false,100,100,false));
+    Check(taiko::AccentEligible(true,false,160,160,false));
+    Check(!taiko::AccentEligible(false,true,160,160,false));
+    Check(taiko::AccentEligible(false,true,200,200,false));
+    Check(input_strain::CoordinationImpulse(3,1,.1)>
+          input_strain::CoordinationImpulse(4,1,.1));
+    ReadingState straight,back,loop,drift;
+    straight.Add(H::Right,125,false);
+    Check(straight.Add(H::Right,125,false)==0);
+    back.Add(H::Right,125,false);
+    Check(back.Add(H::Left,125,false)>1);
+    loop.Add(H::Right,125,false);
+    loop.Add(H::Down,125,false);
+    loop.Add(H::Left,125,false);
+    const double closed=loop.Add(H::Up,125,false);
+    drift.Add(H::Right,125,false);
+    drift.Add(H::Down,125,false);
+    drift.Add(H::Left,125,false);
+    Check(closed>drift.Add(H::Down,125,false));
+    Check(loop.Add(H::Up,2000,false)==0);
+    Check(loop.Add(H::Down,125,false)==0);
+
+    TaikoBeatmap map;
+    map.timing={{0,400,50,4}};
+    for (int i=0;i<96;++i) map.notes.push_back({50*i,i%2!=0,true});
+    const auto dense=Convert(map);
+    for (std::size_t i=0;i<dense.size();++i) {
+        Check(!IsDiagonal(dense[i]));
+        if (i) Check(!(HeadingArrowMask(dense[i])&HeadingArrowMask(dense[i-1])));
+    }
+    map.timing={{0,800,200,4}};
+    map.notes.clear();
+    for (int i=0;i<32;++i) map.notes.push_back({200*i,false,true});
+    const auto accented=Convert(map);
+    int last=-10,diagonals=0;
+    for (std::size_t i=0;i<accented.size();++i) if (IsDiagonal(accented[i])) {
+        Check(static_cast<int>(i)-last>=2);
+        last=static_cast<int>(i);
+        ++diagonals;
+    }
+    Check(diagonals>0);
 }
 
 void LocalPulse() {
@@ -182,7 +229,12 @@ void MusicalPatterns() {
     audio.attacks.resize(125);
     audio.attacks[50]={250,0};
     const auto wet=Convert(map,{},audio);
-    Check(!IsDiagonal(dry[2]) && IsDiagonal(wet[2]));
+    // The attack at 500 ms has a 125 ms following gap: retain a single key.
+    Check(!IsDiagonal(dry[2]) && !IsDiagonal(wet[2]));
+    TaikoBeatmap spaced;
+    spaced.timing={{0,800,200,4}};
+    spaced.notes={{0,false,false},{250,false,false},{500,false,false},{750,false,false}};
+    Check(!IsDiagonal(Convert(spaced)[2]) && IsDiagonal(Convert(spaced,{},audio)[2]));
     Check(Convert(map,{TaikoGrid::Automatic,TaikoStyle::Flow},audio)==
           Convert(map,{TaikoGrid::Automatic,TaikoStyle::Flow}));
     Check(Convert(stream,{TaikoGrid::HalfSpeed,TaikoStyle::Flow})!=fast);
@@ -214,6 +266,7 @@ int main() {
     ThemeRecognition();
     MotifVariations();
     LocalPulse();
+    Playability();
     const std::string header="osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:鬼\n";
     const std::string map=header+
         "[TimingPoints]\n100,600,4,2,0,100,1,0\n"

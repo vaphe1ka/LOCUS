@@ -1,4 +1,5 @@
 #include "core/chart_difficulty.h"
+#include "core/input_strain_primitives.h"
 
 #include <algorithm>
 #include <array>
@@ -52,11 +53,7 @@ int HeadingIndex(Heading h) {
     }
     return 0;
 }
-int Bits(unsigned m) {
-    int bits = 0;
-    for (; m; m &= m - 1) ++bits;
-    return bits;
-}
+using input_strain::Bits;
 Point Sub(Point a, Point b) { return {a.x - b.x, a.y - b.y}; }
 double Dot(Point a, Point b) { return a.x*b.x + a.y*b.y; }
 double Cross(Point a, Point b) { return a.x*b.y - a.y*b.x; }
@@ -202,8 +199,6 @@ class InputStrain {
 public:
     Skills Add(const Note& note, const Note* prev) {
         const double dt = prev ? (note.timeMs - prev->timeMs) / 1000.0 : 0.0;
-        const auto reused = prev ? Bits(note.mask & prev->mask) : 0;
-        const auto changed = prev ? Bits(note.mask ^ prev->mask) : 0;
         // Global physical press rate and independent per-finger histories.
         speed_ = speed_ * Decay(dt, kSpeedTau) + note.keys / kSpeedTau;
         double hardest = 0.0, squares = 0.0, fingerRhythm = 0.0;
@@ -216,7 +211,7 @@ public:
                     const double gap = (note.timeMs - finger.lastMs) / 1000.0;
                     // Short same-finger intervals cost extra, even if
                     // intervening events use entirely different directions.
-                    increment += 0.65 * std::pow(0.125 / (gap + 0.025), 1.2);
+                    increment += input_strain::SameFingerImpulse(gap);
                     if (finger.lastGap > 0.0 && gap <= 1.0 && finger.lastGap <= 1.0)
                         fingerRhythm += std::min(2.0,
                             std::abs(std::log2(gap / finger.lastGap)));
@@ -236,14 +231,8 @@ public:
         // Chord synchronization and release/retrigger of an overlapping
         // chord. Ordinary jacks are already accounted for by finger strain.
         // No heading angles, path coordinates or assumed hand assignment.
-        double coordinationImpulse = note.keys == 2 ? 0.85 : 0.0;
-        if (prev) {
-            const bool chordTransition = note.keys == 2 || prev->keys == 2;
-            coordinationImpulse += 0.08 * changed;
-            if (chordTransition && reused > 0)
-                coordinationImpulse += (0.40 + 0.32 * reused) *
-                    (0.12 / (dt + 0.025));
-        }
+        const double coordinationImpulse = input_strain::CoordinationImpulse(
+            note.mask,prev ? prev->mask : 0,dt);
         coordination_ = coordination_ * Decay(dt, kCoordinationTau) +
             coordinationImpulse / kCoordinationTau;
 

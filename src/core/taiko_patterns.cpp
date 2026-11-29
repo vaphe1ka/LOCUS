@@ -1,6 +1,8 @@
 #include "core/taiko_patterns.h"
 #include "core/taiko_motif_index.h"
 #include "core/taiko_grid.h"
+#include "core/input_strain_primitives.h"
+#include "core/taiko_playability.h"
 #include "core/tempo_map.h"
 
 #include <algorithm>
@@ -125,7 +127,7 @@ std::size_t PhraseEnd(const TaikoBeatmap& map, std::size_t start, std::size_t se
     return end;
 }
 
-enum class Gesture { Stream, Pendulum, Echo, Anchor, Contour };
+enum class Gesture { Stream, Pendulum, Echo, Anchor, Contour, Drift };
 struct Phrase {
     std::size_t begin;
     int entryGap=0;
@@ -215,8 +217,8 @@ Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
         const auto before=i ? hits[i].timeMs-hits[i-1].timeMs : 1000;
         // Transients must stand out from other mapped sounds in this phrase.
         const bool audioAccent=attacks[j]>.28f && attacks[j]>median+.16f;
-        const bool strong=hits[i].strong || (style==TaikoStyle::Musical && audioAccent);
-        p.accent.push_back(strong && std::min(before,after)>=(style==TaikoStyle::Flow ? 145 : 85));
+        p.accent.push_back(taiko::AccentEligible(hits[i].strong,audioAccent,before,after,
+                                                style==TaikoStyle::Flow));
     }
     return p;
 }
@@ -224,10 +226,11 @@ Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
 double MusicalFit(Gesture g,const Phrase& p,TaikoStyle style) {
     const bool flow=style==TaikoStyle::Flow;
     switch (g) {
-        case Gesture::Stream: return flow ? 1.2 : .25;
+        case Gesture::Stream: return flow ? 1.2 : .65;
+        case Gesture::Drift: return flow ? .3 : .55;
         case Gesture::Pendulum: return 3.5*p.switches-1.1;
         case Gesture::Echo: return 5.5*p.pairs-(flow ? 2.8 : .5);
-        case Gesture::Anchor: return 2.8*(1-std::abs(p.switches-.55)*2)-.9;
+        case Gesture::Anchor: return 2.2*(1-std::abs(p.switches-.55)*2)-.9;
         case Gesture::Contour: return 3*p.uneven-.55;
     }
     return 0;
@@ -236,6 +239,7 @@ double MusicalFit(Gesture g,const Phrase& p,TaikoStyle style) {
 Shape Compose(Gesture gesture,const Phrase& phrase) {
     constexpr H stream[]={H::Left,H::Up,H::Down,H::Right};
     constexpr H answers[]={H::Right,H::Up,H::Down};
+    constexpr H drift[]={H::Left,H::Up,H::Right,H::Up};
     Shape shape;
     int run=0, voice=0, turn=0;
     for (std::size_t j=0;j<phrase.tokens.size();++j) {
@@ -248,6 +252,7 @@ Shape Compose(Gesture gesture,const Phrase& phrase) {
         H h=H::Left;
         switch (gesture) {
             case Gesture::Stream: h=stream[j%4]; break;
+            case Gesture::Drift: h=drift[j%4]; break;
             case Gesture::Pendulum: h=phrase.voice[j] ? H::Right : H::Left; break;
             case Gesture::Echo: h=stream[run%4]; break;
             case Gesture::Anchor:
@@ -274,10 +279,12 @@ struct Hands {
     unsigned previous=0;
     std::int64_t lastTime=-10000;
     std::array<double,4> fatigue{};
+    taiko::ReadingState reading;
 
     double Press(H h,std::int64_t ms,TaikoStyle style,bool sustained=false) {
         const unsigned keys=HeadingArrowMask(h);
-        double cost=0;
+        double cost=1.25*input_strain::CoordinationImpulse(keys,previous,
+            std::max<std::int64_t>(0,ms-lastTime)/1000.0);
         for (int k=0;k<4;++k) {
             if (!(keys & (1u<<k))) continue;
             const auto gap=ms-last[k];
@@ -286,7 +293,8 @@ struct Hands {
             // not carry similar costs. Keep this continuous at the knee.
             const double burst=std::max(0.,(95.-gap)/30.);
             cost+=24*burst*burst;
-            cost+=shortfall*shortfall*(style==TaikoStyle::Flow ? 6.0 : 3.0);
+            cost+=shortfall*shortfall*(style==TaikoStyle::Flow ? 6.0 : 4.5);
+            if (gap<350) cost+=.55*input_strain::SameFingerImpulse(gap/1000.0);
             if (sustained) {
                 // Decaying per-key workload distinguishes a sustained burst
                 // from the same doublet after a rest. Do not forbid either.
@@ -334,15 +342,11 @@ double EvaluatePlayed(const Shape& played,const Phrase& phrase,
     for (std::size_t j=0;j<played.size();++j) {
         const H h=played[j];
         const auto i=phrase.begin+j;
-        // A rapid reversal retraces min(incoming,outgoing duration) of
-        // visible route at constant speed. A pendulum explicitly asks for it.
-        if (gesture!=Gesture::Pendulum && i+1<hits.size() && hands.previous) {
-            const auto incoming=hits[i].timeMs-hands.lastTime;
-            const auto outgoing=hits[i+1].timeMs-hits[i].timeMs;
-            if (incoming>0 && outgoing>0 && std::max(incoming,outgoing)<450 &&
-                HeadingArrowMask(RotateHeading(h,4))==hands.previous)
-                cost+=.6*std::min(incoming,outgoing)/std::max(incoming,outgoing);
-        }
+        // Evaluate the outgoing segment against recent geometry even
+        // across phrase boundaries. A recognizable pendulum is discounted.
+        if (i+1<hits.size())
+            cost+=hands.reading.Add(h,hits[i+1].timeMs-hits[i].timeMs,
+                                    gesture==Gesture::Pendulum);
         cost+=hands.Press(h,hits[i].timeMs,style,sustained);
     }
     // A lone coincident downbeat is weak evidence of the same gesture.
@@ -402,6 +406,7 @@ std::vector<Phrase> AnalyzePhrases(const TaikoBeatmap& map,const TaikoOptions& o
                                   std::map<std::vector<int>,Motif>& motifs) {
     std::vector<Phrase> phrases;
     std::size_t section=0, guideIndex=0, pulseEnd=0;
+    std::int64_t lastAccent=-10000;
     double pulse=0;
     for (std::size_t start=0;start<map.notes.size();) {
         while (section+1<map.timing.size() && map.notes[start].timeMs>=map.timing[section+1].startMs)
@@ -420,6 +425,15 @@ std::vector<Phrase> AnalyzePhrases(const TaikoBeatmap& map,const TaikoOptions& o
         }
         const auto end=PhraseEnd(map,start,section,pulse*(options.grid==TaikoGrid::HalfSpeed ? 2 : 1));
         phrases.push_back(Describe(map,start,end,map.timing[section],audio,options.style));
+        // One recovery window across phrase boundaries: adjacent accented
+        // hits must not automatically become a long chord stream.
+        for (std::size_t j=0;j<end-start;++j) {
+            auto& phrase=phrases.back();
+            if (!phrase.accent[j]) continue;
+            const auto ms=map.notes[start+j].timeMs;
+            if (ms-lastAccent<taiko::accentRecoveryMs) phrase.accent[j]=false;
+            else lastAccent=ms;
+        }
         for (auto i=start;i<end && guideIndex<guide.size();++i) {
             const auto& hit=map.notes[i];
             while (guideIndex<guide.size() && guide[guideIndex].hit.timeMs<hit.timeMs) ++guideIndex;
@@ -518,7 +532,7 @@ double BeamRank(const BeamState& state,double balanceWeight) {
 
 bool SameFuture(const Hands& a,const Hands& b) {
     return a.count==b.count && a.last==b.last && a.previous==b.previous &&
-        a.lastTime==b.lastTime && a.fatigue==b.fatigue;
+        a.lastTime==b.lastTime && a.fatigue==b.fatigue && a.reading==b.reading;
 }
 
 void OptimizeOrientations(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
@@ -632,7 +646,7 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
                 const auto it=prefixes.find(prefix);
                 if (it!=prefixes.end()) { related=it->second; break; }
             }
-            for (auto g:{Gesture::Stream,Gesture::Pendulum,Gesture::Echo,Gesture::Anchor,Gesture::Contour}) {
+            for (auto g:{Gesture::Stream,Gesture::Pendulum,Gesture::Echo,Gesture::Anchor,Gesture::Contour,Gesture::Drift}) {
                 auto composed=Compose(g,p);
                 // Align the independent candidate to the reference modulo
                 // square symmetry before comparing its matched positions.

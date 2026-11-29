@@ -189,10 +189,16 @@ press **S** (style), **G** (grid), **R** (motif repeats), then **Y** to import.
 - **Musical** uses the source meter, timing changes, pauses, hit colours,
   strong hits and the recording. It groups hits into bounded phrases, recognises
   repeated rhythms and altered endings, and chooses streams, pendulums, echoes,
-  anchors or contours. The fastest occurrence of a motif informs its first
-  layout. An isolated double can stay on one key. Fast retriggers, repeated
-  work for the same hand and unintended retracing cost more. The physical-key
-  tally spans the entire chart, including both keys of every diagonal.
+  anchors, contours or drifting streams. The fastest occurrence of a motif
+  informs its first layout. An isolated double can stay on one key. Fast
+  retriggers, overlapping chord transitions, repeated work for the same hand
+  and local route intersections/retracing cost more. Predictable pendulums
+  receive a reading-cost discount. Finger and chord impulses share the V4
+  difficulty primitives; reading remains a converter-only preference, not
+  part of stars. Strong hits need at least 150 ms on both sides (160 in Flow),
+  audio-only accents need 180 ms, and diagonals have a 300 ms recovery window
+  across phrase boundaries. These are conservative authoring heuristics, not
+  hard gameplay limits. The physical-key tally spans the entire chart.
 - **Flow** uses the same motif analysis, favours alternating streams and
   reserves diagonals for more widely spaced strong hits. It needs no audio analysis.
 - **Classic** uses the original cycle NE, W, SE, N, SW, E, NW, S. Off-grid hits
