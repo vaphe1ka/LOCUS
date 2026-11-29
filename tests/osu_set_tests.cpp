@@ -1,0 +1,82 @@
+#include "app/song_library.h"
+#include "app/local_identity.h"
+#include "song_fixture.h"
+#include <miniz.h>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <stdexcept>
+
+namespace fs=std::filesystem;
+using namespace locus::app;
+using namespace locus::core;
+void Check(bool ok,const std::string& reason) {
+    if (!ok) throw std::runtime_error(reason);
+}
+struct Temp {
+    fs::path path=fs::temp_directory_path()/("locus-osz-"+NewLocalId());
+    Temp() {fs::create_directories(path);}
+    ~Temp(){std::error_code ec;fs::remove_all(path,ec);}
+};
+std::string Map(const std::string& name,int mode=1) {
+    return "osu file format v14\n[General]\nAudioFilename: song.wav\nPreviewTime: 250\nMode:"+
+        std::to_string(mode)+"\n[Metadata]\nTitle: Song\nTitleUnicode: 曲\nArtist: Artist\nCreator: Mapper\n"
+        "Tags: test tag\nVersion:"+name+"\n[Events]\n0,0,\"bg.png\",0,0\n"
+        "[TimingPoints]\n0,500,4,2,0,100,1,0\n2000,400,4,2,0,100,1,0\n"
+        "[HitObjects]\n0,0,500,1,0\n0,0,750,1,0\n0,0,2000,1,0\n0,0,2200,8,0,2500\n";
+}
+void Archive(const fs::path& path,const std::string& audio,bool includeAudio) {
+    mz_zip_archive zip{};
+    Check(mz_zip_writer_init_heap(&zip,0,0)!=0,"init ZIP");
+    const auto add=[&](const char* name,const std::string& data) {
+        Check(mz_zip_writer_add_mem(&zip,name,data.data(),data.size(),MZ_BEST_COMPRESSION)!=0,"add ZIP entry");
+    };
+    add("a.osu",Map("Easy"));
+    add("b.osu",Map("Hard"));
+    add("other.osu",Map("Standard",0));
+    if (includeAudio) add("song.wav",audio);
+    const unsigned char png[]={
+        0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,
+        0,0,0,13,0x49,0x48,0x44,0x52,0,0,0,1,0,0,0,1,8,4,0,0,0,0xb5,0x1c,0x0c,0x02,
+        0,0,0,11,0x49,0x44,0x41,0x54,0x78,0xda,0x63,0x64,0xf8,0x0f,0,1,5,1,1,0x27,0x18,0xe3,0x66,
+        0,0,0,0,0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82};
+    add("bg.png",std::string(reinterpret_cast<const char*>(png),sizeof(png)));
+    void* bytes=nullptr;
+    size_t size=0;
+    Check(mz_zip_writer_finalize_heap_archive(&zip,&bytes,&size)!=0,"finish ZIP");
+    std::ofstream out(path,std::ios::binary);
+    out.write(static_cast<const char*>(bytes),static_cast<std::streamsize>(size));
+    out.close();
+    mz_free(bytes);
+    mz_zip_writer_end(&zip);
+    Check(static_cast<bool>(out),"write ZIP");
+}
+int main() {
+    Temp temp;
+    const auto wav=temp.path/"source.wav";
+    Check(locus::test::WriteSilentWav(wav),"wav fixture");
+    std::ifstream in(wav,std::ios::binary);
+    const std::string audio{std::istreambuf_iterator<char>(in),{}};
+    const auto osz=temp.path/"set.osz";
+    Archive(osz,audio,true);
+    SongLibrary library(temp.path/"Songs");
+    std::string error;
+    fs::path installed;
+    Check(library.ImportOsuSet(osz,TaikoGrid::Automatic,installed,error),error);
+    Check(library.Songs().size()==1 && library.ChartCount()==2,"all taiko maps");
+    const auto& song=library.Songs().front();
+    Check(song.title=="曲" && song.artist=="Artist" && song.mapper=="Mapper","metadata");
+    Check(song.previewStartMs==250 && song.tempoMap.size()==2 && song.tempoMap[1].bpm==150,"timing");
+    Check(fs::exists(song.backgroundImage) && fs::exists(song.audioFile),"assets");
+    for (const auto& diff:song.charts) {
+        LoadedChart chart;
+        Check(diff.CopyPayload(chart,error),error);
+        Check(chart.route.turns.size()==4 && chart.route.turns.back().timeMs==2200,"timestamps");
+    }
+    const auto bad=temp.path/"bad.osz";
+    Archive(bad,audio,false);
+    Check(!library.ImportOsuSet(bad,TaikoGrid::HalfSpeed,installed,error),"missing audio must fail");
+    Check(installed.empty() && library.Songs().size()==1,"failed import must not publish");
+    std::cout<<"OSZ conversion checks passed\n";
+}

@@ -72,7 +72,7 @@ if(LOCUS_ENABLE_RMLUI)
     add_library(locus_native_editor STATIC
         src/app/native_editor_ui.cpp
     )
-    target_link_libraries(locus_native_editor PUBLIC RmlUi::Core locus_editor_comparison locus_game_settings)
+    target_link_libraries(locus_native_editor PUBLIC RmlUi::Core locus_editor_comparison locus_game_settings PRIVATE locus_package)
 
     add_library(locus_native_library STATIC
         src/app/native_play_ui.cpp

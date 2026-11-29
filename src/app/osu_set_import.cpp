@@ -1,6 +1,7 @@
 #include "app/osu_set_import.h"
 #include "app/song_library.h"
 #include "app/song_archive.h"
+#include "app/image_asset_file.h"
 #include "app/song_set_storage.h"
 #include "app/song_timing.h"
 #include "app/package_validation.h"
@@ -52,13 +53,28 @@ struct Stage {
 };
 struct Zip {
     mz_zip_archive archive{};
-    std::string bytes;
+    std::ifstream input;
     bool opened=false;
     std::map<std::string,mz_uint> entries;
     ~Zip() { if (opened) mz_zip_reader_end(&archive); }
+    static size_t ReadAt(void* opaque,mz_uint64 offset,void* buffer,size_t size) {
+        auto& in=*static_cast<std::ifstream*>(opaque);
+        in.clear();
+        in.seekg(static_cast<std::streamoff>(offset));
+        if (!in) return 0;
+        in.read(static_cast<char*>(buffer),static_cast<std::streamsize>(size));
+        return static_cast<size_t>(in.gcount());
+    }
     bool Open(const fs::path& path,std::string& error) {
-        if (!Read(path,kMaxPackageBytes,bytes,error)) return false;
-        opened=mz_zip_reader_init_mem(&archive,bytes.data(),bytes.size(),0)!=0;
+        std::error_code ec;
+        const auto size=fs::file_size(path,ec);
+        if (ec || size==0 || size>kMaxPackageBytes)
+            return Fail(error,"Invalid or oversized OSZ archive.");
+        input.open(path,std::ios::binary);
+        if (!input) return Fail(error,"Cannot open OSZ archive.");
+        archive.m_pRead=ReadAt;
+        archive.m_pIO_opaque=&input;
+        opened=mz_zip_reader_init(&archive,size,0)!=0;
         if (!opened) return Fail(error,"Invalid OSZ ZIP archive.");
         const auto count=mz_zip_reader_get_num_files(&archive);
         if (count>4096) return Fail(error,"OSZ has too many entries.");
@@ -184,7 +200,7 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,core::TaikoGrid grid,
         if (map.backgroundFile.empty()) continue;
         const auto ext=Lower(fs::u8path(map.backgroundFile).extension().u8string());
         if (ext!=".jpg" && ext!=".jpeg" && ext!=".png") continue;
-        if (!asset(map.backgroundFile,kMaxPackageAssetBytes,bytes)) return false;
+        if (!asset(map.backgroundFile,kMaxImageAssetBytes,bytes)) return false;
         manifest.backgroundFile="background"+ext;
         if (!Write(stage.path/manifest.backgroundFile,bytes,error)) return false;
         break;
