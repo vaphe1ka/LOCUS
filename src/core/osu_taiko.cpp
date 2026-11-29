@@ -1,6 +1,7 @@
 #include "core/osu_taiko.h"
 #include "core/tempo_map.h"
 #include "core/taiko_patterns.h"
+#include "core/taiko_grid.h"
 #include "core/utf8.h"
 
 #include <algorithm>
@@ -38,23 +39,6 @@ bool Real(std::string_view s, double& value) {
     return in && in.eof() && std::isfinite(value);
 }
 
-// Identify conventional binary and triplet snaps in source-beat units.
-// Prefer the coarsest matching subdivision; integer osu! timestamps can
-// differ from the ideal grid by about a millisecond.
-bool BinarySnap(double ms, double beatMs, double& snappedMs) {
-    constexpr int divisions[] = {1,2,3,4,6,8,12,16,24,32};
-    const double tolerance = std::min(1.1, beatMs / 64.0);
-    for (const int d : divisions) {
-        const double step = beatMs / d;
-        const double nearest = std::round(ms / step) * step;
-        if (std::abs(ms-nearest) <= tolerance) {
-            if ((d & (d-1)) != 0) return false;
-            snappedMs = nearest;
-            return true;
-        }
-    }
-    return false;
-}
 
 void InferGrid(TaikoBeatmap& map) {
     std::size_t section = 0;
@@ -64,9 +48,9 @@ void InferGrid(TaikoBeatmap& map) {
         auto& t = map.timing[section];
         if (section && map.notes[i-1].timeMs < t.startMs) continue;
         double a=0,b=0,delta=0;
-        if (!BinarySnap(map.notes[i-1].timeMs-t.startMs,t.beatMs,a) ||
-            !BinarySnap(map.notes[i].timeMs-t.startMs,t.beatMs,b) ||
-            !BinarySnap(static_cast<double>(map.notes[i].timeMs-map.notes[i-1].timeMs),t.beatMs,delta) ||
+        if (!taiko::BinarySnap(map.notes[i-1].timeMs-t.startMs,t.beatMs,a) ||
+            !taiko::BinarySnap(map.notes[i].timeMs-t.startMs,t.beatMs,b) ||
+            !taiko::BinarySnap(static_cast<double>(map.notes[i].timeMs-map.notes[i-1].timeMs),t.beatMs,delta) ||
             delta <= 0 || b <= a) continue;
         if (t.eighthMs == 0 || delta < t.eighthMs) t.eighthMs = delta;
     }

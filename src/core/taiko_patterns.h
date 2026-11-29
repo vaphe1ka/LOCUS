@@ -15,6 +15,12 @@ constexpr std::size_t kNoTaikoThemeLink=static_cast<std::size_t>(-1);
 // Unmatched boundaries have kNoTaikoThemeLink.
 std::vector<std::size_t> FindTaikoThemeLinks(const std::vector<TaikoPhraseSignature>& phrases);
 
+// Select a supported binary pulse within one source measure, independently
+// of other measures in the same BPM section. Triplet-only and sparse measures
+// fall back to the source eighth note.
+double TaikoLocalPulse(const TaikoBeatmap& map,std::size_t begin,std::size_t end,
+                       const TaikoTiming& timing) noexcept;
+
 void GenerateTaikoPatterns(const TaikoBeatmap& map, const TaikoOptions& options,
                            const TaikoAudio& audio, const TaikoGuide& guide, Chart& route);
 } // namespace locus::core

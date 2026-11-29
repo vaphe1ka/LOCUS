@@ -198,9 +198,14 @@ press **S** (style), **G** (grid), **R** (motif repeats), then **Y** to import.
 - **Classic** uses the original cycle NE, W, SE, N, SW, E, NW, S. Off-grid hits
   inherit the preceding virtual slot.
 
-**Auto grid** uses the shortest consecutive binary-snap interval per tempo
-section. Triplets keep their exact hit times and do not set the grid speed.
-**Half grid** doubles the interval. In the musical styles this changes the
+**Auto grid** in Musical and Flow estimates the pulse separately for each
+source measure (or tempo section boundary). The shortest repeated binary
+interval takes precedence over isolated ornaments; isolated binary intervals
+are used if no interval repeats. Measures without binary evidence use the
+source eighth. Classic retains the shortest consecutive binary-snap interval
+per tempo section. Triplets keep their exact hit times and do not set the
+grid speed. **Half grid** is an optional manual override that doubles the
+automatically selected interval. In the musical styles this changes the
 grouping pulse. **Rotate + mirror** first establishes the musical gestures,
 then uses a deterministic, bounded beam search (16 surviving states) across
 the full sequence of phrases. The search evaluates the eight symmetries of

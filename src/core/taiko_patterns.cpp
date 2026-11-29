@@ -1,5 +1,6 @@
 #include "core/taiko_patterns.h"
 #include "core/taiko_motif_index.h"
+#include "core/taiko_grid.h"
 #include "core/tempo_map.h"
 
 #include <algorithm>
@@ -52,6 +53,31 @@ std::vector<std::size_t> FindTaikoThemeLinks(const std::vector<TaikoPhraseSignat
     return links;
 }
 
+double TaikoLocalPulse(const TaikoBeatmap& map,std::size_t begin,std::size_t end,
+                       const TaikoTiming& timing) noexcept {
+    // Count consecutive binary intervals by power-of-two subdivision.
+    // A single ornamental hit cannot dominate a measure with repeated pulse.
+    constexpr std::array<int,6> divisions{{32,16,8,4,2,1}};
+    std::array<unsigned,divisions.size()> count{};
+    for (std::size_t i=begin+1;i<end;++i) {
+        double a=0,b=0,delta=0;
+        if (!taiko::BinarySnap(map.notes[i-1].timeMs-timing.startMs,timing.beatMs,a) ||
+            !taiko::BinarySnap(map.notes[i].timeMs-timing.startMs,timing.beatMs,b) ||
+            !taiko::BinarySnap(static_cast<double>(map.notes[i].timeMs-map.notes[i-1].timeMs),
+                               timing.beatMs,delta) || delta<=0 || b<=a) continue;
+        for (std::size_t j=0;j<divisions.size();++j) {
+            const double step=timing.beatMs/divisions[j];
+            if (std::abs(delta-step)<=1e-7*timing.beatMs) { ++count[j]; break; }
+        }
+    }
+    for (std::size_t j=0;j<count.size();++j)
+        if (count[j]>=2) return timing.beatMs/divisions[j];
+    // Preserve intentional isolated subdivisions when no pulse repeats.
+    for (std::size_t j=0;j<count.size();++j)
+        if (count[j]) return timing.beatMs/divisions[j];
+    return timing.beatMs/2;
+}
+
 namespace {
 using H = Heading;
 constexpr std::size_t maxPhrase = 24;
@@ -66,10 +92,9 @@ int Token(const TaikoHit& hit, std::int64_t delta, double beat) {
 }
 
 std::size_t PhraseEnd(const TaikoBeatmap& map, std::size_t start, std::size_t section,
-                      TaikoGrid grid) {
+                      double step) {
     const auto& hits = map.notes;
     const auto& t = map.timing[section];
-    const double step = t.eighthMs * (grid == TaikoGrid::HalfSpeed ? 2 : 1);
     const double bar = t.beatMs*t.meter;
     const int groups = std::clamp(static_cast<int>(std::round(bar/std::max(t.beatMs,step*8))),1,t.meter);
     const double span = bar/groups;
@@ -376,11 +401,24 @@ std::vector<Phrase> AnalyzePhrases(const TaikoBeatmap& map,const TaikoOptions& o
                                   const TaikoAudio& audio,const TaikoGuide& guide,
                                   std::map<std::vector<int>,Motif>& motifs) {
     std::vector<Phrase> phrases;
-    std::size_t section=0, guideIndex=0;
+    std::size_t section=0, guideIndex=0, pulseEnd=0;
+    double pulse=0;
     for (std::size_t start=0;start<map.notes.size();) {
         while (section+1<map.timing.size() && map.notes[start].timeMs>=map.timing[section+1].startMs)
             ++section;
-        const auto end=PhraseEnd(map,start,section,options.grid);
+        const auto& timing=map.timing[section];
+        if (start>=pulseEnd) {
+            const double bar=timing.beatMs*timing.meter;
+            const double boundary=timing.startMs+
+                (std::floor((map.notes[start].timeMs-timing.startMs+1.0)/bar)+1)*bar;
+            pulseEnd=start+1;
+            while (pulseEnd<map.notes.size() &&
+                   map.notes[pulseEnd].timeMs+1.0<boundary &&
+                   (section+1==map.timing.size() ||
+                    map.notes[pulseEnd].timeMs<map.timing[section+1].startMs)) ++pulseEnd;
+            pulse=TaikoLocalPulse(map,start,pulseEnd,timing);
+        }
+        const auto end=PhraseEnd(map,start,section,pulse*(options.grid==TaikoGrid::HalfSpeed ? 2 : 1));
         phrases.push_back(Describe(map,start,end,map.timing[section],audio,options.style));
         for (auto i=start;i<end && guideIndex<guide.size();++i) {
             const auto& hit=map.notes[i];

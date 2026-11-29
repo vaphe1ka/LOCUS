@@ -26,6 +26,20 @@ std::vector<H> Convert(const TaikoBeatmap& map,const TaikoOptions& options={},
     return headings;
 }
 
+void LocalPulse() {
+    TaikoBeatmap map;
+    map.timing={{0,480,30,4}};
+    // One fast subdivision does not define the repeated eighth-note pulse.
+    map.notes={{0},{30},{240},{480},{720},{960},{1200},
+               {1920},{1950},{1980},{2010},{2040}};
+    Check(TaikoLocalPulse(map,0,7,map.timing[0])==240);
+    Check(TaikoLocalPulse(map,7,map.notes.size(),map.timing[0])==30);
+    map.notes={{0},{160},{320},{480}};
+    Check(TaikoLocalPulse(map,0,map.notes.size(),map.timing[0])==240);
+    map.notes={{0},{60}};
+    Check(TaikoLocalPulse(map,0,map.notes.size(),map.timing[0])==60);
+}
+
 void MotifVariations() {
     TaikoMotifIndex index;
     const TaikoMotifIndex::Key original{0,48,97,144,193};
@@ -199,6 +213,7 @@ int main() {
     OrientationSearch();
     ThemeRecognition();
     MotifVariations();
+    LocalPulse();
     const std::string header="osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:鬼\n";
     const std::string map=header+
         "[TimingPoints]\n100,600,4,2,0,100,1,0\n"
