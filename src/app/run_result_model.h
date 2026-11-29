@@ -98,6 +98,8 @@ std::optional<RunResult> BuildCompletedRun(const CompletedRunContext& completion
                                            std::string& error);
 bool ValidRunResult(const RunResult& result) noexcept;
 std::optional<double> RunPerformance(const RunResult& result) noexcept;
+// Rated attempts first by PP; unrated attempts follow by accuracy.
+void SortRunHistory(std::vector<RunResult>& results);
 struct PlayerPerformanceSummary {
     double totalPp=0.0;
     std::size_t playCount=0;

@@ -49,7 +49,12 @@ Difficulty history is keyed by **Song Set ID + permanent 128-bit difficultyId**,
 
 **Pre-release breaking change:** v1/v2 results remain on disk in their original directories and are not shown in v3 history. They have no verified owner and are not automatically attributed to the new local profile or any future online account. New attempts use a random 128-bit ID across charts and players, independent of the timestamp. The store verifies the record owner when reading summaries or replay sidecars; the ID is not a credential.
 
-Writes use exclusive temporary files, flushed before atomic no-clobber publication. History reads on the Song Select screen run on a background worker with cancellation; rapid difficulty switching cannot publish stale results into a newly selected chart. UI shows `LOADING RESULTS...` until the selected key is loaded. Loading validates ranges and identifiers, ignores incomplete `.pending` files and malformed JSON files, and sorts the remaining attempts newest-first. Disk reads happen on library-selection changes, writes happen only on completion, never on the judgement hot path.
+Writes use exclusive temporary files, flushed before atomic no-clobber publication. History reads on the Song Select screen run on a background worker with cancellation; rapid difficulty switching cannot publish stale results into a newly selected chart. UI shows `LOADING RESULTS...` until the selected key is loaded. Loading validates ranges and identifiers, ignores incomplete `.pending` files and malformed JSON files, and sorts remaining attempts best-first: calculable PP descending, then derived
+accuracy descending; unrated attempts follow all rated attempts (including
+real zero PP), ordered by accuracy. Completion time descending and attempt
+ID ascending break ties. PP is computed once per attempt on the background
+reader, using the same comparator as local profile best scores. No attempt
+is deleted and old revision/rules labels remain visible. Disk reads happen on library-selection changes, writes happen only on completion, never on the judgement hot path.
 
 ## Timing telemetry
 

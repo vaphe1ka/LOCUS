@@ -27,7 +27,8 @@ public:
     bool LoadReplay(const RunResult& run, core::ReplayTrace& replay,
                     std::string& error) const;
 
-    // Most recent first. Malformed files are skipped independently.
+    // Rated PP descending, then accuracy; unrated attempts follow by
+    // accuracy. Time and ID break ties. Malformed files are skipped.
     std::vector<RunResult> Load(const RunKey& key,
                                 std::string& error,
                                 const std::atomic<bool>* cancelled = nullptr) const;

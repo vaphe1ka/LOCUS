@@ -28,6 +28,34 @@ int main() {
         !app::VerifyRunReplay(*result,*context.replay,chart.route,context.gameplayRevision,0.0)) {
         std::cerr<<"Portable score model did not reproduce completed run\n"; return 1;
     }
+    auto make=[&](char id,int stars,core::GradeCounts grades,std::int64_t time) {
+        auto run=*result;
+        run.id=std::string(32,id);
+        run.completedAtMs=time;
+        run.grades=grades;
+        run.notesJudged=grades.Resolved();
+        run.accuracyPercent=grades.AccuracyPercent();
+        run.statistics.reset();
+        if (stars>=0) run.performanceDifficulty=core::PerformanceDifficulty{
+            core::kChartDifficultyVersion,static_cast<double>(stars),
+            static_cast<std::size_t>(run.notesJudged)};
+        return run;
+    };
+    const auto best=make('1',10,{9,1,0,0},100);
+    const auto weaker=make('2',1,{10,0,0,0},900);
+    const auto tied=make('3',1,{10,0,0,0},900);
+    const auto zero=make('4',0,{10,0,0,0},200);
+    const auto unrated=make('5',-1,{10,0,0,0},1000);
+    const auto unratedBad=make('6',-1,{1,9,0,0},2000);
+    const auto newer=make('7',1,{10,0,0,0},1000);
+    std::vector<app::RunResult> history{unratedBad,tied,zero,best,unrated,weaker,newer};
+    for (const auto& run : history) if (!app::ValidRunResult(run)) return 1;
+    app::SortRunHistory(history);
+    const std::string expected="1723456";
+    for (std::size_t i=0;i<history.size();++i)
+        if (history[i].id!=std::string(32,expected[i])) {
+            std::cerr<<"Score history ordering mismatch\n"; return 1;
+        }
     context.spectator=true;
     if (app::BuildCompletedRun(context,error) || !error.empty()) return 1;
     context.spectator=false;

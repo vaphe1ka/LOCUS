@@ -438,12 +438,11 @@ std::vector<RunResult> RunResultsStore::Load(const RunKey& key,
     if (!core::ValidDifficultyId(playerId_)) { error="Local player unavailable."; return records; }
     if (key.Empty()) return records;
     if (!ReadDirectory(Directory(key),&key,records,error,cancelled)) return {};
-    std::sort(records.begin(), records.end(),
-              [](const RunResult& a, const RunResult& b) {
-                  if (a.completedAtMs != b.completedAtMs)
-                      return a.completedAtMs > b.completedAtMs;
-                  return a.id > b.id;
-              });
+    SortRunHistory(records);
+    if (cancelled && cancelled->load(std::memory_order_relaxed)) {
+        error="Result history read cancelled.";
+        return {};
+    }
     return records;
 }
 

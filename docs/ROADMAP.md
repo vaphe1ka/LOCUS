@@ -87,7 +87,8 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [x] Private playtest harness, playable original sample pack and independent queue supervisor.
 - [x] Disposable playtest bootstrap with unique TLS/credentials and idempotent initial provisioning/demo admission.
 - [ ] Run the [private stand](../infra/dev/README.md) and complete the native Windows manual online acceptance checklist before expanding profile/leaderboard scope.
-- [ ] Leaderboard/profile integration before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
+- [x] Private authenticated verified-score history API with best-first keyset pagination.
+- [ ] Native online history/profile and leaderboard UI before public hosting. See [online architecture](ONLINE_ARCHITECTURE.md). Before hosting,
   implement the actual rights/reporting workflow described in the [README](../README.md#community-chart-packs-with-music--future-hosting-policy).
 
 No pre-release compatibility guarantee: report every incompatible format

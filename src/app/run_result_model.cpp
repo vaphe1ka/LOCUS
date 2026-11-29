@@ -121,6 +121,32 @@ std::optional<double> RunPerformance(const RunResult& r) noexcept {
     return core::CalculatePerformance(*r.performanceDifficulty,r.grades,percent,r.modFlags);
 }
 
+namespace {
+bool BetterScore(const RunResult& a,std::optional<double> ap,
+                 const RunResult& b,std::optional<double> bp) noexcept {
+    if (ap!=bp) return ap>bp; // Real zero PP is distinct from unrated.
+    const auto aa=a.grades.AccuracyPercent(), ba=b.grades.AccuracyPercent();
+    if (aa!=ba) return aa>ba;
+    if (a.completedAtMs!=b.completedAtMs) return a.completedAtMs>b.completedAtMs;
+    return a.id<b.id;
+}
+}
+
+void SortRunHistory(std::vector<RunResult>& results) {
+    struct Key { std::size_t index; std::optional<double> pp; };
+    std::vector<Key> order;
+    order.reserve(results.size());
+    for (std::size_t i=0;i<results.size();++i)
+        order.push_back({i,RunPerformance(results[i])});
+    std::sort(order.begin(),order.end(),[&](const Key& a,const Key& b) {
+        return BetterScore(results[a.index],a.pp,results[b.index],b.pp);
+    });
+    std::vector<RunResult> sorted;
+    sorted.reserve(results.size());
+    for (const auto& key : order) sorted.push_back(std::move(results[key.index]));
+    results.swap(sorted);
+}
+
 PlayerProfileSnapshot ProjectPlayerProfile(
     const std::string& playerId,const std::vector<RunResult>& results) {
     PlayerProfileSnapshot snapshot;
@@ -147,12 +173,7 @@ PlayerProfileSnapshot ProjectPlayerProfile(
     }
     struct Candidate { const RunResult* run=nullptr; double pp=0.0; };
     const auto better=[](const Candidate& a,const Candidate& b) {
-        if (a.pp!=b.pp) return a.pp>b.pp;
-        const auto aa=a.run->grades.AccuracyPercent(), ba=b.run->grades.AccuracyPercent();
-        if (aa!=ba) return aa>ba;
-        if (a.run->completedAtMs!=b.run->completedAtMs)
-            return a.run->completedAtMs>b.run->completedAtMs;
-        return a.run->id<b.run->id;
+        return BetterScore(*a.run,a.pp,*b.run,b.pp);
     };
     std::map<std::pair<std::string,std::string>,Candidate> best;
     double accuracySum=0.0,keys=0.0;

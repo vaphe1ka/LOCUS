@@ -1,6 +1,7 @@
 #include "app/run_results.h"
 #include "app/async_result_history.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -95,7 +96,7 @@ int main(int argc, char** argv) {
 
     RunResult second = first;
     second.id.clear();
-    second.completedAtMs += 1000;
+    second.completedAtMs -= 1000; // Older but more accurate.
     second.grades = {6, 0, 0, 1};
     second.practiceRate = 0.75;
     ok &= Check(store.Save(second, error) && first.id != second.id,
@@ -106,7 +107,7 @@ int main(int argc, char** argv) {
                 history[0].practiceRate == 0.75 &&
                 history[1].songTitle == first.songTitle &&
                 history[0].grades.perfect == 6,
-                "multiple runs sorted newest first with UTF-8 and counts");
+                "multiple unrated runs sorted by accuracy with UTF-8 and counts");
 
     RunResult other = first;
     other.id.clear();
@@ -270,15 +271,17 @@ int main(int argc, char** argv) {
     variable.statistics = locus::core::RunStatistics{4, 6, -12.5, 125.0};
     const bool variableSaved = store.Save(variable, error);
     const auto variableHistory = store.Load({"set-123", kEasyId}, error);
+    const auto variableRun=std::find_if(variableHistory.begin(),variableHistory.end(),
+        [&](const RunResult& r) { return r.id==variable.id; });
     ok &= Check(variableSaved && error.empty() &&
-                !variableHistory.empty() &&
-                variableHistory.front().variablePracticeRate &&
-                variableHistory.front().practiceRate == 1.0 &&
-                variableHistory.front().statistics &&
-                variableHistory.front().statistics->maxCombo == 4 &&
-                variableHistory.front().statistics->timedHits == 6 &&
-                variableHistory.front().statistics->meanErrorMs == -12.5 &&
-                variableHistory.front().statistics->unstableRate == 125.0 &&
+                variableRun!=variableHistory.end() &&
+                variableRun->variablePracticeRate &&
+                variableRun->practiceRate == 1.0 &&
+                variableRun->statistics &&
+                variableRun->statistics->maxCombo == 4 &&
+                variableRun->statistics->timedHits == 6 &&
+                variableRun->statistics->meanErrorMs == -12.5 &&
+                variableRun->statistics->unstableRate == 125.0 &&
                 !history[0].statistics && !history[1].statistics,
                 "mixed-rate run remains distinguishable after returning to 100%");
 
