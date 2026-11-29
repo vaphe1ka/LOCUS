@@ -110,7 +110,7 @@ Local [Performance V1](docs/PERFORMANCE.md) is experimental; supported completed
 
 ## Private online playtest
 
-The private [online test stand](infra/dev/README.md) connects the native Windows client to Keycloak, PostgreSQL schema v8, ASP.NET Core and isolated C++/media workers on Linux. It includes a generated playable test map, an independent queue supervisor and a loopback-configured Windows launcher (`test_online.bat`). Follow the guide to provision a test account, publish the sample, sign in, download, play and receive server-verified PP. This is not a public deployment; actual Windows hardware and end-to-end manual acceptance are still pending.
+The private [online test stand](infra/dev/README.md) connects the native Windows client to Keycloak, PostgreSQL schema v8, ASP.NET Core and isolated C++/media workers on Linux. It includes a generated playable test map, an independent queue supervisor and a loopback-configured Windows launcher (`test_online.bat`). For a fresh disposable stand, the guide now provides automatic TLS/credential generation, initial account provisioning and idempotent demo publication preparation. Follow it to sign in, download, play and receive server-verified PP. This is not a public deployment; actual Windows hardware and end-to-end manual acceptance are still pending.
 
 The offline game remains usable without a server. Online attempts and scores are separate from offline history, with persistent replay upload and server-authoritative verification. Online profiles, leaderboards, native editor publication, ranking approval and public hosting remain pending. See [online architecture](docs/ONLINE_ARCHITECTURE.md) and [HTTP contracts](protocol/openapi.yaml).
 
