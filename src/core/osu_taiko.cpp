@@ -1,5 +1,6 @@
 #include "core/osu_taiko.h"
 #include "core/tempo_map.h"
+#include "core/taiko_patterns.h"
 #include "core/utf8.h"
 
 #include <algorithm>
@@ -59,13 +60,13 @@ void InferGrid(TaikoBeatmap& map) {
     std::size_t section = 0;
     for (std::size_t i=1; i<map.notes.size(); ++i) {
         while (section+1<map.timing.size() &&
-               map.notes[i] >= map.timing[section+1].startMs) ++section;
+               map.notes[i].timeMs >= map.timing[section+1].startMs) ++section;
         auto& t = map.timing[section];
-        if (section && map.notes[i-1] < t.startMs) continue;
+        if (section && map.notes[i-1].timeMs < t.startMs) continue;
         double a=0,b=0,delta=0;
-        if (!BinarySnap(map.notes[i-1]-t.startMs,t.beatMs,a) ||
-            !BinarySnap(map.notes[i]-t.startMs,t.beatMs,b) ||
-            !BinarySnap(static_cast<double>(map.notes[i]-map.notes[i-1]),t.beatMs,delta) ||
+        if (!BinarySnap(map.notes[i-1].timeMs-t.startMs,t.beatMs,a) ||
+            !BinarySnap(map.notes[i].timeMs-t.startMs,t.beatMs,b) ||
+            !BinarySnap(static_cast<double>(map.notes[i].timeMs-map.notes[i-1].timeMs),t.beatMs,delta) ||
             delta <= 0 || b <= a) continue;
         if (t.eighthMs == 0 || delta < t.eighthMs) t.eighthMs = delta;
     }
@@ -147,16 +148,20 @@ bool ParseOsuTaiko(std::string_view text, TaikoBeatmap& result, std::string& err
             if (start < -3600000 || start > 86400000 ||
                 beat < 6 || beat > 86400000)
                 return fail("Unsupported osu! timing point.");
-            map.timing.push_back({start,beat,0});
+            int meter=4;
+            if (f.size()>=3 && (!Integer(f[2],meter) || meter<1 || meter>255))
+                return fail("Invalid osu! time signature.");
+            map.timing.push_back({start,beat,0,meter});
         } else if (section=="[HitObjects]" && mode==1) {
             const auto f=Split(line);
             std::int64_t ms=0;
-            int type=0;
-            if (f.size()<5 || !Integer(f[2],ms) || !Integer(f[3],type) ||
+            int type=0,sound=0;
+            if (f.size()<5 || !Integer(f[2],ms) || !Integer(f[3],type) || !Integer(f[4],sound) ||
                 ms<0 || ms>86400000 || !(type & (1|2|8)))
                 return fail("Invalid or unsupported taiko hit object.");
             if (map.notes.size()>=65536) return fail("Too many taiko hit objects.");
-            map.notes.push_back(ms);
+            const bool circle=(type & 1)!=0;
+            map.notes.push_back({ms,circle && (sound & (2|8))!=0,circle && (sound & 4)!=0});
         }
     }
     if (!header || mode!=1) return fail("Select a native osu!taiko (Mode: 1) map.");
@@ -171,8 +176,10 @@ bool ParseOsuTaiko(std::string_view text, TaikoBeatmap& result, std::string& err
         else sections.push_back(t);
     }
     map.timing=std::move(sections);
-    std::sort(map.notes.begin(),map.notes.end());
-    if (std::adjacent_find(map.notes.begin(),map.notes.end())!=map.notes.end())
+    std::sort(map.notes.begin(),map.notes.end(),
+        [](const auto& a,const auto& b){return a.timeMs<b.timeMs;});
+    if (std::adjacent_find(map.notes.begin(),map.notes.end(),
+        [](const auto& a,const auto& b){return a.timeMs==b.timeMs;})!=map.notes.end())
         return fail("Simultaneous taiko objects cannot be represented as separate LOCUS notes.");
     InferGrid(map);
     result=std::move(map);
@@ -180,8 +187,9 @@ bool ParseOsuTaiko(std::string_view text, TaikoBeatmap& result, std::string& err
     return true;
 }
 
-bool ConvertOsuTaiko(const TaikoBeatmap& source, TaikoGrid grid,
-                     LoadedChart& result, std::string& error) {
+bool ConvertOsuTaiko(const TaikoBeatmap& source, const TaikoOptions& options,
+                     LoadedChart& result, std::string& error, const TaikoAudio& audio,
+                     const TaikoGuide& guide) {
     if (source.timing.empty() || source.notes.empty()) {
         error="Taiko analysis is empty."; return false;
     }
@@ -196,14 +204,24 @@ bool ConvertOsuTaiko(const TaikoBeatmap& source, TaikoGrid grid,
     chart.route.snapDivision=4;
     chart.route.turns.reserve(source.notes.size());
     std::size_t section=0;
-    for (const auto ms:source.notes) {
+    for (const auto& t:source.timing) {
+        if (!std::isfinite(t.startMs) || !std::isfinite(t.eighthMs) || t.eighthMs<=0 ||
+            !std::isfinite(t.beatMs) || t.beatMs<=0 || t.meter<1) {
+            error="Invalid inferred taiko grid."; return false;
+        }
+    }
+    if (options.style!=TaikoStyle::Classic) {
+        GenerateTaikoPatterns(source,options,audio,guide,chart.route);
+        result=std::move(chart);
+        error.clear();
+        return true;
+    }
+    for (const auto& hit:source.notes) {
+        const auto ms=hit.timeMs;
         while (section+1<source.timing.size() &&
                ms>=source.timing[section+1].startMs) ++section;
         const auto& t=source.timing[section];
-        const double step=t.eighthMs*(grid==TaikoGrid::HalfSpeed?2:1);
-        if (!std::isfinite(step) || step<=0) {
-            error="Invalid inferred taiko grid."; return false;
-        }
+        const double step=t.eighthMs*(options.grid==TaikoGrid::HalfSpeed?2:1);
         double phase=(ms-t.startMs)/step;
         const double rounded=std::round(phase);
         // Correct millisecond quantization only for positions near a

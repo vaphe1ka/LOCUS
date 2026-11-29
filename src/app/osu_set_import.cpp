@@ -1,5 +1,6 @@
 #include "app/osu_set_import.h"
 #include "app/song_library.h"
+#include "app/taiko_audio.h"
 #include "app/song_archive.h"
 #include "app/image_asset_file.h"
 #include "app/song_set_storage.h"
@@ -117,7 +118,14 @@ bool ReadOsuTaikoFile(const fs::path& path,core::TaikoBeatmap& map,std::string& 
     return Read(path,core::kMaxTaikoFileBytes,bytes,error) && core::ParseOsuTaiko(bytes,map,error);
 }
 
-bool SongLibrary::ImportOsuSet(const fs::path& source,core::TaikoGrid grid,
+core::TaikoAudio AnalyzeInstalledTaikoAudio(const fs::path& path,std::int64_t throughMs) {
+    // A missing analysis must never prevent chart-only conversion.
+    std::string bytes,error;
+    if (!Read(path,kMaxPackageAssetBytes,bytes,error)) return {};
+    return AnalyzeTaikoAudio(bytes,core::DetectMusicFileType(path.extension().wstring()),throughMs);
+}
+
+bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& options,
                                fs::path& installedSet,std::string& error) {
     installedSet.clear();
     const bool archive=Lower(source.extension().u8string())==".osz";
@@ -195,6 +203,12 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,core::TaikoGrid grid,
     std::string bytes;
     if (!asset(first.audioFile,kMaxPackageAssetBytes,bytes) ||
         !Write(stage.path/manifest.audioFile,bytes,error)) return false;
+    core::TaikoAudio audio;
+    if (options.style==core::TaikoStyle::Musical) {
+        std::int64_t last=0;
+        for (const auto& map:maps) last=std::max(last,map.notes.back().timeMs);
+        audio=AnalyzeTaikoAudio(bytes,core::DetectMusicFileType(fs::u8path(manifest.audioFile).extension().wstring()),last);
+    }
     bytes.clear();
     for (const auto& map:maps) {
         if (map.backgroundFile.empty()) continue;
@@ -208,9 +222,21 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,core::TaikoGrid grid,
     bytes.clear();
     if (!EncodeSongSetManifest(manifest,bytes,error) ||
         !Write(stage.path/"set.locus.json",bytes,error)) return false;
+    // Retain the original metadata/timing authority above. Only the order
+    // of generating difficulties changes, so the sparsest chart can guide the set.
+    const auto easiest=std::min_element(maps.begin(),maps.end(),[](const auto& a,const auto& b) {
+        return a.notes.size()<b.notes.size();
+    });
+    std::iter_swap(maps.begin(),easiest);
+    core::TaikoGuide guide;
     for (const auto& map:maps) {
         core::LoadedChart chart;
-        if (!core::ConvertOsuTaiko(map,grid,chart,error)) return false;
+        if (!core::ConvertOsuTaiko(map,options,chart,error,audio,guide)) return false;
+        if (&map==&maps.front() && maps.size()>1 && options.style!=core::TaikoStyle::Classic) {
+            guide.reserve(map.notes.size());
+            for (std::size_t i=0;i<map.notes.size();++i)
+                guide.push_back({map.notes[i],chart.route.turns[i].direction});
+        }
         chart.difficultyId=NewLocalId();
         chart.audioPath=manifest.audioFile;
         if (!ApplySongTiming(chart,manifest.tempoMap,error) ||

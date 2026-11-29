@@ -9,6 +9,10 @@
     <div id="confirmation-heading" class="ui-modal-heading">UNSAVED CHANGES</div>
     <div id="confirmation-message" class="subline"></div>
     <div id="confirmation-notice" class="meta ui-confirmation-notice"></div>
+    <div id="confirmation-options" class="ui-modal-actions" style="display:none;">
+      <button id="confirmation-first" class="secondary" data-confirmation="first"></button>
+      <button id="confirmation-second" class="secondary" data-confirmation="second"></button>
+    </div>
     <div class="ui-modal-actions">
       <button id="confirmation-save" class="secondary" data-confirmation="save"><span class="button-label">S / SAVE</span></button>
       <button id="confirmation-approve" data-confirmation="approve"><span class="button-label">Y / CONFIRM</span></button>

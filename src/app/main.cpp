@@ -894,6 +894,16 @@ int main(int argc, char** argv) try {
                 const bool cancel = editorChoice == ConfirmationChoice::Cancel;
                 const bool gridChoice = editorSet.Pending()->action ==
                     locus::app::EditorSetAction::ImportTaiko;
+                if (gridChoice) {
+                    auto changeOption=[&](ConfirmationChoice choice, KeyboardKey key,Rectangle button) {
+                        return editorChoice==choice || IsKeyPressed(key) || (editorModalClick &&
+                            locus::app::MenuActionHit(button,GetMousePosition(),GetScreenWidth(),GetScreenHeight()));
+                    };
+                    if (changeOption(ConfirmationChoice::FirstOption,KEY_G,locus::app::kTaikoGridButton))
+                        editorSet.ToggleTaikoGrid();
+                    if (changeOption(ConfirmationChoice::SecondOption,KEY_R,locus::app::kTaikoRepeatButton))
+                        editorSet.ToggleTaikoVariation();
+                }
                 if (save && !gridChoice) {
                     double saveNow = MonotonicSeconds();
                     approve = editorFiles.SaveAll(saveNow);

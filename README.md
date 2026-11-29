@@ -68,6 +68,12 @@ In Chart Editor:
 
 Default shortcuts: O attach audio, Space preview, T TEST, Ctrl+S save focused difficulty, Ctrl+Shift+S new difficulty, Ctrl+O/Ctrl+N open/new, Ctrl+C/X/V copy/cut/paste, Ctrl+Z/Y undo/redo. Arrow keys navigate the upper ruler and adjust snap; Backspace/Delete removes notes. Save/Discard/Cancel protects dirty drafts; Save All leaves any failed draft open.
 
+Song Setup's IMPORT also converts native osu!taiko maps and sets. Musical uses
+drum colours, repeated phrases and the pack's WAV/MP3 attacks. Flow favours
+finger alternation. Classic retains the original direction cycle. Choose the
+pulse and whether repeating motifs may rotate or reflect, then open the
+difficulty and press TEST. See [taiko import](docs/SONG_SETS.md#import-osutaiko-difficulty).
+
 Song Setup provides NEW, DUPLICATE, IMPORT, EXPORT, DELETE CHART, DELETE SET, RESTORE, OPEN FOLDER and background controls. Export the saved Song Set as `.locuspack` (store-only ZIP). Export reads and validates live disk files under writer locks, independently of the library's cached chart fingerprints. Save pending editor changes before exporting. Imports validate paths, CRC, bounds and shared audio identity; reimport merges persistent IDs without deleting unrelated difficulties. External chart saves install into the library rather than overwrite the source. Deletes are recoverable; chart overwrites retain backups.
 
 ## Settings and skins

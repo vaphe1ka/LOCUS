@@ -1,4 +1,6 @@
 #include "app/song_library.h"
+#include "app/taiko_audio.h"
+#include "app/osu_set_import.h"
 #include "app/local_identity.h"
 #include "song_fixture.h"
 #include <miniz.h>
@@ -57,26 +59,35 @@ int main() {
     const auto wav=temp.path/"source.wav";
     Check(locus::test::WriteSilentWav(wav),"wav fixture");
     std::ifstream in(wav,std::ios::binary);
-    const std::string audio{std::istreambuf_iterator<char>(in),{}};
+    std::string audio{std::istreambuf_iterator<char>(in),{}};
+    // One attack on the first mapped hit in an otherwise silent 8 kHz WAV.
+    for (int i=0;i<160;++i) audio[44+2*(4000+i)+1]=i%4<2 ? 85 : -85;
+    const auto envelope=AnalyzeTaikoAudio(audio,MusicFileType::Wav,750);
+    Check(envelope.At(500).strength>80 && envelope.At(750).strength==0,"attack and silence");
+    Check(envelope.attacks.size()<=80,"decoder stops after requested interval");
+    Check(AnalyzeTaikoAudio("bad",MusicFileType::Mp3,500).attacks.empty(),"unavailable analysis");
     const auto osz=temp.path/"set.osz";
     Archive(osz,audio,true);
     SongLibrary library(temp.path/"Songs");
     std::string error;
     fs::path installed;
-    Check(library.ImportOsuSet(osz,TaikoGrid::Automatic,installed,error),error);
+    Check(library.ImportOsuSet(osz,{},installed,error),error);
     Check(library.Songs().size()==1 && library.ChartCount()==2,"all taiko maps");
     const auto& song=library.Songs().front();
     Check(song.title=="曲" && song.artist=="Artist" && song.mapper=="Mapper","metadata");
     Check(song.previewStartMs==250 && song.tempoMap.size()==2 && song.tempoMap[1].bpm==150,"timing");
     Check(fs::exists(song.backgroundImage) && fs::exists(song.audioFile),"assets");
+    const auto installedAudio=AnalyzeInstalledTaikoAudio(song.audioFile,2200);
+    Check(installedAudio.At(500).strength==envelope.At(500).strength,"active pack track");
     for (const auto& diff:song.charts) {
         LoadedChart chart;
         Check(diff.CopyPayload(chart,error),error);
+        Check(IsDiagonal(chart.route.turns[0].direction),"pack audio accent reaches each difficulty");
         Check(chart.route.turns.size()==4 && chart.route.turns.back().timeMs==2200,"timestamps");
     }
     const auto bad=temp.path/"bad.osz";
     Archive(bad,audio,false);
-    Check(!library.ImportOsuSet(bad,TaikoGrid::HalfSpeed,installed,error),"missing audio must fail");
+    Check(!library.ImportOsuSet(bad,{TaikoGrid::HalfSpeed},installed,error),"missing audio must fail");
     Check(installed.empty() && library.Songs().size()==1,"failed import must not publish");
     std::cout<<"OSZ conversion checks passed\n";
 }

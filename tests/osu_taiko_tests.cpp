@@ -1,10 +1,107 @@
 #include "core/osu_taiko.h"
+#include <algorithm>
+#include <array>
 #include <iostream>
 #include <stdexcept>
 
 using namespace locus::core;
-void Check(bool value) { if (!value) throw std::runtime_error("taiko conversion check failed"); }
+#define Check(condition) do { if (!(condition)) throw std::runtime_error("taiko check failed at line " + std::to_string(__LINE__)); } while (false)
+namespace {
+using H = Heading;
+
+std::vector<H> Convert(const TaikoBeatmap& map,const TaikoOptions& options={},
+                       const TaikoAudio& audio={},const TaikoGuide& guide={}) {
+    LoadedChart chart;
+    std::string error;
+    Check(ConvertOsuTaiko(map,options,chart,error,audio,guide));
+    Check(map.notes.size()==chart.route.turns.size());
+    std::vector<H> headings;
+    for (std::size_t i=0;i<map.notes.size();++i) {
+        Check(chart.route.turns[i].timeMs==map.notes[i].timeMs);
+        Check(ValidHeading(chart.route.turns[i].direction));
+        headings.push_back(chart.route.turns[i].direction);
+    }
+    return headings;
+}
+
+void MusicalPatterns() {
+    TaikoBeatmap map;
+    map.timing={{0,500,125,4}};
+    for (int bar=0;bar<32;++bar) {
+        // Isolated doublets separated by rests, with an accented rim ending.
+        const int offsets[]={0,125,500,625,750};
+        for (int j=0;j<5;++j) map.notes.push_back({bar*2000+offsets[j],j>=2,j==4});
+    }
+    const auto musical=Convert(map);
+    Check(musical==Convert(map));
+    const auto literal=Convert(map,{TaikoGrid::Automatic,TaikoStyle::Musical,TaikoVariation::Literal});
+    for (std::size_t i=5;i<literal.size();++i) Check(literal[i]==literal[i%5]);
+    Check(musical!=literal);
+    bool quarter=false, reflected=false;
+    for (std::size_t start=5;start<musical.size();start+=5) {
+        bool equivalent=false;
+        for (int mirror=0;mirror<2;++mirror) for (int turn=0;turn<4;++turn) {
+            bool match=true;
+            for (std::size_t j=0;j<5;++j) {
+                auto h=musical[j];
+                if (mirror) h=MirrorHeadingVertical(h);
+                match &= RotateHeading(h,2*turn)==musical[start+j];
+            }
+            if (match) {
+                equivalent=true;
+                quarter|=!mirror && turn==1;
+                reflected|=mirror!=0;
+            }
+        }
+        Check(equivalent);
+    }
+    Check(quarter && reflected);
+    std::array<int,4> count{};
+    for (auto h:musical) for (int k=0;k<4;++k) count[k]+=(HeadingArrowMask(h)>>k)&1;
+    Check(*std::max_element(count.begin(),count.end())-*std::min_element(count.begin(),count.end())<=6);
+    Check(std::adjacent_find(musical.begin(),musical.end())!=musical.end());
+
+    TaikoBeatmap stream;
+    stream.timing={{0,400,50,4}};
+    for (int i=0;i<96;++i) stream.notes.push_back({50*i,false,false});
+    const auto fast=Convert(stream,{TaikoGrid::Automatic,TaikoStyle::Flow});
+    for (std::size_t i=1;i<fast.size();++i)
+        Check(!(HeadingArrowMask(fast[i])&HeadingArrowMask(fast[i-1])));
+    for (auto& hit:map.notes) { hit.rim=false; hit.strong=false; }
+    Check(Convert(map)!=musical);
+    const auto dry=Convert(map);
+    TaikoAudio audio;
+    audio.attacks.resize(125);
+    audio.attacks[50]={250,0};
+    const auto wet=Convert(map,{},audio);
+    Check(!IsDiagonal(dry[2]) && IsDiagonal(wet[2]));
+    Check(Convert(map,{TaikoGrid::Automatic,TaikoStyle::Flow},audio)==
+          Convert(map,{TaikoGrid::Automatic,TaikoStyle::Flow}));
+    Check(Convert(stream,{TaikoGrid::HalfSpeed,TaikoStyle::Flow})!=fast);
+
+    TaikoBeatmap mono;
+    mono.timing={{0,500,125,4}};
+    TaikoAudio voices;
+    voices.attacks.resize(100);
+    for (int i=0;i<8;++i) {
+        mono.notes.push_back({125*i,false,false});
+        voices.attacks[125*i/10]={180,static_cast<std::int8_t>(i%2 ? 90 : -90)};
+    }
+    const auto twoVoices=Convert(mono,{},voices);
+    Check(twoVoices!=Convert(mono));
+    for (std::size_t i=1;i<twoVoices.size();++i)
+        Check(IsOppositeHeading(twoVoices[i],twoVoices[i-1]));
+
+    // A guide can direct matching hits in an otherwise symmetric phrase.
+    TaikoGuide guide;
+    for (std::size_t i=0;i<5;++i) guide.push_back({map.notes[i],RotateHeading(dry[i],2)});
+    const auto guided=Convert(map,{}, {},guide);
+    Check(guided[0]==guide[0].heading && guided[1]==guide[1].heading);
+}
+} // namespace
+
 int main() {
+    MusicalPatterns();
     const std::string header="osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:鬼\n";
     const std::string map=header+
         "[TimingPoints]\n100,600,4,2,0,100,1,0\n"
@@ -21,18 +118,23 @@ int main() {
     // only when both endpoints are binary. Here 250 and 400 are binary.
     Check(source.timing[0].eighthMs==150 && source.timing[1].eighthMs==100);
     LoadedChart fast,slow;
-    Check(ConvertOsuTaiko(source,TaikoGrid::Automatic,fast,error));
-    Check(ConvertOsuTaiko(source,TaikoGrid::HalfSpeed,slow,error));
+    Check(ConvertOsuTaiko(source,{TaikoGrid::Automatic,TaikoStyle::Classic},fast,error));
+    Check(ConvertOsuTaiko(source,{TaikoGrid::HalfSpeed,TaikoStyle::Classic},slow,error));
     const Heading expected[]={Heading::UpRight,Heading::UpRight,Heading::Left,
         Heading::DownRight,Heading::DownLeft,Heading::UpLeft,Heading::UpRight,
         Heading::Left,Heading::DownRight,Heading::DownLeft};
     for (std::size_t i=0;i<source.notes.size();++i) {
-        Check(fast.route.turns[i].timeMs==source.notes[i]);
-        Check(slow.route.turns[i].timeMs==source.notes[i]);
+        Check(fast.route.turns[i].timeMs==source.notes[i].timeMs);
+        Check(slow.route.turns[i].timeMs==source.notes[i].timeMs);
         Check(fast.route.turns[i].direction==expected[i]);
     }
     Check(slow.route.turns[2].direction==Heading::UpRight);
     Check(slow.route.turns[8].direction==Heading::Left);
+    TaikoBeatmap coloured;
+    Check(ParseOsuTaiko(header+"[TimingPoints]\n0,500,3,0,0,100,1,0\n"
+          "[HitObjects]\n0,0,900,1,12\n0,0,100,1,0\n0,0,350,1,2\n0,0,450,8,4\n",coloured,error));
+    Check(coloured.timing.front().meter==3 && !coloured.notes[0].rim && coloured.notes[1].rim);
+    Check(!coloured.notes[2].strong && coloured.notes[3].rim && coloured.notes[3].strong);
     TaikoBeatmap sparse;
     Check(ParseOsuTaiko(header+"[TimingPoints]\n100,600,4,0,0,100,1,0\n"
         "[HitObjects]\n0,0,200,1,0\n0,0,300,1,0\n",sparse,error));

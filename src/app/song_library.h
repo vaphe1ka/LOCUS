@@ -126,7 +126,7 @@ public:
     // Import/export portable .locuspack (ZIP store-only) bundles, merging
     // existing sets by identity and retaining unmentioned difficulties.
     // Convert a foreign osu! archive or loose map into a new managed set.
-    bool ImportOsuSet(const std::filesystem::path& source, core::TaikoGrid grid,
+    bool ImportOsuSet(const std::filesystem::path& source, const core::TaikoOptions& options,
                       std::filesystem::path& installedSet, std::string& error);
     bool ImportPackage(const std::filesystem::path& archive,
                        std::filesystem::path& installedSet,

@@ -708,10 +708,32 @@ void EditorSetController::Confirm(bool approve, bool cancel, bool alternate) {
         return;
     }
     if (!approve && !alternate) return;
+    if (alternate && pending_->action==EditorSetAction::ImportTaiko) {
+        auto& style=pending_->taiko.style;
+        switch (style) {
+            case core::TaikoStyle::Musical: style=core::TaikoStyle::Flow; break;
+            case core::TaikoStyle::Flow: style=core::TaikoStyle::Classic; break;
+            case core::TaikoStyle::Classic: style=core::TaikoStyle::Musical; break;
+        }
+        return;
+    }
     EditorSetRequest saved = std::move(*pending_);
     pending_.reset();
-    if (saved.action == EditorSetAction::ImportTaiko) saved.halfSpeed = alternate;
     Execute(saved);
+}
+
+void EditorSetController::ToggleTaikoGrid() {
+    if (!pending_ || pending_->action!=EditorSetAction::ImportTaiko) return;
+    auto& grid=pending_->taiko.grid;
+    grid=grid==core::TaikoGrid::Automatic ? core::TaikoGrid::HalfSpeed : core::TaikoGrid::Automatic;
+}
+
+void EditorSetController::ToggleTaikoVariation() {
+    if (!pending_ || pending_->action!=EditorSetAction::ImportTaiko ||
+        pending_->taiko.style==core::TaikoStyle::Classic) return;
+    auto& variation=pending_->taiko.variation;
+    variation=variation==core::TaikoVariation::Transform ? core::TaikoVariation::Literal :
+                                                           core::TaikoVariation::Transform;
 }
 
 bool EditorSetController::Execute(const EditorSetRequest& request) {
@@ -887,7 +909,7 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
             return Execute(next);
         }
         case EditorSetAction::ImportTaiko: {
-            const auto grid=request.halfSpeed?core::TaikoGrid::HalfSpeed:core::TaikoGrid::Automatic;
+            std::optional<core::TaikoAudio> packAudio;
             const bool hadSet=song!=nullptr;
             const auto targetAudio=hadSet?song->audioFile:fs::path{};
             std::vector<fs::path> native;
@@ -899,13 +921,20 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
                 item.source=source;
                 item.package=ext==L".osz" || !hadSet;
                 if (item.package) {
-                    item.indexed=ctx_.library.ImportOsuSet(source,grid,item.installed,item.error);
+                    item.indexed=ctx_.library.ImportOsuSet(source,request.taiko,item.installed,item.error);
                 } else {
                     core::TaikoBeatmap map;
                     core::LoadedChart chart;
-                    if (ReadOsuTaikoFile(source,map,item.error) &&
-                        core::ConvertOsuTaiko(map,grid,chart,item.error))
-                        item.indexed=ctx_.library.CreateDifficulty(targetAudio,chart,item.installed,item.error,folder);
+                    if (ReadOsuTaikoFile(source,map,item.error)) {
+                        if (!packAudio) {
+                            packAudio.emplace();
+                            if (request.taiko.style==core::TaikoStyle::Musical)
+                                *packAudio=AnalyzeInstalledTaikoAudio(targetAudio,request.importPaths.size()==1 ?
+                                    map.notes.back().timeMs : 86400000);
+                        }
+                        if (core::ConvertOsuTaiko(map,request.taiko,chart,item.error,*packAudio))
+                            item.indexed=ctx_.library.CreateDifficulty(targetAudio,chart,item.installed,item.error,folder);
+                    }
                 }
                 batch.files.push_back(std::move(item));
             }

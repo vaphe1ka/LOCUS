@@ -2,17 +2,18 @@
 #include <string>
 
 namespace locus::app {
-enum class ConfirmationChoice { None, Save, Approve, Cancel };
+enum class ConfirmationChoice { None, Save, Approve, Cancel, FirstOption, SecondOption };
 
 struct ConfirmationView {
     bool visible = false;
     bool canSave = false;
-    std::string heading, message, notice;
+    std::string heading, message, notice, firstOption, secondOption;
     std::string approveLabel = "Y / CONFIRM";
     std::string saveLabel = "S / SAVE", cancelLabel = "N / CANCEL";
     bool operator==(const ConfirmationView& other) const noexcept {
         return visible == other.visible && canSave == other.canSave &&
             heading == other.heading && message == other.message && notice == other.notice &&
+            firstOption == other.firstOption && secondOption == other.secondOption &&
             approveLabel == other.approveLabel && saveLabel == other.saveLabel && cancelLabel == other.cancelLabel;
     }
 };

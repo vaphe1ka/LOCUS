@@ -1,0 +1,412 @@
+#include "core/taiko_patterns.h"
+#include "core/tempo_map.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <functional>
+
+namespace locus::core {
+
+TaikoTransient TaikoAudio::At(std::int64_t ms) const noexcept {
+    if (ms < 0 || attacks.empty()) return {};
+    const auto bin = static_cast<std::size_t>(ms / windowMs);
+    if (bin >= attacks.size()) return {};
+    // Allow the attack to land on either side of an integer osu! timestamp.
+    const auto begin = bin > 0 ? bin - 1 : 0;
+    const auto end = std::min(bin + 3, attacks.size());
+    return *std::max_element(attacks.begin()+begin,attacks.begin()+end,
+        [](const auto& a,const auto& b){return a.strength<b.strength;});
+}
+
+namespace {
+using H = Heading;
+constexpr std::size_t maxPhrase = 24;
+using Shape = std::vector<H>;
+
+// A motif token describes a hit relative to its predecessor in source beats.
+// 48 subdivisions include both binary and triplet rhythms. Exact times stay
+// on the hits; quantization is only used for comparing musical gestures.
+int Token(const TaikoHit& hit, std::int64_t delta, double beat) {
+    const auto ticks = static_cast<int>(std::round(std::min(960.0, delta*48.0/beat)));
+    return ticks*8 + (hit.rim ? 2 : 0) + (hit.strong ? 1 : 0);
+}
+
+std::size_t PhraseEnd(const TaikoBeatmap& map, std::size_t start, std::size_t section,
+                      TaikoGrid grid) {
+    const auto& hits = map.notes;
+    const auto& t = map.timing[section];
+    const double step = t.eighthMs * (grid == TaikoGrid::HalfSpeed ? 2 : 1);
+    const double bar = t.beatMs*t.meter;
+    const int groups = std::clamp(static_cast<int>(std::round(bar/std::max(t.beatMs,step*8))),1,t.meter);
+    const double span = bar/groups;
+    const double boundary = t.startMs + (std::floor((hits[start].timeMs-t.startMs+1.0)/span)+1)*span;
+    std::size_t end = start+1;
+    while (end<hits.size() && end-start<maxPhrase) {
+        const auto ms = hits[end].timeMs;
+        if ((section+1<map.timing.size() && ms>=map.timing[section+1].startMs) ||
+            ms+1.0>=boundary || ms-hits[end-1].timeMs>std::max(t.beatMs,2.5*step)) break;
+        ++end;
+    }
+    // A distinctive repeated cell can start on a pickup or cross beat groups.
+    // Uniform streams carry no evidence for imposing an arbitrary 3-note cell.
+    for (std::size_t n=3; start+2*n<=end; ++n) {
+        bool same=true, distinctive=false;
+        int last=-1;
+        for (std::size_t j=0;j<n;++j) {
+            const auto i=start+j;
+            const auto delta=j ? hits[i].timeMs-hits[i-1].timeMs : 0;
+            const auto otherDelta=j ? hits[i+n].timeMs-hits[i+n-1].timeMs : 0;
+            const auto token=Token(hits[i],delta,t.beatMs);
+            if (token!=Token(hits[i+n],otherDelta,t.beatMs)) { same=false; break; }
+            if (j && (hits[i].rim!=hits[i-1].rim || (j>1 && token!=last))) distinctive=true;
+            last=token;
+        }
+        if (same && distinctive) return start+n;
+    }
+    return end;
+}
+
+enum class Gesture { Stream, Pendulum, Echo, Anchor, Contour };
+struct Phrase {
+    std::size_t begin;
+    std::vector<int> tokens;
+    std::vector<bool> accent,voice;
+    double switches=0, pairs=0, uneven=0;
+    std::vector<bool> echoSecond;
+    std::vector<std::pair<std::size_t,H>> anchors;
+    bool anchorRim=false;
+};
+
+Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
+                const TaikoTiming& timing,const TaikoAudio& audio,TaikoStyle style) {
+    Phrase p{};
+    p.begin=begin;
+    const auto& hits=map.notes;
+    int rim=0, changes=0, pairedHits=0, run=0;
+    std::vector<TaikoTransient> transients;
+    int dark=0,bright=0;
+    bool oneColour=true;
+    for (auto i=begin;i<end;++i) {
+        const auto onset=audio.At(hits[i].timeMs);
+        transients.push_back(onset);
+        if (onset.strength>=75) {
+            dark+=onset.brightness<-26;
+            bright+=onset.brightness>26;
+        }
+        oneColour &= hits[i].rim==hits[begin].rim;
+    }
+    // The mapper's colours take precedence. In a monochrome passage,
+    // two recurring, distinct attack timbres can supply a second voice.
+    const bool useTimbre=style==TaikoStyle::Musical && oneColour && dark>=2 && bright>=2;
+    bool voice=hits[begin].rim;
+    std::vector<float> attacks;
+    for (auto i=begin;i<end;++i) {
+        const auto& h=hits[i];
+        const auto dt=i>begin ? h.timeMs-hits[i-1].timeMs : 0;
+        const auto onset=transients[i-begin];
+        if (!useTimbre) voice=h.rim;
+        else if (onset.strength>=75 && std::abs(onset.brightness)>26) voice=onset.brightness>0;
+        p.voice.push_back(voice);
+        p.tokens.push_back(Token(h,dt,timing.beatMs)+(useTimbre && voice ? 4 : 0));
+        if (i>begin && voice!=p.voice[i-begin-1]) {
+            ++changes;
+            if (run==2) pairedHits+=2;
+            run=0;
+        }
+        ++run;
+        rim+=voice;
+        attacks.push_back(onset.strength/255.f);
+        if (i>begin+1 && p.tokens.back()/8!=p.tokens[p.tokens.size()-2]/8) ++p.uneven;
+    }
+    if (run==2) pairedHits+=2;
+    const int n=static_cast<int>(end-begin);
+    p.switches=static_cast<double>(changes)/std::max(1,n-1);
+    p.pairs=static_cast<double>(pairedHits)/n;
+    p.uneven/=std::max(1,n-2);
+    p.anchorRim=rim*2>n;
+    // Same-colour hits can form audible pairs even with no colour changes.
+    // Count short doublets isolated by longer rests on BOTH sides.
+    int rhythmicPairs=0;
+    p.echoSecond.resize(n);
+    for (int j=0;j<n;++j) {
+        const auto i=begin+j;
+        if (j+1>=n || p.voice[j]!=p.voice[j+1]) continue;
+        const auto dt=hits[i+1].timeMs-hits[i].timeMs;
+        if (dt<=0 || dt>timing.beatMs*.55) continue;
+        if (i && hits[i].timeMs-hits[i-1].timeMs<dt*1.7) continue;
+        if (i+2<hits.size() && hits[i+2].timeMs-hits[i+1].timeMs<dt*1.7) continue;
+        p.echoSecond[j+1]=true;
+        rhythmicPairs+=2;
+    }
+    p.pairs=std::max(p.pairs,static_cast<double>(rhythmicPairs)/n);
+    auto sorted=attacks;
+    std::sort(sorted.begin(),sorted.end());
+    const float median=sorted[(n-1)/2];
+    for (auto i=begin;i<end;++i) {
+        const auto j=i-begin;
+        const auto after=i+1<hits.size() ? hits[i+1].timeMs-hits[i].timeMs : 1000;
+        const auto before=i ? hits[i].timeMs-hits[i-1].timeMs : 1000;
+        // Transients must stand out from other mapped sounds in this phrase.
+        const bool audioAccent=attacks[j]>.28f && attacks[j]>median+.16f;
+        const bool strong=hits[i].strong || (style==TaikoStyle::Musical && audioAccent);
+        p.accent.push_back(strong && std::min(before,after)>=(style==TaikoStyle::Flow ? 145 : 85));
+    }
+    return p;
+}
+
+double MusicalFit(Gesture g,const Phrase& p,TaikoStyle style) {
+    const bool flow=style==TaikoStyle::Flow;
+    switch (g) {
+        case Gesture::Stream: return flow ? 1.2 : .25;
+        case Gesture::Pendulum: return 3.5*p.switches-1.1;
+        case Gesture::Echo: return 5.5*p.pairs-(flow ? 2.8 : .5);
+        case Gesture::Anchor: return 2.8*(1-std::abs(p.switches-.55)*2)-.9;
+        case Gesture::Contour: return 3*p.uneven-.55;
+    }
+    return 0;
+}
+
+Shape Compose(Gesture gesture,const Phrase& phrase) {
+    constexpr H stream[]={H::Left,H::Up,H::Down,H::Right};
+    constexpr H answers[]={H::Right,H::Up,H::Down};
+    Shape shape;
+    int run=0, voice=0, turn=0;
+    for (std::size_t j=0;j<phrase.tokens.size();++j) {
+        const bool change=j && phrase.voice[j]!=phrase.voice[j-1];
+        if (j && !phrase.echoSecond[j]) {
+            const bool colourDouble=!change && (j==1 || phrase.voice[j-2]!=phrase.voice[j]) &&
+                (j+1==phrase.tokens.size() || phrase.voice[j+1]!=phrase.voice[j]);
+            if (!colourDouble) ++run;
+        }
+        H h=H::Left;
+        switch (gesture) {
+            case Gesture::Stream: h=stream[j%4]; break;
+            case Gesture::Pendulum: h=phrase.voice[j] ? H::Right : H::Left; break;
+            case Gesture::Echo: h=stream[run%4]; break;
+            case Gesture::Anchor:
+                h=phrase.voice[j]==phrase.anchorRim ? H::Left : answers[voice++%3];
+                break;
+            case Gesture::Contour:
+                if (j) turn+=change || phrase.tokens[j]/8>phrase.tokens[j-1]/8 ? 1 : -1;
+                h=RotateHeading(H::Left,2*(turn%4));
+                break;
+        }
+        shape.push_back(h);
+    }
+    return shape;
+}
+
+H Transform(H h,int symmetry) {
+    if (symmetry>=4) h=MirrorHeadingVertical(h);
+    return RotateHeading(h,2*(symmetry%4));
+}
+
+struct Hands {
+    std::array<int,4> count{};
+    std::array<std::int64_t,4> last{{-10000,-10000,-10000,-10000}};
+    unsigned previous=0;
+    std::int64_t lastTime=-10000;
+
+    double Press(H h,std::int64_t ms,TaikoStyle style) {
+        const unsigned keys=HeadingArrowMask(h);
+        double cost=0;
+        for (int k=0;k<4;++k) {
+            if (!(keys & (1u<<k))) continue;
+            const auto gap=ms-last[k];
+            const double shortfall=std::clamp((175.0-gap)/120.0,0.0,1.5);
+            // A deliberate 120 ms doublet and a 50 ms retrigger should
+            // not carry similar costs. Keep this continuous at the knee.
+            const double burst=std::max(0.,(95.-gap)/30.);
+            cost+=24*burst*burst;
+            cost+=shortfall*shortfall*(style==TaikoStyle::Flow ? 6.0 : 3.0);
+            ++count[k];
+            last[k]=ms;
+        }
+        // The default left hand owns Left/Down, the right owns Up/Right.
+        if (ms-lastTime<140 && ((keys|previous)<=3 || ((keys|previous)&3)==0)) cost+=.45;
+        previous=keys;
+        lastTime=ms;
+        return cost;
+    }
+
+    int Imbalance() const {
+        const auto range=std::minmax_element(count.begin(),count.end());
+        return *range.second-*range.first;
+    }
+};
+
+struct Motif {
+    Shape original; // cardinal skeleton in the orientation first played
+    int occurrences=0;
+    std::size_t fastest=0;
+    double beatMs=std::numeric_limits<double>::infinity();
+    int accentTurn=1;
+    Gesture gesture=Gesture::Stream;
+};
+
+struct Choice {
+    double cost=std::numeric_limits<double>::infinity();
+    Shape skeleton,played;
+    Hands hands;
+    int accentTurn=1;
+    Gesture gesture=Gesture::Stream;
+};
+
+void Consider(const Shape& base,int symmetry,const Phrase& phrase,
+              const std::vector<TaikoHit>& hits,const Hands& entering,
+              TaikoStyle style,Gesture gesture,double prior,Choice& best,int accentTurn=1) {
+    Hands hands=entering;
+    Shape played;
+    played.reserve(base.size());
+    double cost=prior;
+    for (std::size_t j=0;j<base.size();++j) {
+        H h=base[j];
+        // Decorate before transforming so that a reflected accent is reflected too.
+        if (phrase.accent[j]) h=RotateHeading(h,accentTurn);
+        h=Transform(h,symmetry);
+        const auto i=phrase.begin+j;
+        // A rapid reversal retraces min(incoming,outgoing duration) of
+        // visible route at constant speed. A pendulum explicitly asks for it.
+        if (gesture!=Gesture::Pendulum && i+1<hits.size() && hands.previous) {
+            const auto incoming=hits[i].timeMs-hands.lastTime;
+            const auto outgoing=hits[i+1].timeMs-hits[i].timeMs;
+            if (incoming>0 && outgoing>0 && std::max(incoming,outgoing)<450 &&
+                HeadingArrowMask(RotateHeading(h,4))==hands.previous)
+                cost+=.6*std::min(incoming,outgoing)/std::max(incoming,outgoing);
+        }
+        cost+=hands.Press(h,hits[i].timeMs,style);
+        played.push_back(h);
+    }
+    // Two corresponding source hits provide context for an easier chart's
+    // gesture. A lone coincident downbeat is weak evidence of the same phrase.
+    if (phrase.anchors.size()>=2)
+        for (const auto& anchor:phrase.anchors)
+            if (played[anchor.first]!=anchor.second) cost+=1.6;
+    // Balance whole-chart physical presses, with room for a local one-axis riff.
+    cost+=.42*hands.Imbalance();
+    if (cost>=best.cost) return;
+    best.cost=cost;
+    best.gesture=gesture;
+    best.accentTurn=symmetry>=4 ? -accentTurn : accentTurn;
+    best.hands=hands;
+    best.played=std::move(played);
+    best.skeleton=base;
+    for (auto& h:best.skeleton) h=Transform(h,symmetry);
+}
+
+double GestureCost(const Shape& base,Gesture g,const Phrase& p,const std::vector<TaikoHit>& hits,
+                   TaikoStyle style,const Motif& motif) {
+    // Avoid a featureless constant heading on long monochrome runs.
+    const bool bends=std::adjacent_find(base.begin(),base.end(),
+                                         std::not_equal_to<H>{})!=base.end();
+    const double monotone=(base.size()>2 && !bends) ? base.size()*3.0 : 0;
+    // Audition a repeated gesture at its fastest occurrence before
+    // teaching it to the player in a slower section.
+    double speedCost=0;
+    if (motif.fastest!=p.begin) {
+        Hands fresh;
+        for (std::size_t j=0;j<base.size();++j)
+            speedCost+=fresh.Press(base[j],hits[motif.fastest+j].timeMs,style);
+    }
+    double articulation=0;
+    for (std::size_t j=1;j<base.size();++j)
+        if (p.echoSecond[j] && base[j]==base[j-1]) articulation+=3.0;
+    return monotone+.75*speedCost-MusicalFit(g,p,style)*base.size()
+        -(style==TaikoStyle::Musical ? articulation : 0);
+}
+
+std::vector<Phrase> AnalyzePhrases(const TaikoBeatmap& map,const TaikoOptions& options,
+                                  const TaikoAudio& audio,const TaikoGuide& guide,
+                                  std::map<std::vector<int>,Motif>& motifs) {
+    std::vector<Phrase> phrases;
+    std::size_t section=0, guideIndex=0;
+    for (std::size_t start=0;start<map.notes.size();) {
+        while (section+1<map.timing.size() && map.notes[start].timeMs>=map.timing[section+1].startMs)
+            ++section;
+        const auto end=PhraseEnd(map,start,section,options.grid);
+        phrases.push_back(Describe(map,start,end,map.timing[section],audio,options.style));
+        for (auto i=start;i<end && guideIndex<guide.size();++i) {
+            const auto& hit=map.notes[i];
+            while (guideIndex<guide.size() && guide[guideIndex].hit.timeMs<hit.timeMs) ++guideIndex;
+            if (guideIndex==guide.size()) break;
+            const auto& ref=guide[guideIndex];
+            if (ref.hit.timeMs==hit.timeMs && ref.hit.rim==hit.rim && ref.hit.strong==hit.strong)
+                phrases.back().anchors.emplace_back(i-start,ref.heading);
+        }
+        auto& motif=motifs[phrases.back().tokens];
+        if (map.timing[section].beatMs<motif.beatMs) {
+            motif.fastest=start;
+            motif.beatMs=map.timing[section].beatMs;
+        }
+        start=end;
+    }
+    return phrases;
+}
+
+} // namespace
+
+void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
+                           const TaikoAudio& audio,const TaikoGuide& guide,Chart& route) {
+    std::map<std::vector<int>,Motif> motifs;
+    // Prefixes refer to stable std::map values. Store one representative to
+    // preserve the common opening when a later phrase changes its ending.
+    std::map<std::vector<int>,const Motif*> prefixes;
+    const auto phrases=AnalyzePhrases(map,options,audio,guide,motifs);
+
+    Hands hands;
+    for (const auto& p:phrases) {
+        const auto start=p.begin, end=start+p.tokens.size();
+        auto& motif=motifs.at(p.tokens);
+        Choice best;
+        if (!motif.original.empty() && p.tokens.size()>=2) {
+            const int preferred=motif.occurrences%8;
+            const int symmetries=options.variation==TaikoVariation::Literal ? 1 : 8;
+            for (int s=0;s<symmetries;++s) {
+                const double prior=s==preferred ? 0 : 2.5;
+                Consider(motif.original,s,p,map.notes,hands,options.style,motif.gesture,prior,best,motif.accentTurn);
+            }
+        } else {
+            const Motif* related=nullptr;
+            auto prefix=p.tokens;
+            while (prefix.size()>3) {
+                prefix.pop_back();
+                const auto it=prefixes.find(prefix);
+                if (it!=prefixes.end()) { related=it->second; break; }
+            }
+            for (auto g:{Gesture::Stream,Gesture::Pendulum,Gesture::Echo,Gesture::Anchor,Gesture::Contour}) {
+                const auto composed=Compose(g,p);
+                const int variants=related ? 2 : 1;
+                for (int v=0;v<variants;++v) {
+                    auto base=composed;
+                    double deviation=0;
+                    if (related) {
+                        for (std::size_t j=0;j<prefix.size();++j) {
+                            if (v==0) base[j]=related->original[j];
+                            else if (base[j]!=related->original[j]) deviation+=2.0;
+                        }
+                    }
+                    const double prior=deviation+GestureCost(base,g,p,map.notes,options.style,motif);
+                    for (int s=0;s<8;++s) Consider(base,s,p,map.notes,hands,options.style,g,prior,best);
+                }
+            }
+            motif.original=best.skeleton;
+            motif.gesture=best.gesture;
+            motif.accentTurn=best.accentTurn;
+            prefix=p.tokens;
+            while (prefix.size()>3) {
+                prefix.pop_back();
+                prefixes.emplace(prefix,&motif);
+            }
+        }
+        ++motif.occurrences;
+        hands=best.hands;
+        for (auto i=start;i<end;++i) {
+            const auto ms=map.notes[i].timeMs;
+            route.turns.push_back({TempoTickAtMs(route,0,ms),best.played[i-start],ms});
+        }
+    }
+}
+} // namespace locus::core

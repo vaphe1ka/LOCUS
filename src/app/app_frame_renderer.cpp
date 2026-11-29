@@ -1,3 +1,4 @@
+#include "app/editor_confirmation.h"
 #include "app/app_frame_renderer.h"
 #include "app/spectator_timeline.h"
 #include "core/utf8.h"
@@ -402,13 +403,14 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
             const bool deleteDifficulty =
                 editorSetPending->action == locus::app::EditorSetAction::DeleteDifficulty;
             const bool gridChoice=editorSetPending->action==locus::app::EditorSetAction::ImportTaiko;
-            const char* heading = gridChoice ? "TAIKO DIRECTION GRID"
+            const auto prompt=EditorConfirmationView(editorSetPending,EditorPending::None,false,{});
+            const char* heading = gridChoice ? prompt.heading.c_str()
                                 : wholeSet ? "DELETE ENTIRE SONG SET?"
                                 : deleteDifficulty ? "DELETE THIS DIFFICULTY?"
                                 : "UNSAVED CHART CHANGES";
             DrawTextLabel(font, heading, {170.0f, 175.0f}, 29.0f,
                           Color{244, 206, 143, 255});
-            DrawTextLabel(font, gridChoice ? "CHOOSE DIRECTION GRID - HIT TIMES STAY UNCHANGED"
+            DrawTextLabel(font, gridChoice ? prompt.message.c_str()
                           : wholeSet
                           ? "SONG, AUDIO AND ALL CHARTS GO TO TRASH"
                           : deleteDifficulty
@@ -420,10 +422,15 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
                 DrawTextLabel(font, "WARNING: UNSAVED EDITS WILL BE LOST",
                               {195.0f, 281.0f}, 18.0f,
                               Color{239, 161, 146, 255});
+            if (gridChoice) {
+                DrawUiButton(font,kTaikoGridButton,prompt.firstOption.c_str(),MenuButtonStyle({130,226,215,255}));
+                if (!prompt.secondOption.empty())
+                    DrawUiButton(font,kTaikoRepeatButton,prompt.secondOption.c_str(),MenuButtonStyle({130,226,215,255}));
+            }
             if (gridChoice || editorSetPending->discardsDraft) {
-                DrawUiButton(font, kEditorSaveDraftButton, gridChoice?"S / HALF SPEED":"S / SAVE FIRST",
+                DrawUiButton(font, kEditorSaveDraftButton, gridChoice?prompt.saveLabel.c_str():"S / SAVE FIRST",
                              MenuButtonStyle({130, 226, 215, 255}));
-                DrawUiButton(font, kEditorDiscardDraftButton, gridChoice?"Y / AUTOMATIC":"Y / DISCARD",
+                DrawUiButton(font, kEditorDiscardDraftButton, gridChoice?prompt.approveLabel.c_str():"Y / DISCARD",
                              MenuButtonStyle({235, 156, 156, 255}));
                 DrawUiButton(font, kEditorCancelDraftButton, "N / CANCEL",
                              MenuButtonStyle({155, 178, 216, 255}));

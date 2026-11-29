@@ -47,6 +47,15 @@ public:
                 UpdateRmlText(Element("confirmation-save"),view.saveLabel);
             if (view.cancelLabel != view_.cancelLabel || !view_.visible)
                 UpdateRmlText(Element("confirmation-cancel"),view.cancelLabel);
+            if (view.firstOption!=view_.firstOption || view.secondOption!=view_.secondOption || !view_.visible) {
+                if (auto* row=Element("confirmation-options"))
+                    row->SetProperty("display",view.firstOption.empty() ? "none" : "flex");
+                UpdateRmlText(Element("confirmation-first"),view.firstOption);
+                if (auto* second=Element("confirmation-second")) {
+                    second->SetProperty("display",view.secondOption.empty() ? "none" : "inline-block");
+                    UpdateRmlText(second,view.secondOption);
+                }
+            }
             if (view.canSave != view_.canSave || !view_.visible)
                 if (auto* save = Element("confirmation-save")) {
                     if (!view.canSave && document_->GetContext()->GetFocusElement()==save)
@@ -70,6 +79,8 @@ public:
             target = target->GetParentNode();
         if (!target || target->HasAttribute("disabled")) return;
         const auto action = target->GetAttribute<Rml::String>("data-confirmation","");
+        if (action=="first" && !view_.firstOption.empty()) { choice_=ConfirmationChoice::FirstOption; return; }
+        if (action=="second" && !view_.secondOption.empty()) { choice_=ConfirmationChoice::SecondOption; return; }
         const auto choice = ChooseConfirmation(view_,action=="save",action=="approve",action=="cancel");
         if (choice != ConfirmationChoice::None) choice_ = choice;
     }

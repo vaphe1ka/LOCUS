@@ -13,12 +13,28 @@ inline ConfirmationView EditorConfirmationView(const EditorSetRequest* set,
     if (!set && !closePane && leave == EditorPending::None) return view;
     view.visible = true;
     if (set && set->action == EditorSetAction::ImportTaiko) {
-        view.heading="TAIKO DIRECTION GRID";
-        view.message="Automatic uses the shortest non-triplet interval. Half speed doubles the interval. All hit times are preserved.";
-        view.canSave=true; // shared third-choice slot; no document save
-        view.approveLabel="Y / AUTOMATIC";
-        view.saveLabel="S / HALF SPEED";
-        view.cancelLabel="N / CANCEL";
+        view.heading="TAIKO CONVERSION";
+        view.canSave=true;
+        view.approveLabel="Y / IMPORT";
+        switch (set->taiko.style) {
+            case core::TaikoStyle::Musical:
+                view.saveLabel="S / MUSICAL";
+                view.message="Shape repeated rhythms, drum colours and audio accents into gestures.";
+                break;
+            case core::TaikoStyle::Flow:
+                view.saveLabel="S / FLOW";
+                view.message="Spread fast streams across fingers with fewer doubles and chords.";
+                break;
+            case core::TaikoStyle::Classic:
+                view.saveLabel="S / CLASSIC";
+                view.message="Use the original eight-direction grid cycle.";
+                break;
+        }
+        view.firstOption=set->taiko.grid==core::TaikoGrid::Automatic ? "G / AUTO GRID" : "G / HALF GRID";
+        if (set->taiko.style!=core::TaikoStyle::Classic)
+            view.secondOption=set->taiko.variation==core::TaikoVariation::Transform ?
+                "R / ROTATE + MIRROR" : "R / LITERAL REPEATS";
+        view.notice="Click a setting to change it. Hit times stay fixed.";
         return view;
     }
     view.canSave = !set || set->discardsDraft;

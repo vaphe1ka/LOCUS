@@ -1014,6 +1014,28 @@ int main(int argc, char** argv) {
         global.Click(approve);
         ok &= Check(global.TakeChoice()==locus::app::ConfirmationChoice::Approve,
             "clean deletion returns typed approval");
+        auto importView=editorView;
+        importView.heading="TAIKO CONVERSION";
+        importView.firstOption="G / AUTO GRID";
+        importView.secondOption="R / ROTATE + MIRROR";
+        global.Sync(importView);
+        context->SetDimensions({640,400});
+        context->Update();
+        auto* pulse=globalDoc->GetElementById("confirmation-first");
+        auto* repeat=globalDoc->GetElementById("confirmation-second");
+        ok &= Check(pulse && repeat && LabelCentered(pulse) && LabelCentered(repeat),
+            "taiko settings render as centered buttons on a small viewport");
+        global.Click(pulse);
+        ok &= Check(global.TakeChoice()==locus::app::ConfirmationChoice::FirstOption,
+            "grid setting edits the pending import");
+        global.Click(repeat);
+        ok &= Check(global.TakeChoice()==locus::app::ConfirmationChoice::SecondOption,
+            "repeat setting edits the pending import");
+        importView.secondOption.clear();
+        global.Sync(importView);
+        global.Click(repeat);
+        ok &= Check(global.TakeChoice()==locus::app::ConfirmationChoice::None,
+            "classic cycle ignores hidden repeat control");
         global.FocusCancelIfOutside();
         ok &= Check(locus::app::RmlFocusWithin(global.Panel(),context->GetFocusElement()),
             "closing focus regression starts with a focused modal control");

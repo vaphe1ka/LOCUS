@@ -28,9 +28,11 @@ add_library(locus_song_library STATIC
     src/app/song_library_metadata.cpp
     src/app/song_library_packages.cpp
     src/app/osu_set_import.cpp
+    src/app/taiko_audio.cpp
     src/app/song_library_install.cpp
     src/app/song_library_trash.cpp
 )
+target_include_directories(locus_song_library SYSTEM PRIVATE "${raylib_SOURCE_DIR}/src/external")
 target_link_libraries(locus_song_library PUBLIC locus_chart_storage PRIVATE miniz)
 
 add_library(locus_library_selection STATIC
