@@ -34,8 +34,11 @@ The Song Set manifest stores title, artist and optional `mapper` in UTF-8
 array (up to 64 nonempty unique tags, maximum 64 Unicode scalar values and
 256 bytes each). The editor offers a wrapping multiline tag field: commas or
 newlines separate tags, Ctrl+Enter or loss of focus commits, Esc cancels.
-The RmlUi client packages a pinned OFL Noto Sans JP fallback font so Japanese
-metadata does not depend on installed OS language packs. Manifest format
+The RmlUi client packages a pinned OFL Noto Sans fallback collection covering
+CJK, Latin, Cyrillic, Greek, Arabic, Hebrew, Indic and other scripts without
+depending on OS language packs. All fields accept valid Unicode scalars;
+glyph coverage is finite, and the default renderer still lacks full complex
+script shaping/bidi and native IME composition integration. Manifest format
 version remains 2; the accepted mapper/tag bounds are expanded. New manifest writes
 include both fields; existing manifest v2 files without them load as empty
 metadata. Library indexing, portable `.locuspack` export/import and direct

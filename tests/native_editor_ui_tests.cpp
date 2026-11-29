@@ -77,8 +77,12 @@ bool TestNativeEditorVirtualLists() {
         auto* tags=dynamic_cast<Rml::ElementFormControlTextArea*>(document->GetElementById("editor-set-tags"));
         auto* title=dynamic_cast<Rml::ElementFormControlInput*>(document->GetElementById("editor-set-title"));
         auto* artist=dynamic_cast<Rml::ElementFormControlInput*>(document->GetElementById("editor-set-artist"));
-        ok &= Check(std::filesystem::exists("assets/fonts/OFL-Noto.txt")&&
-            std::filesystem::exists("assets/fonts/NotoSansJP-Regular.otf"),"Japanese font and license packaged");
+        ok &= Check(std::filesystem::exists("assets/fonts/OFL-Noto-CJK.txt")&&
+            std::filesystem::exists("assets/fonts/OFL-Noto-Sans.txt")&&
+            std::filesystem::exists("assets/fonts/NotoSansCJK-Regular.otf")&&
+            std::filesystem::exists("assets/fonts/NotoSansArabic-Regular.ttf")&&
+            std::filesystem::exists("assets/fonts/NotoSansDevanagari-Regular.ttf"),
+            "multiscript fonts and licenses packaged");
         ok &= Check(tags&&title&&artist&&tags->GetOffsetHeight()>title->GetOffsetHeight()*2,
             "tags have multiline editing space");
         if(tags&&title&&artist){
@@ -102,6 +106,20 @@ bool TestNativeEditorVirtualLists() {
             input.editor.metadataField.reset();
             artist->Focus();context->ProcessTextInput(u8"作曲者");artist->Blur();
             ok &= Check(input.editor.metadataField==EditorSetField::Artist&&input.editor.metadataValue==u8"作曲者","Japanese artist");
+            input.editor.metadataField.reset();
+            const std::string mixed=u8"Español Ελληνικά Українська 中文 한국어 العربية עברית हिन्दी ไทย 𐐷 🎵";
+            for(auto* field:{title,artist}){
+                field->SetValue("");field->Focus();
+                context->ProcessTextInput(mixed);sync();
+                ok &= Check(field->GetValue()==mixed,"mixed Unicode survives editing and sync");
+                field->Blur();
+                ok &= Check(input.editor.metadataValue==mixed,"mixed Unicode reaches metadata command");
+                input.editor.metadataField.reset();
+            }
+            tags->SetValue("");tags->Focus();
+            context->ProcessTextInput(mixed);sync();tags->Blur();
+            ok &= Check(input.editor.metadataField==EditorSetField::Tags&&
+                input.editor.metadataValue==mixed,"mixed Unicode tags");
             input.editor.metadataField.reset();
         }
         auto* publish=document->GetElementById("editor-publish");

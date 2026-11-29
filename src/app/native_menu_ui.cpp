@@ -4,6 +4,7 @@
 #include "app/menu_ui.h"
 #include "app/viewport.h"
 #include "app/rml_ui_text.h"
+#include "app/rml_ui_fonts.h"
 #include "app/rml_layout_geometry.h"
 #include "app/rml_modal_focus.h"
 #include "app/results_keyboard_input.h"
@@ -138,11 +139,8 @@ bool LoadUiFontFace() {
     if (!iconFontLoaded)
         Rml::LoadFontFace(regularPath, "LocusIcons",
             Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Normal);
-    // The packaged Japanese fallback is independent of OS language packs.
-    // RmlUi uses it only for glyphs missing from the primary UI font.
-    const auto japanese=ExecutableDirectory()/"assets"/"fonts"/"NotoSansJP-Regular.otf";
-    if(!Rml::LoadFontFace(japanese.u8string(),true))
-        std::cerr<<"LOCUS_UI Japanese fallback font unavailable\n";
+    if(!LoadUiFallbackFonts(ExecutableDirectory()/"assets"/"fonts"))
+        std::cerr<<"LOCUS_UI Unicode fallback collection incomplete\n";
     return true;
 }
 
@@ -541,8 +539,12 @@ void NativeMenuUi::DispatchInput(bool dispatchKeyboard, bool dispatchButtons,
         if (IsKeyReleased(key)) context_->ProcessKeyUp(name, mods);
     }
     int codepoint = 0;
-    while ((codepoint = GetCharPressed()) != 0)
-        context_->ProcessTextInput(static_cast<Rml::Character>(codepoint));
+    while ((codepoint = GetCharPressed()) != 0) {
+        const auto scalar=static_cast<std::uint32_t>(codepoint);
+        if(core::utf8::IsControl(scalar))continue;
+        const auto text=core::utf8::Encode(scalar);
+        if(!text.empty())context_->ProcessTextInput(text);
+    }
 }
 
 void NativeMenuUi::UpdateEditor(EditorUiState& ui, FrameInput& input,

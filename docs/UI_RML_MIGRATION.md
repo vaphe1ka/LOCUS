@@ -67,3 +67,15 @@ ultrawide and narrow displays, including scrolling, keyboard focus and
 comparison panes. See [the audit plan](REFACTORING_PLAN.md) for acceptance
 criteria. These UI boundaries do not change chart, skin, results or Song Set
 formats.
+
+### International text input
+
+The shared RmlUi host forwards Unicode scalars as UTF-8, not physical key
+identifiers. Raylib's character queue is bounded at 8192 scalars to avoid
+truncating ordinary multi-character IME commits. A pinned Noto fallback
+inventory is loaded once for the context and reused across screens; glyphs
+are generated on demand by RmlUi. The standard font engine does not yet
+implement full OpenType shaping, bidirectional layout or platform IME
+composition/candidate positioning. Physical input and rendering tests on
+Windows remain necessary; valid metadata must never be rejected just because
+a glyph is unavailable.

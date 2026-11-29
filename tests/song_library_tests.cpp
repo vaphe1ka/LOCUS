@@ -500,9 +500,10 @@ int main(int argc,char** argv) {
                 "manifest and all difficulties refer to one immutable audio");
     SongSetManifest unicodeMetadata = metadata;
     unicodeMetadata.mapper = u8"Маппер Ёж — 譜面作者";
-    unicodeMetadata.tags = {u8"электроника", u8"ночь",u8"日本語",u8"音楽"};
-    unicodeMetadata.title=u8"夜の音楽 — Ночной город";
-    unicodeMetadata.artist=u8"作曲者 — Исполнитель";
+    unicodeMetadata.tags = {u8"электроника", u8"ночь",u8"日本語",u8"音楽",u8"中文",u8"한국어",
+        u8"العربية",u8"עברית",u8"हिन्दी",u8"ไทย",u8"Ελληνικά",u8"🎵"};
+    unicodeMetadata.title=u8"夜の音楽 — Ночной город — 中文 — 한국어 — Español — 🎵";
+    unicodeMetadata.artist=u8"作曲者 — العربية — עברית — हिन्दी — ไทย";
     for(std::size_t i=unicodeMetadata.tags.size();i<kMaxSongSetTags;++i)
         unicodeMetadata.tags.push_back(u8"タグ "+std::to_string(i));
     const fs::path unicodeManifest = folder / "unicode-set.json";

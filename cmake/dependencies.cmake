@@ -24,6 +24,10 @@ FetchContent_MakeAvailable(raylib)
 # raylib 6 disables JPEG by default, while LOCUS allows JPEG song artwork.
 # Set this on the decoder's actual library target, not just our game executable.
 target_compile_definitions(raylib PRIVATE SUPPORT_FILEFORMAT_JPG=1)
+# The platform emits Unicode scalars, including multi-character IME commits.
+# Raylib's default 16-entry queue silently drops the rest of a single frame.
+# Keep a bounded queue larger than the longest metadata edit (4224 scalars).
+target_compile_definitions(raylib PRIVATE MAX_CHAR_PRESSED_QUEUE=8192)
 
 
 # Native responsive menu layer. Source pins are immutable for reproducible CI.
