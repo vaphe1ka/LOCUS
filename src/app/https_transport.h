@@ -66,6 +66,11 @@ public:
     HttpResult PutBinary(std::string_view path,std::string_view bearer,
                          const DownloadIdentity& expected,std::string_view body,
                          std::size_t maxResponse,const std::atomic_bool& cancel);
+    // Stream a regular local archive up to MaxDownloadBytes, using the
+    // same read handle for SHA-256 and transmission; deny writers/deletion.
+    HttpResult PutFile(std::string_view path,std::string_view bearer,
+                       const DownloadIdentity& expected,const std::filesystem::path& source,
+                       std::size_t maxResponse,const std::atomic_bool& cancel);
     // On success (None, 200), a new verified file exists at destination.
     // Never replaces an existing file. The caller exclusively owns the
     // staging directory and handles crash-leftovers before installation.
@@ -76,12 +81,13 @@ public:
 private:
     struct Impl;
     struct DownloadTarget;
+    struct UploadSource;
     explicit HttpsTransport(std::unique_ptr<Impl> impl);
     enum class Method { Get, PostForm, PutJson, PutBinary };
     HttpResult Request(Method method, std::string_view path, std::string_view bearer,
                        std::string_view body, std::size_t maxResponse,
                        const std::atomic_bool& cancel, const DownloadTarget* download = nullptr,
-                       const DownloadIdentity* upload = nullptr);
+                       const DownloadIdentity* upload = nullptr, UploadSource* uploadFile = nullptr);
     std::unique_ptr<Impl> impl_;
 };
 #endif

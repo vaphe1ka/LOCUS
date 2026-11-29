@@ -138,6 +138,29 @@ struct HttpsTransport::DownloadTarget {
     const DownloadIdentity& expected;
     const std::filesystem::path& destination;
 };
+struct HttpsTransport::UploadSource {
+    HANDLE value = INVALID_HANDLE_VALUE;
+    ~UploadSource() { if(value!=INVALID_HANDLE_VALUE) CloseHandle(value); }
+    bool Open(const std::filesystem::path& path,std::uint64_t expected) {
+        value=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
+            FILE_FLAG_SEQUENTIAL_SCAN|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+        BY_HANDLE_FILE_INFORMATION info{};
+        LARGE_INTEGER length{};
+        return value!=INVALID_HANDLE_VALUE&&GetFileType(value)==FILE_TYPE_DISK&&
+            GetFileInformationByHandle(value,&info)&&
+            !(info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY))&&
+            GetFileSizeEx(value,&length)&&length.QuadPart>0&&
+            static_cast<std::uint64_t>(length.QuadPart)==expected;
+    }
+    bool Read(char* data,DWORD count) {
+        DWORD got=0;
+        return ReadFile(value,data,count,&got,nullptr)&&got==count;
+    }
+    bool Rewind() {
+        LARGE_INTEGER zero{};
+        return SetFilePointerEx(value,zero,nullptr,FILE_BEGIN)!=FALSE;
+    }
+};
 struct HttpsTransport::Impl {
     Handle session;
     Handle connection;
@@ -201,6 +224,29 @@ HttpResult HttpsTransport::PutBinary(std::string_view path,std::string_view bear
     if(!hash.Finish(expected.sha256))return Failure(HttpError::IntegrityMismatch);
     return Request(Method::PutBinary,path,bearer,body,maxResponse,cancel,nullptr,&expected);
 }
+HttpResult HttpsTransport::PutFile(std::string_view path,std::string_view bearer,
+    const DownloadIdentity& expected,const std::filesystem::path& source,
+    std::size_t maxResponse,const std::atomic_bool& cancel) {
+    if(!ValidRequestPath(path)||!ValidBearer(bearer)||!ValidDownloadIdentity(expected)||
+        !source.is_absolute()||!source.has_filename()||!maxResponse||maxResponse>MaxBody)
+        return Failure(HttpError::InvalidInput);
+    if(cancel.load())return Failure(HttpError::Cancelled);
+    UploadSource file;
+    if(!file.Open(source,expected.bytes))return Failure(HttpError::LocalIo);
+    DownloadHash hash;
+    if(!hash.Open())return Failure(HttpError::IntegrityMismatch);
+    std::array<char,65536> buffer{};
+    for(std::uint64_t at=0;at<expected.bytes;) {
+        if(cancel.load())return Failure(HttpError::Cancelled);
+        const auto count=static_cast<DWORD>(std::min<std::uint64_t>(buffer.size(),expected.bytes-at));
+        if(!file.Read(buffer.data(),count))return Failure(HttpError::LocalIo);
+        if(!hash.Add(buffer.data(),count))return Failure(HttpError::IntegrityMismatch);
+        at+=count;
+    }
+    if(!hash.Finish(expected.sha256))return Failure(HttpError::IntegrityMismatch);
+    if(!file.Rewind())return Failure(HttpError::LocalIo);
+    return Request(Method::PutBinary,path,bearer,{},maxResponse,cancel,nullptr,&expected,&file);
+}
 HttpResult HttpsTransport::Download(std::string_view path, std::string_view bearer,
                                     const DownloadIdentity& expected,
                                     const std::filesystem::path& destination,
@@ -214,10 +260,10 @@ HttpResult HttpsTransport::Download(std::string_view path, std::string_view bear
 
 HttpResult HttpsTransport::Request(Method method, std::string_view path, std::string_view bearer,
                                    std::string_view body, std::size_t maxResponse,
-                                   const std::atomic_bool& cancel, const DownloadTarget* download,const DownloadIdentity* upload) {
+                                   const std::atomic_bool& cancel, const DownloadTarget* download,const DownloadIdentity* upload,UploadSource* uploadFile) {
     if (!ValidRequestPath(path) || (!bearer.empty() && !ValidBearer(bearer)) ||
         (!download && (maxResponse == 0 || maxResponse > MaxBody)) || body.size() > (upload?MaxUploadBytes:65536) ||
-        (method != Method::Get && body.empty())) return Failure(HttpError::InvalidInput);
+        (method != Method::Get && body.empty() && !uploadFile)) return Failure(HttpError::InvalidInput);
     if(!upload) for (unsigned char c : body)
         if (c < (method==Method::PutJson?0x20:0x21) || c > 0x7e) return Failure(HttpError::InvalidInput);
     const auto deadline = Clock::now() + ((download||upload) ? 180s : 20s);
@@ -248,7 +294,7 @@ HttpResult HttpsTransport::Request(Method method, std::string_view path, std::st
     if (method==Method::PutJson) headers += L"Content-Type: application/json\r\n";
     if(upload) headers += L"Content-Type: application/octet-stream\r\nX-Content-SHA256: "+WideAscii(upload->sha256)+L"\r\n";
     if (!bearer.empty()) headers += L"Authorization: Bearer " + WideAscii(bearer) + L"\r\n";
-    const auto size = static_cast<DWORD>(body.size());
+    const auto size = static_cast<DWORD>(uploadFile?upload->bytes:body.size());
     const BOOL sent = WinHttpSendRequest(r, headers.c_str(), static_cast<DWORD>(headers.size()),
         (body.empty()||upload) ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(body.data()), upload?0:size, size, 0);
     const DWORD sendError = sent ? ERROR_SUCCESS : GetLastError();
@@ -256,11 +302,17 @@ HttpResult HttpsTransport::Request(Method method, std::string_view path, std::st
     if (!sent) { SetLastError(sendError); return LastFailure(); }
     if (auto error = stopped(); error != HttpError::None) return Failure(error);
     if(upload) {
-        for(std::size_t at=0;at<body.size();) {
+        std::array<char,65536> buffer{};
+        for(std::uint64_t at=0;at<size;) {
             if(auto error=stopped();error!=HttpError::None)return Failure(error);
-            const auto count=static_cast<DWORD>(std::min<std::size_t>(65536,body.size()-at));
+            const auto count=static_cast<DWORD>(std::min<std::uint64_t>(buffer.size(),size-at));
+            const char* data=nullptr;
+            if(uploadFile) {
+                if(!uploadFile->Read(buffer.data(),count))return Failure(HttpError::LocalIo);
+                data=buffer.data();
+            } else data=body.data()+static_cast<std::size_t>(at);
             DWORD written=0;
-            if(!WinHttpWriteData(r,body.data()+at,count,&written))return LastFailure();
+            if(!WinHttpWriteData(r,data,count,&written))return LastFailure();
             if(written!=count)return Failure(HttpError::Transport);
             at+=written;
         }

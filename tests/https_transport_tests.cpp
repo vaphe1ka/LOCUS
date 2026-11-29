@@ -86,6 +86,27 @@ int main(int argc, char** argv) {
         Check(client->PutBinary("/replay","fixture.token",tiny,"abc",64,cancel).error==HttpError::Cancelled,"pre-cancelled binary PUT");
         cancel=false;
         Check(untrusted->PutBinary("/replay","fixture.token",tiny,"abc",64,cancel).error==HttpError::Transport,"untrusted binary PUT");
+        const auto uploadPath=std::filesystem::absolute(std::filesystem::u8path(argv[3])/"upload.locuspack");
+        {
+            std::ofstream file(uploadPath,std::ios::binary);
+            file.write(payload.data(),static_cast<std::streamsize>(payload.size()));
+            Check(bool(file),"upload fixture write");
+        }
+        result=client->PutFile("/replay","fixture.token",upload,uploadPath,64,cancel);
+        Check(result.error==HttpError::None&&result.status==202&&result.body=="{}","streamed file PUT");
+        Check(client->PutFile("/replay","fixture.token",{upload.bytes,tiny.sha256},uploadPath,64,cancel).error==
+              HttpError::IntegrityMismatch,"file digest mismatch");
+        Check(client->PutFile("/replay","fixture.token",tiny,uploadPath,64,cancel).error==
+              HttpError::LocalIo,"file size mismatch");
+        Check(client->PutFile("/replay",{},upload,uploadPath,64,cancel).error==
+              HttpError::InvalidInput,"anonymous file PUT");
+        Check(untrusted->PutFile("/replay","fixture.token",upload,uploadPath,64,cancel).error==
+              HttpError::Transport,"untrusted file PUT");
+        cancel=true;
+        Check(client->PutFile("/replay","fixture.token",upload,uploadPath,64,cancel).error==
+              HttpError::Cancelled,"pre-cancelled file PUT");
+        cancel=false;
+        Check(std::filesystem::remove(uploadPath),"file upload handle released");
         result = client->Get("/redirect", "fixture.token", 64, cancel);
         Check(result.error == HttpError::Redirect && result.status == 302 && result.body.empty(), "redirect followed");
         result = client->Get("/large", {}, 64, cancel);
