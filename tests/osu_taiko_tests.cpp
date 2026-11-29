@@ -24,6 +24,34 @@ std::vector<H> Convert(const TaikoBeatmap& map,const TaikoOptions& options={},
     return headings;
 }
 
+void OrientationSearch() {
+    // Dense groups start/end on different beat-group boundaries. There is
+    // room to rotate each phrase without adding notes or changing its pulse.
+    TaikoBeatmap map;
+    map.timing={{0,400,50,4}};
+    for (int bar=0;bar<24;++bar) {
+        for (int j=0;j<13;++j) map.notes.push_back({bar*1600+50*j,false,false});
+        for (int j=0;j<9;++j) map.notes.push_back({bar*1600+800+50*j,false,false});
+    }
+    const TaikoOptions options{TaikoGrid::Automatic,TaikoStyle::Flow,TaikoVariation::Transform};
+    const auto headings=Convert(map,options);
+    Check(headings==Convert(map,options));
+    std::array<int,4> counts{};
+    for (std::size_t i=0;i<headings.size();++i) {
+        const auto mask=HeadingArrowMask(headings[i]);
+        for (int k=0;k<4;++k) counts[k]+=(mask>>k)&1;
+        if (i && map.notes[i].timeMs-map.notes[i-1].timeMs==50)
+            Check(!(mask&HeadingArrowMask(headings[i-1])));
+    }
+    Check(*std::max_element(counts.begin(),counts.end())-*std::min_element(counts.begin(),counts.end())<=8);
+
+    // A single phrase needs no search and retains its established output.
+    TaikoBeatmap single;
+    single.timing=map.timing;
+    single.notes={{0,false,false},{50,false,false},{100,false,false}};
+    Check(Convert(single,options)==Convert(single,{TaikoGrid::Automatic,TaikoStyle::Flow,TaikoVariation::Literal}));
+}
+
 void MusicalPatterns() {
     TaikoBeatmap map;
     map.timing={{0,500,125,4}};
@@ -102,6 +130,7 @@ void MusicalPatterns() {
 
 int main() {
     MusicalPatterns();
+    OrientationSearch();
     const std::string header="osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:鬼\n";
     const std::string map=header+
         "[TimingPoints]\n100,600,4,2,0,100,1,0\n"

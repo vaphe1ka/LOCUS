@@ -209,8 +209,9 @@ struct Hands {
     std::array<std::int64_t,4> last{{-10000,-10000,-10000,-10000}};
     unsigned previous=0;
     std::int64_t lastTime=-10000;
+    std::array<double,4> fatigue{};
 
-    double Press(H h,std::int64_t ms,TaikoStyle style) {
+    double Press(H h,std::int64_t ms,TaikoStyle style,bool sustained=false) {
         const unsigned keys=HeadingArrowMask(h);
         double cost=0;
         for (int k=0;k<4;++k) {
@@ -222,6 +223,13 @@ struct Hands {
             const double burst=std::max(0.,(95.-gap)/30.);
             cost+=24*burst*burst;
             cost+=shortfall*shortfall*(style==TaikoStyle::Flow ? 6.0 : 3.0);
+            if (sustained) {
+                // Decaying per-key workload distinguishes a sustained burst
+                // from the same doublet after a rest. Do not forbid either.
+                fatigue[k]*=std::exp(-std::max<std::int64_t>(0,gap)/350.0);
+                cost+=.30*fatigue[k];
+                fatigue[k]+=1.0;
+            }
             ++count[k];
             last[k]=ms;
         }
@@ -255,18 +263,12 @@ struct Choice {
     Gesture gesture=Gesture::Stream;
 };
 
-void Consider(const Shape& base,int symmetry,const Phrase& phrase,
-              const std::vector<TaikoHit>& hits,const Hands& entering,
-              TaikoStyle style,Gesture gesture,double prior,Choice& best,int accentTurn=1) {
-    Hands hands=entering;
-    Shape played;
-    played.reserve(base.size());
-    double cost=prior;
-    for (std::size_t j=0;j<base.size();++j) {
-        H h=base[j];
-        // Decorate before transforming so that a reflected accent is reflected too.
-        if (phrase.accent[j]) h=RotateHeading(h,accentTurn);
-        h=Transform(h,symmetry);
+double EvaluatePlayed(const Shape& played,const Phrase& phrase,
+                      const std::vector<TaikoHit>& hits,Hands& hands,
+                      TaikoStyle style,Gesture gesture,bool sustained=false) {
+    double cost=0;
+    for (std::size_t j=0;j<played.size();++j) {
+        const H h=played[j];
         const auto i=phrase.begin+j;
         // A rapid reversal retraces min(incoming,outgoing duration) of
         // visible route at constant speed. A pendulum explicitly asks for it.
@@ -277,16 +279,28 @@ void Consider(const Shape& base,int symmetry,const Phrase& phrase,
                 HeadingArrowMask(RotateHeading(h,4))==hands.previous)
                 cost+=.6*std::min(incoming,outgoing)/std::max(incoming,outgoing);
         }
-        cost+=hands.Press(h,hits[i].timeMs,style);
-        played.push_back(h);
+        cost+=hands.Press(h,hits[i].timeMs,style,sustained);
     }
-    // Two corresponding source hits provide context for an easier chart's
-    // gesture. A lone coincident downbeat is weak evidence of the same phrase.
+    // A lone coincident downbeat is weak evidence of the same gesture.
     if (phrase.anchors.size()>=2)
         for (const auto& anchor:phrase.anchors)
             if (played[anchor.first]!=anchor.second) cost+=1.6;
-    // Balance whole-chart physical presses, with room for a local one-axis riff.
-    cost+=.42*hands.Imbalance();
+    return cost;
+}
+
+void Consider(const Shape& base,int symmetry,const Phrase& phrase,
+              const std::vector<TaikoHit>& hits,const Hands& entering,
+              TaikoStyle style,Gesture gesture,double prior,Choice& best,int accentTurn=1) {
+    Hands hands=entering;
+    Shape played;
+    played.reserve(base.size());
+    for (std::size_t j=0;j<base.size();++j) {
+        H h=base[j];
+        // Decorate before transforming so reflected accents are reflected too.
+        if (phrase.accent[j]) h=RotateHeading(h,accentTurn);
+        played.push_back(Transform(h,symmetry));
+    }
+    const double cost=prior+EvaluatePlayed(played,phrase,hits,hands,style,gesture)+.42*hands.Imbalance();
     if (cost>=best.cost) return;
     best.cost=cost;
     best.gesture=gesture;
@@ -346,6 +360,95 @@ std::vector<Phrase> AnalyzePhrases(const TaikoBeatmap& map,const TaikoOptions& o
     return phrases;
 }
 
+struct PlannedPhrase {
+    Shape played;
+    Gesture gesture;
+};
+
+// Keep the motif vocabulary fixed and search only its eight isometries.
+// This preserves interval timing, cardinal/diagonal articulation, echoes
+// and repeated geometry while allowing transitions to be optimized jointly.
+constexpr std::size_t beamWidth=16;
+struct BeamState {
+    Hands hands;
+    double cost=0;
+    std::uint8_t parent=0, symmetry=0;
+};
+struct BeamTrace {
+    std::uint8_t parent=0, symmetry=0;
+};
+
+double BeamRank(const BeamState& state,double balanceWeight) {
+    return state.cost+balanceWeight*state.hands.Imbalance();
+}
+
+bool SameFuture(const Hands& a,const Hands& b) {
+    return a.count==b.count && a.last==b.last && a.previous==b.previous &&
+        a.lastTime==b.lastTime && a.fatigue==b.fatigue;
+}
+
+void OptimizeOrientations(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
+                          TaikoStyle style,std::vector<PlannedPhrase>& plan) {
+    if (plan.size()<2) return;
+    constexpr double prefixBalance=.65, finalBalance=2.0, changeCost=1.25;
+    std::vector<BeamState> beam(1), candidates, next;
+    candidates.reserve(beamWidth*8);
+    next.reserve(beamWidth);
+    std::vector<std::array<BeamTrace,beamWidth>> history;
+    history.reserve(plan.size());
+    BeamState baseline;
+    for (std::size_t i=0;i<plan.size();++i) {
+        const auto& p=phrases[i];
+        const auto& original=plan[i].played;
+        const auto gesture=plan[i].gesture;
+        // Retain the complete original solution as a fallback, scored by
+        // exactly the same objective as the search.
+        baseline.cost+=EvaluatePlayed(original,p,map.notes,baseline.hands,style,gesture,true);
+        std::array<Shape,8> variants;
+        candidates.clear();
+        for (int s=0;s<8;++s) {
+            auto& shape=variants[s];
+            shape.reserve(original.size());
+            for (auto h:original) shape.push_back(Transform(h,s));
+            // Single-axis motifs can have fewer than eight unique variants.
+            if (std::find(variants.begin(),variants.begin()+s,shape)!=variants.begin()+s)
+                continue;
+            for (std::size_t parent=0;parent<beam.size();++parent) {
+                auto state=beam[parent];
+                state.parent=static_cast<std::uint8_t>(parent);
+                state.symmetry=static_cast<std::uint8_t>(s);
+                state.cost+=EvaluatePlayed(shape,p,map.notes,state.hands,style,gesture,true);
+                if (s) state.cost+=changeCost;
+                candidates.push_back(state);
+            }
+        }
+        const double weight=i+1==plan.size() ? finalBalance : prefixBalance;
+        // Stable tie breaking guarantees reproducibility without random seeds.
+        std::stable_sort(candidates.begin(),candidates.end(),[weight](const auto& a,const auto& b) {
+            return BeamRank(a,weight)<BeamRank(b,weight);
+        });
+        next.clear();
+        std::array<BeamTrace,beamWidth> trace{};
+        for (const auto& candidate:candidates) {
+            if (std::any_of(next.begin(),next.end(),[&](const auto& prior) {
+                    return SameFuture(prior.hands,candidate.hands);
+                })) continue;
+            trace[next.size()]={candidate.parent,candidate.symmetry};
+            next.push_back(candidate);
+            if (next.size()==beamWidth) break;
+        }
+        history.push_back(trace);
+        beam.swap(next);
+    }
+    if (BeamRank(beam.front(),finalBalance)>=BeamRank(baseline,finalBalance)) return;
+    std::size_t selected=0;
+    for (std::size_t i=plan.size();i>0;--i) {
+        const auto choice=history[i-1][selected];
+        for (auto& h:plan[i-1].played) h=Transform(h,choice.symmetry);
+        selected=choice.parent;
+    }
+}
+
 } // namespace
 
 void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
@@ -357,8 +460,9 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
     const auto phrases=AnalyzePhrases(map,options,audio,guide,motifs);
 
     Hands hands;
+    std::vector<PlannedPhrase> plan;
+    plan.reserve(phrases.size());
     for (const auto& p:phrases) {
-        const auto start=p.begin, end=start+p.tokens.size();
         auto& motif=motifs.at(p.tokens);
         Choice best;
         if (!motif.original.empty() && p.tokens.size()>=2) {
@@ -403,10 +507,16 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
         }
         ++motif.occurrences;
         hands=best.hands;
-        for (auto i=start;i<end;++i) {
-            const auto ms=map.notes[i].timeMs;
-            route.turns.push_back({TempoTickAtMs(route,0,ms),best.played[i-start],ms});
-        }
+        plan.push_back({std::move(best.played),best.gesture});
     }
+    if (options.variation==TaikoVariation::Transform)
+        OptimizeOrientations(map,phrases,options.style,plan);
+
+    const TempoProjection projection(route,0);
+    for (std::size_t i=0;i<phrases.size();++i)
+        for (std::size_t j=0;j<plan[i].played.size();++j) {
+            const auto ms=map.notes[phrases[i].begin+j].timeMs;
+            route.turns.push_back({projection.TickAtMs(ms),plan[i].played[j],ms});
+        }
 }
 } // namespace locus::core

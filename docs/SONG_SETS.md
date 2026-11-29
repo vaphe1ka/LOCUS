@@ -201,9 +201,15 @@ press **S** (style), **G** (grid), **R** (motif repeats), then **Y** to import.
 **Auto grid** uses the shortest consecutive binary-snap interval per tempo
 section. Triplets keep their exact hit times and do not set the grid speed.
 **Half grid** doubles the interval. In the musical styles this changes the
-grouping pulse. **Rotate + mirror** evaluates the eight symmetries of the square
-against entry strain and chart-wide key use. **Literal repeats** keeps a
-recognised motif's orientation. Local audio accents may still change.
+grouping pulse. **Rotate + mirror** first establishes the musical gestures,
+then uses a deterministic, bounded beam search (16 surviving states) across
+the full sequence of phrases. The search evaluates the eight symmetries of
+each phrase against transition strain, decaying per-key workload, cross-chart
+guide preferences and total physical-key balance. The original solution is
+retained if the search cannot improve the objective. This changes only
+orientation, never note timing, motif geometry or accents. **Literal repeats**
+keeps a recognised motif's orientation and bypasses the orientation search.
+Local audio accents may still change.
 
 For a loose map added to a saved Song Set, Musical reads the set's current
 WAV/MP3. New sets use the referenced audio, analysed once for all difficulties.
