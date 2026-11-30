@@ -16,7 +16,6 @@
 #include "app/music_picker.h"
 #include "app/chart_editor_ui.h"
 #include "app/app_input.h"
-#include "app/screen_action_buttons.h"
 #include "app/app_runtime_policy.h"
 #include "app/play_screen_actions.h"
 #include "app/play_adjustments.h"
@@ -49,9 +48,7 @@
 #include "app/async_library_refresh.h"
 #include "app/async_result_history.h"
 #include "app/song_set_storage.h"
-#ifdef LOCUS_WITH_RMLUI
 #include "app/native_menu_ui.h"
-#endif
 #include "app/run_results.h"
 #include "core/chart_revision.h"
 #include "app/library_browser.h"
@@ -69,7 +66,6 @@
 #include "app/quit_media.h"
 #include "app/editor_discard_guard.h"
 #include "app/editor_confirmation.h"
-#include "app/editor_save_modal_layout.h"
 #include "app/chart_editor_layout.h"
 #include "core/tempo_map.h"
 
@@ -185,7 +181,6 @@ int main(int argc, char** argv) try {
     std::cerr << "LOCUS_STARTUP brand_assets\n";
     homeBrand.Load();
     locus::app::HomeMenuUi homeUi;
-#ifdef LOCUS_WITH_RMLUI
     locus::app::NativeMenuUi nativeMenu;
     std::cerr << "LOCUS_STARTUP rml_ui\n";
     if (!nativeMenu.Initialize()) {
@@ -197,7 +192,6 @@ int main(int argc, char** argv) try {
         CloseWindow();
         return 1;
     }
-#endif
     std::cout << "LOCUS_WINDOW_OPEN" << std::endl;
     std::cerr << "LOCUS_STARTUP user_data\n";
 
@@ -533,12 +527,8 @@ int main(int argc, char** argv) try {
                 libraryUi.notice = "RESULTS: " + historyError;
             }
         }
-#ifdef LOCUS_WITH_RMLUI
         const bool nativeEditorTextInput = state.screen == Screen::Editor &&
             nativeMenu.EditorTextFocused();
-#else
-        const bool nativeEditorTextInput = false;
-#endif
         const auto globalConfirmation = [&]() {
             if (!state.quitConfirmation && !state.levelExitConfirmation) return locus::app::ConfirmationView{};
             const bool dirtySkin = state.screen == Screen::Skin &&
@@ -547,27 +537,21 @@ int main(int argc, char** argv) try {
                 state.levelExitConfirmation, editorFiles.AnyDirty(), dirtySkin,
                 state.screen == Screen::Editor && editorUi.EditingText(),editorStatus);
         };
-#ifdef LOCUS_WITH_RMLUI
-        const bool nativeConfirmation = nativeMenu.ConfirmationAvailable();
-        const bool nativeResults = nativeMenu.ResultsAvailable();
-#else
-        const bool nativeConfirmation = false;
-        const bool nativeResults = false;
-#endif
+        const auto confirmation = locus::app::EditorConfirmationView(
+            editorSet.Pending(), editorDiscard.Pending(),
+            !editorFiles.PendingClose().empty(), editorStatus);
         FrameInput input = locus::app::PollFrameInput(
             debugScreens, state, settings, inputNow,
             state.screen == Screen::Play &&
                 (customChart ? chartPlayback.Paused() : transport.Paused()),
-            nativeEditorTextInput, nativeConfirmation, nativeResults);
+            nativeEditorTextInput, state.screen == Screen::Editor && confirmation.visible);
         auto globalChoice = locus::app::ConfirmationChoice::None;
-#ifdef LOCUS_WITH_RMLUI
-        if (nativeConfirmation && wasAnyModal)
+        if (wasAnyModal)
             globalChoice = nativeMenu.UpdateConfirmation(globalConfirmation());
-#endif
-        if (nativeConfirmation && wasQuitConfirmation) {
+        if (wasQuitConfirmation) {
             input.quitConfirmed = globalChoice == locus::app::ConfirmationChoice::Approve;
             input.quitCanceled = globalChoice == locus::app::ConfirmationChoice::Cancel;
-        } else if (nativeConfirmation && wasLevelExitConfirmation) {
+        } else if (wasLevelExitConfirmation) {
             input.levelExitConfirmed = globalChoice == locus::app::ConfirmationChoice::Approve;
             input.levelExitCanceled = globalChoice == locus::app::ConfirmationChoice::Cancel;
         }
@@ -592,38 +576,29 @@ int main(int argc, char** argv) try {
         input.previewTimeDelta += repeatPreview;
         MenuEvents menuEvents;
         using locus::app::ConfirmationChoice;
-        const auto confirmation = locus::app::EditorConfirmationView(
-            editorSet.Pending(), editorDiscard.Pending(),
-            !editorFiles.PendingClose().empty(), editorStatus);
-        bool nativeEditorConfirmation = false;
         ConfirmationChoice editorChoice = ConfirmationChoice::None;
         if (!(wasAnyModal || input.closeRequested)) {
-#ifdef LOCUS_WITH_RMLUI
             if (state.screen == Screen::Editor && confirmation.visible) {
-                // Even an unavailable editor document can use the common
-                // confirmation host. Never forward input behind a prompt.
-                nativeEditorConfirmation = nativeConfirmation;
-                if (nativeEditorConfirmation) {
-                    editorChoice = nativeMenu.UpdateConfirmation(confirmation);
-                    if (auto edit=nativeMenu.TakeTaikoEdit()) editorSet.EditTaiko(*edit);
-                }
-            } else if (state.screen == Screen::Home && nativeMenu.HomeAvailable())
+                // The native confirmation owns every input event while open.
+                editorChoice = nativeMenu.UpdateConfirmation(confirmation);
+                if (auto edit=nativeMenu.TakeTaikoEdit()) editorSet.EditTaiko(*edit);
+            } else if (state.screen == Screen::Home)
                 nativeMenu.UpdateHome(input, menuStatus, homeUi, menuEvents,
                     onlineAccount && onlineSession.phase==locus::app::account::SessionPhase::SignedIn);
-            else if (state.screen == Screen::Online && nativeMenu.OnlineAvailable() && onlineAccount) {
+            else if (state.screen == Screen::Online && onlineAccount) {
                 const auto command=nativeMenu.UpdateOnline(input,onlineSession,
                     onlineAccount->CatalogSnapshot(),onlineAccount->MapFetchSnapshot(),
                     onlineAccount->LaunchSnapshot(),onlineScreen.PlaybackError(),onlineAccount->ReplayQueueSnapshot(),
                     onlineAccount->HistorySnapshot(),onlineAccount->LeaderboardSnapshot(),onlineAccount->ProfileSnapshot(),onlineAccount->RankingSnapshot());
                 onlineScreen.Apply(*onlineAccount,command);
             }
-            else if (state.screen == Screen::Profile && nativeMenu.ProfileAvailable())
+            else if (state.screen == Screen::Profile)
                 nativeMenu.UpdateProfile(input,homeUi.profile);
-            else if (state.screen == Screen::SongSelect && nativeMenu.Available())
+            else if (state.screen == Screen::SongSelect)
                 menuEvents = nativeMenu.Update(library, libraryUi, input);
-            else if (state.screen == Screen::Skin && nativeMenu.SkinAvailable())
+            else if (state.screen == Screen::Skin)
                 menuEvents = nativeMenu.UpdateSkin(draftSkin, skinUi, input);
-            else if (state.screen == Screen::Results && nativeMenu.ResultsAvailable())
+            else if (state.screen == Screen::Results)
                 menuEvents = nativeMenu.UpdateResults(input,
                     displayedResult ? &*displayedResult : nullptr,
                     displayedResult ? displayedResult->grades : judge.Counts(),
@@ -632,7 +607,7 @@ int main(int argc, char** argv) try {
                     onlineRun ? chartTitle + " / " + onlineResult.status :
                     !displayedResult && judge.Failed() ? chartTitle + " / FAILED" :
                     !displayedResult && locus::core::HasMod(judge.Mods(),locus::core::PlayMod::Autoplay) ? chartTitle + " / AUTOPLAY (NOT SAVED)" : chartTitle, historicalResult, libraryUi,onlineResult.verifiedScore.get());
-            else if (state.screen == Screen::Editor && nativeMenu.EditorAvailable()) {
+            else if (state.screen == Screen::Editor) {
                 nativeMenu.UpdateEditor(editorUi, input, editor.Data().title,
                     editor.Dirty(), chartPlayback.Speed(),
                     chartPlayback.Playing() && !chartPlayback.Paused(),
@@ -641,15 +616,13 @@ int main(int argc, char** argv) try {
                         : std::isfinite(editorUi.focusSongSeconds) ? editorUi.focusSongSeconds
                             : editor.AudioSecondsAtBeat(editor.SelectedBeat()))),
                     editor, settings, editorSet.FrameView());
-            } else if (state.screen == Screen::Settings &&
-                     nativeMenu.SettingsAvailable()) {
+            } else if (state.screen == Screen::Settings) {
                 const bool exclusiveKeyboard=locus::app::SettingsOwnsKeyboard(settingsUi);
                 menuEvents=locus::app::ApplySettingsKeyboard(input,settings,settingsUi,
                     locus::app::PollSettingsKeyboard(settingsUi));
                 nativeMenu.UpdateSettings(settings, settingsUi, input,
                     menuEvents, exclusiveKeyboard);
             }
-#endif
         }
         if (onlineAccount && state.screen == Screen::Home) {
             if (menuEvents.accountAction == locus::app::account::Action::SignIn)
@@ -741,45 +714,11 @@ int main(int argc, char** argv) try {
         
             persistSettings();
         }
-        if (state.screen == Screen::Editor && !wasQuitConfirmation &&
-            !editorSet.HasPending() && editorFiles.PendingClose().empty() &&
-            editorDiscard.Pending() == locus::app::EditorPending::None &&
-            !input.editor.nativeChrome &&
-            IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && editorUi.EditingText()) {
-            double blurNow = MonotonicSeconds();
-            editorActions.BlurTextOnPointer(
-                locus::app::EditorVirtualMouse(GetMousePosition(), GetScreenWidth(),
-                                               GetScreenHeight()), blurNow);
-        }
         if (state.screen==Screen::Editor)
             locus::app::GuardEditorNavigation(input,editorUi,
                 !state.quitConfirmation && !wasQuitConfirmation &&
                 !editorSet.HasPending() && editorFiles.PendingClose().empty() &&
                 editorDiscard.Pending()==locus::app::EditorPending::None);
-        const bool editorModalClick = state.screen == Screen::Editor &&
-            !nativeEditorConfirmation && confirmation.visible &&
-            IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
-        const bool editorModalConfirm = editorModalClick &&
-            locus::app::MenuActionHit(locus::app::kEditorModalConfirmButton,
-                 GetMousePosition(), GetScreenWidth(), GetScreenHeight());
-        const bool editorModalCancel = editorModalClick &&
-            locus::app::MenuActionHit(locus::app::kEditorModalCancelButton,
-                 GetMousePosition(), GetScreenWidth(), GetScreenHeight());
-        const bool saveDraftClick = editorModalClick &&
-            locus::app::MenuActionHit(locus::app::kEditorSaveDraftButton,
-                GetMousePosition(), GetScreenWidth(), GetScreenHeight());
-        const bool discardDraftClick = editorModalClick &&
-            locus::app::MenuActionHit(confirmation.taiko ? locus::app::kTaikoImportButton : locus::app::kEditorDiscardDraftButton,
-                GetMousePosition(), GetScreenWidth(), GetScreenHeight());
-        const bool cancelDraftClick = editorModalClick &&
-            locus::app::MenuActionHit(confirmation.taiko ? locus::app::kTaikoCancelButton : locus::app::kEditorCancelDraftButton,
-                GetMousePosition(), GetScreenWidth(), GetScreenHeight());
-        if (!nativeEditorConfirmation)
-            editorChoice = locus::app::ChooseConfirmation(confirmation,
-                IsKeyPressed(KEY_S) || saveDraftClick,
-                IsKeyPressed(KEY_Y) || ((confirmation.canSave || confirmation.taiko) ? discardDraftClick : editorModalConfirm),
-                IsKeyPressed(KEY_N) || IsKeyPressed(KEY_ESCAPE) ||
-                    ((confirmation.canSave || confirmation.taiko) ? cancelDraftClick : editorModalCancel));
         const Screen previousScreen = state.screen;
         if (previousScreen == Screen::Editor && editorSet.HasPending() &&
             !wasQuitConfirmation) {
@@ -792,30 +731,6 @@ int main(int argc, char** argv) try {
                 const bool save = editorChoice == ConfirmationChoice::Save;
                 bool approve = editorChoice == ConfirmationChoice::Approve;
                 const bool cancel = editorChoice == ConfirmationChoice::Cancel;
-                const bool gridChoice = !editorSet.ImportBusy() && editorSet.Pending()->action ==
-                    locus::app::EditorSetAction::ImportTaiko;
-                if (gridChoice) {
-                    using namespace locus::app;
-                    auto hit=[&](Rectangle r) {
-                        return editorModalClick && MenuActionHit(r,GetMousePosition(),GetScreenWidth(),GetScreenHeight());
-                    };
-                    if (hit(kTaikoStyleButton) || IsKeyPressed(KEY_S)) editorSet.EditTaiko({TaikoEditKind::Style});
-                    if (hit(kTaikoGridButton) || IsKeyPressed(KEY_G)) editorSet.EditTaiko({TaikoEditKind::Grid});
-                    if (hit(kTaikoRepeatButton) || IsKeyPressed(KEY_R)) editorSet.EditTaiko({TaikoEditKind::Repeat});
-                    if (!nativeEditorConfirmation) {
-                        const auto& request=*editorSet.Pending();
-                        if (hit(kTaikoExpandButton) || IsKeyPressed(KEY_A)) editorSet.EditTaiko({TaikoEditKind::Expand});
-                        if (hit(kTaikoResetButton) || IsKeyPressed(KEY_HOME)) editorSet.EditTaiko({TaikoEditKind::Reset});
-                        if (request.tuning.expanded && request.taiko.style!=locus::core::TaikoStyle::Classic) {
-                            if (hit(kTaikoPreviousButton) || IsKeyPressed(KEY_UP)) editorSet.EditTaiko({TaikoEditKind::Previous});
-                            if (hit(kTaikoNextButton) || IsKeyPressed(KEY_DOWN)) editorSet.EditTaiko({TaikoEditKind::Next});
-                            const int i=request.tuning.selected;
-                            const double delta=(hit(kTaikoIncreaseButton) || IsKeyPressed(KEY_RIGHT)) ? .05 :
-                                (hit(kTaikoDecreaseButton) || IsKeyPressed(KEY_LEFT)) ? -.05 : 0.;
-                            if (delta) editorSet.EditTaiko({TaikoEditKind::Weight,i,request.taiko.weights.Value(kTaikoControls[i].key)+delta});
-                        }
-                    }
-                }
                 if (save) {
                     double saveNow = MonotonicSeconds();
                     approve = editorFiles.SaveAll(saveNow);
@@ -859,12 +774,7 @@ int main(int argc, char** argv) try {
         // Native window close has its own modal. S saves ALL dirty editor
         // documents before confirming quit; Y quits without saving, N stays.
         if (wasQuitConfirmation && editorFiles.AnyDirty() &&
-            (globalChoice == ConfirmationChoice::Save ||
-             (!nativeConfirmation && (IsKeyPressed(KEY_S) ||
-             (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) &&
-              locus::app::EditorQuitSavePointerHit(
-                  state.screen, GetMousePosition(),
-                  GetScreenWidth(), GetScreenHeight())))))) {
+            globalChoice == ConfirmationChoice::Save) {
             const bool skinHasEdits = state.screen == Screen::Skin &&
                 (skinUi.dirty || skinUi.editingName ||
                  skinUi.editingNumberRow >= 0 || skinUi.editingHex);
@@ -906,13 +816,11 @@ int main(int argc, char** argv) try {
         locus::app::GuardAttemptNavigation(previousScreen,static_cast<bool>(onlineRun),
             playCameFromEditor,wasAnyModal,input,menuEvents.watchReplay);
         UpdateState(state, input, smokeWindow);
-#ifdef LOCUS_WITH_RMLUI
         if (state.screen==Screen::Online && previousScreen!=Screen::Online && !onlineRun &&
             !onlineScreen.Enter(onlineAccount.get(),nativeMenu.OnlineAvailable()))
             state.screen=Screen::Home;
         if (previousScreen==Screen::Online && state.screen!=Screen::Online)
             onlineScreen.Leave(onlineAccount.get());
-#endif
         // The metronome is owned by the settings overlay. Never let it
         // survive navigation, an OS quit confirmation or app shutdown.
         if (settingsUi.calibrationOpen &&
@@ -990,25 +898,7 @@ int main(int argc, char** argv) try {
             previousScreen == Screen::Editor &&
             !state.quitConfirmation && !state.levelExitConfirmation &&
             editorDiscard.Pending() == EditorPending::None) {
-            // Independent editor preview controls live beside the compass.
-            // They are presentation settings, never chart edits or SKIN
-            // changes. Consume the click before note/pattern handlers.
-            if (editorUi.tab == locus::app::EditorTab::Route &&
-                !input.editor.nativeChrome && input.editor.mouseClick &&
-                !editorUi.comparisonPickerOpen &&
-                !editorSet.HasPending() && editorFiles.PendingClose().empty()) {
-                const int speedDelta = locus::app::detail::
-                    EditorSpeedControlDelta(input.editor.mouse);
-                const int lengthDelta = locus::app::detail::
-                    EditorPathControlDelta(input.editor.mouse);
-                if (speedDelta || lengthDelta) {
-                    const bool changed = speedDelta
-                        ? settings.StepEditorPreviewSpeed(speedDelta)
-                        : settings.StepEditorPreviewLength(lengthDelta);
-                    if (changed) persistSettings();
-                    input.editor.mouseClick = false;
-                }
-            }
+            // The native presenter emits semantic preview adjustments.
             if (editorUi.tab == locus::app::EditorTab::Route &&
                 (input.editor.previewSpeedDelta || input.editor.previewLengthDelta)) {
                 const bool changed = input.editor.previewSpeedDelta
@@ -1036,7 +926,6 @@ int main(int argc, char** argv) try {
             onlineRun.Release();
             drainingGameplayAudio=false;
         }
-#ifdef LOCUS_WITH_RMLUI
         if(state.screen==Screen::Online&&previousScreen==Screen::Online&&!anyModal&&onlineAccount&&!onlineRun) {
             const auto activation=onlineRun.TryActivate(*onlineAccount,[&](const auto& candidate) {
                 const locus::app::LibraryPlaybackContext playback{
@@ -1057,7 +946,6 @@ int main(int argc, char** argv) try {
                 onlineScreen.SetPlaybackError("PLAY FAILED: "+musicError);
             }
         }
-#endif
         if (previousScreen==Screen::Results && state.screen==Screen::Results &&
             menuEvents.watchReplay && displayedResult && !anyModal) {
             locus::app::ReplayLaunchInfo replayInfo;
@@ -1393,15 +1281,13 @@ int main(int argc, char** argv) try {
         const locus::app::EditorSetView emptyEditorSetView;
         const auto& editorSetView=state.screen==Screen::Editor
             ? editorSet.FrameView():emptyEditorSetView;
-#ifdef LOCUS_WITH_RMLUI
-        if (state.screen == Screen::Editor && nativeMenu.EditorAvailable()) {
+        if (state.screen == Screen::Editor) {
             nativeMenu.SyncEditor(editorUi, editor.Data().title, editor.Dirty(),
                 editorClock.practiceRate,
                 editorClock.playing && !editorClock.paused,
                 std::llround(editorClock.songSeconds*1000.0),
                 editor, settings, editorSetView);
         }
-#endif
         if (state.screen == Screen::Editor &&
             editorChartPath != comparisonCacheChartPath) {
             editorComparison.Reset();
@@ -1443,14 +1329,12 @@ int main(int argc, char** argv) try {
                 libraryUi.notice = notice;
             }
         }
-#ifdef LOCUS_WITH_RMLUI
         if (!locus::app::UsesNativeScreen(state.screen)) nativeMenu.Hide();
         auto activeConfirmation = globalConfirmation();
         if (!activeConfirmation.visible && state.screen == Screen::Editor)
             activeConfirmation = locus::app::EditorConfirmationView(editorSet.Pending(),
                 editorDiscard.Pending(), !editorFiles.PendingClose().empty(), editorStatus);
         nativeMenu.SyncConfirmation(activeConfirmation);
-#endif
         // Cursor ownership follows the live interaction state, not a
         // transient fade frame. Hide without locking or warping the mouse.
         const bool hidePointer = locus::app::HideGameplayCursor(
@@ -1479,9 +1363,7 @@ int main(int argc, char** argv) try {
     // Both borrowed streams must unload BEFORE closing the shared device.
     chartPlayback.Stop();
     menuMusic.Shutdown();
-#ifdef LOCUS_WITH_RMLUI
     nativeMenu.Shutdown(); // Rml glyph textures before raylib context.
-#endif
     songBackground.Shutdown(); // GPU texture before CloseWindow.
     homeBrand.Unload();
     localSong.Shutdown();

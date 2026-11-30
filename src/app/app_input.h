@@ -89,14 +89,13 @@ FrameInput PollInput(bool debugScreens, Screen currentScreen,
                      const GameSettings& settings, double eventTimeSeconds,
                      bool nativeEditorTextInput = false);
 
-// Native quit-modal key/mouse priority and the Editor BACK hitbox belong
-// to input collection, not to the application lifecycle/composition root.
+// RmlUi owns modal input; while a prompt is open collect only native
+// window-close requests and do not consume the editor text queue.
 FrameInput PollFrameInput(bool debugScreens, const AppState& state,
                           const GameSettings& settings,
                           double eventTimeSeconds,
                           bool playPaused = false,
                           bool nativeEditorTextInput = false,
-                          bool nativeConfirmation = false,
-                          bool nativeResults = false);
+                          bool editorConfirmationOpen = false);
 
 } // namespace locus::app

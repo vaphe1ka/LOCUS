@@ -1032,6 +1032,7 @@ ConfirmationChoice NativeMenuUi::UpdateConfirmation(const ConfirmationView& view
             confirmationContext_->GetFocusElement()->ScrollIntoView({Rml::ScrollAlignment::Nearest});
     } else if (IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER))
         ActivateRmlModalButton(panel,focus);
+    focus = confirmationContext_->GetFocusElement();
     const bool numberFocused=focus && focus->HasAttribute("data-weight-text");
     if (numberFocused) {
         for (const auto key:{KEY_LEFT,KEY_RIGHT,KEY_HOME,KEY_END,KEY_BACKSPACE,KEY_DELETE,KEY_A,KEY_C,KEY_V,KEY_X}) {
@@ -1052,9 +1053,13 @@ ConfirmationChoice NativeMenuUi::UpdateConfirmation(const ConfirmationView& view
             confirmationContext_->ProcessKeyUp(code,mods);
         }
     }
-    const auto keyboard = ChooseConfirmation(view,!numberFocused && IsKeyPressed(KEY_S),
-        !numberFocused && IsKeyPressed(KEY_Y),(!numberFocused && IsKeyPressed(KEY_N))||IsKeyPressed(KEY_ESCAPE));
+    const bool accelerators = !numberFocused &&
+        !(mods & (Rml::Input::KM_CTRL | Rml::Input::KM_ALT));
+    const auto keyboard = ChooseConfirmation(view,accelerators && IsKeyPressed(KEY_S),
+        accelerators && IsKeyPressed(KEY_Y),(accelerators && IsKeyPressed(KEY_N))||IsKeyPressed(KEY_ESCAPE));
     const auto pointer = confirmation_.TakeChoice();
+    if (accelerators && keyboard==ConfirmationChoice::None && pointer==ConfirmationChoice::None)
+        confirmation_.TaikoShortcuts(IsKeyPressed(KEY_S),IsKeyPressed(KEY_G),IsKeyPressed(KEY_R));
     confirmationContext_->Update();
     if (keyboard==ConfirmationChoice::Approve && !confirmation_.CanApprove())
         return ConfirmationChoice::None;

@@ -95,6 +95,16 @@ public:
         if (choice==ConfirmationChoice::Approve && !CanApprove()) return;
         if (choice != ConfirmationChoice::None) choice_ = choice;
     }
+    // Keyboard accelerators share the same semantic controls as pointer
+    // clicks; an edit already produced by the DOM has priority.
+    void TaikoShortcuts(bool style, bool grid, bool repeat) {
+        if (!document_ || !Visible() || !view_.taiko || edit_) return;
+        const auto* focus = document_->GetContext()->GetFocusElement();
+        if (focus && focus->HasAttribute("data-weight-text")) return;
+        if (style) Click(Element("taiko-style"));
+        else if (grid) Click(Element("taiko-grid"));
+        else if (repeat) Click(Element("taiko-repeat"));
+    }
     bool CanApprove() const { return tuning_.CanApprove(view_); }
     void Change(Rml::Element* target,const std::string& value) {
         if (auto edit=tuning_.Change(target,value,view_)) edit_=edit;

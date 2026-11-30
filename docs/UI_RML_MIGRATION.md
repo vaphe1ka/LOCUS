@@ -63,7 +63,9 @@ editing and calibration use an exclusive keyboard policy with the original
 gameplay key timestamps; RmlUi owns all Settings button clicks. Screen transitions are opacity-only: the destination screen owns rendering
 immediately. A page awaiting presenter synchronization uses a black surface,
 never a duplicate menu. The result reveal covers the complete native document.
-Global and editor confirmations are drawn by the isolated native context.
+Global and editor confirmations are drawn and receive all input in the
+isolated native context. The editor character queue is never consumed by
+canvas input while a Taiko tuning prompt is open.
 Raylib retains gameplay, Listen and measured editor/skin canvases; legacy
 editor chrome and old geometry test fixtures remain for subsequent cleanup.
 

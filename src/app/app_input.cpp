@@ -2,7 +2,6 @@
 #include "app/spectator_timeline.h"
 
 #include "app/native_close.h"
-#include "app/app_quit_dialog_layout.h"
 #include "app/play_modal_layout.h"
 #include "app/screen_action_buttons.h"
 #include "app/chart_editor_layout.h"
@@ -114,40 +113,17 @@ FrameInput PollInput(bool debugScreens, Screen currentScreen,
 FrameInput PollFrameInput(bool debugScreens, const AppState& state,
                           const GameSettings& settings,
                           double eventTimeSeconds, bool playPaused,
-                          bool nativeEditorTextInput, bool nativeConfirmation,
-                          bool nativeResults) {
-    if (state.quitConfirmation) {
-        // Repeated native X presses cannot bypass an already-open modal.
+                          bool nativeEditorTextInput, bool editorConfirmationOpen) {
+    // All confirmation commands and text belong to the isolated RmlUi
+    // context. In particular, never drain the editor's character queue
+    // while a Taiko numeric field is being edited.
+    if (state.quitConfirmation || state.levelExitConfirmation) {
         ConsumeNativeCloseRequest();
-        FrameInput input;
-        input.quitConfirmed = IsKeyPressed(KEY_Y);
-        input.quitCanceled = IsKeyPressed(KEY_N) ||
-                             IsKeyPressed(KEY_ESCAPE);
-        if (!nativeConfirmation && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            const QuitDialogChoice choice = QuitDialogPointerChoice(
-                state.screen, GetMousePosition(),
-                GetScreenWidth(), GetScreenHeight());
-            if (choice == QuitDialogChoice::Confirm)
-                input.quitConfirmed = true;
-            else if (choice == QuitDialogChoice::Cancel)
-                input.quitCanceled = true;
-        }
-        return input;
+        return {};
     }
-    if (state.levelExitConfirmation) {
-        ConsumeNativeCloseRequest(); // Modal owns all gameplay and input.
+    if (state.screen == Screen::Editor && editorConfirmationOpen) {
         FrameInput input;
-        input.levelExitConfirmed = IsKeyPressed(KEY_Y);
-        input.levelExitCanceled = IsKeyPressed(KEY_N) ||
-                                  IsKeyPressed(KEY_ESCAPE);
-        if (!nativeConfirmation && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            const Vector2 mouse = GetMousePosition();
-            const int width = GetScreenWidth(), height = GetScreenHeight();
-            input.levelExitConfirmed |= PlayButtonHit(
-                kLeaveLevelConfirmButton, mouse, width, height);
-            input.levelExitCanceled |= PlayButtonHit(
-                kLeaveLevelCancelButton, mouse, width, height);
-        }
+        input.closeRequested = ConsumeNativeCloseRequest();
         return input;
     }
     FrameInput input = PollInput(debugScreens, state.screen,
@@ -163,23 +139,15 @@ FrameInput PollFrameInput(bool debugScreens, const AppState& state,
         else if (PlayButtonHit(kPlayLeaveButton, mouse, width, height))
             input.leaveRequested = true;
     }
-    // When native RESULTS is available, its DOM owns the whole pointer
-    // gesture. Never test invisible legacy hitboxes in that screen.
-    if ((state.screen == Screen::Listen ||
-         (state.screen == Screen::Results && !nativeResults)) &&
-        IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+    if (state.screen == Screen::Listen && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         const Vector2 pointer = GetMousePosition();
         const int width = GetScreenWidth(), height = GetScreenHeight();
         const auto hit = [&](Rectangle r) {
             return MenuActionHit(r, pointer, width, height);
         };
-        if (state.screen == Screen::Listen) {
-            if (hit(kListenPauseButton)) input.pausePressed = true;
-            else if (hit(kListenReplayButton)) input.restartPressed = true;
-            else if (hit(kListenChooseButton)) input.chooseMusicPressed = true;
-        } else {
-            if (hit(kResultsReplayButton)) input.restartPressed = true;
-        }
+        if (hit(kListenPauseButton)) input.pausePressed = true;
+        else if (hit(kListenReplayButton)) input.restartPressed = true;
+        else if (hit(kListenChooseButton)) input.chooseMusicPressed = true;
     }
     return input;
 }

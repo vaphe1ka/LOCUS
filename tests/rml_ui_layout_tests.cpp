@@ -1042,10 +1042,11 @@ int main(int argc, char** argv) {
             weights->GetDisplay()==Rml::Style::Display::None &&
             save->GetDisplay()==Rml::Style::Display::None,
             "taiko opens on labelled basic controls with just import/cancel in the footer");
-        global.Click(pulse);
+        global.TaikoShortcuts(false,true,false);
         auto gridEdit=global.TakeTaikoEdit();
         ok &= Check(gridEdit && gridEdit->kind==TaikoEditKind::Grid,"taiko grouping pulse");
         global.Click(repeat);
+        global.TaikoShortcuts(true,false,false); // a DOM edit owns this frame
         auto repeatEdit=global.TakeTaikoEdit();
         ok &= Check(repeatEdit && repeatEdit->kind==TaikoEditKind::Repeat,"taiko repeated motifs");
         TaikoTuningView tuning;
@@ -1096,6 +1097,8 @@ int main(int argc, char** argv) {
         global.Sync(importView);
         auto* number=element("number-0");
         number->Focus();
+        global.TaikoShortcuts(true,true,true);
+        ok &= Check(!global.TakeTaikoEdit(),"numeric field owns keyboard accelerators");
         global.Change(number,"2.673");
         edit=global.TakeTaikoEdit();
         ok &= Check(edit && edit->value==2.673,"manual coefficient exceeds range");
