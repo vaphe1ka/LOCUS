@@ -149,116 +149,82 @@ bool LoadUiFontFace() {
 NativeMenuUi::~NativeMenuUi() { Shutdown(); }
 
 bool NativeMenuUi::Initialize() {
+    // Successful initialization is all-or-nothing. The desktop distribution
+    // ships every document, and partial UI capability is not a supported
+    // runtime mode. The explicit legacy build remains a separate build.
     if (Available()) return true;
     if (GetScreenWidth() <= 0 || GetScreenHeight() <= 0) return false;
     Rml::SetFileInterface(&files_);
     Rml::SetSystemInterface(&system_);
     Rml::SetRenderInterface(&renderer_);
     if (!Rml::Initialise()) return false;
-    const bool fontLoaded = LoadUiFontFace();
-    if (!fontLoaded) {
-        std::cerr << "RmlUi font unavailable; using legacy PLAY UI.\n";
+    if (!LoadUiFontFace()) {
+        std::cerr << "RMLUI_FONT_UNAVAILABLE\n";
         Rml::Shutdown();
+        renderer_.ReleaseAllTextures();
         return false;
     }
     context_ = Rml::CreateContext("locus-menu", {
         GetScreenWidth(), GetScreenHeight()});
     if (!context_) {
         Rml::Shutdown();
+        renderer_.ReleaseAllTextures();
         return false;
     }
-    const std::filesystem::path file =
-        ExecutableDirectory() /
-        "assets" / "ui" / "rml" / "play.rml";
-    document_ = context_->LoadDocument(file.generic_u8string());
-    if (!document_) {
-        std::cerr << "Could not load PLAY RmlUi file: " << file.generic_u8string() << '\n';
-        Rml::RemoveContext("locus-menu");
-        context_ = nullptr;
-        Rml::Shutdown();
-        return false;
-    }
-    // Home is optional: a bad document must not disable working PLAY.
-    homeDocument_ = context_->LoadDocument(
-        (file.parent_path() / "home.rml").generic_u8string());
-    if (homeDocument_) {
-        homeDocument_->AddEventListener("click", this);
-        homeDocument_->Hide();
-    } else {
-        std::cerr << "Could not load HOME RmlUi; using legacy HOME UI.\n";
-    }
-    profileDocument_=context_->LoadDocument(
-        (file.parent_path()/"profile.rml").generic_u8string());
-    if (profileDocument_) {
-        profileDocument_->AddEventListener("click",this);
-        profileDocument_->Hide();
-    }
-    onlineDocument_=context_->LoadDocument((file.parent_path()/"online.rml").generic_u8string());
-    if(onlineDocument_) {
-        onlineDocument_->AddEventListener("click",this);
-        onlineDocument_->Hide();
-        onlinePresenter_.Attach(onlineDocument_);
-    }
-    settingsDocument_ = context_->LoadDocument(
-        (file.parent_path() / "settings.rml").generic_u8string());
-    if (settingsDocument_) {
-        settingsDocument_->AddEventListener("click", this);
-        settingsDocument_->Hide();
-        settingsPresenter_.Attach(settingsDocument_);
-    } else {
-        std::cerr << "Could not load SETTINGS RmlUi; using legacy settings.\n";
-    }
-    editorDocument_ = context_->LoadDocument(
-        (file.parent_path() / "editor.rml").generic_u8string());
-    if (editorDocument_) {
-        editorDocument_->AddEventListener("click", this);
-        editorDocument_->AddEventListener("change", this);
-        // Capture focus events for all inputs, including dynamic tempo rows.
-        editorDocument_->AddEventListener("focus", this, true);
-        editorDocument_->AddEventListener("blur", this, true);
-        editorDocument_->Hide();
-        editorPresenter_.Attach(editorDocument_);
-    } else {
-        std::cerr << "Could not load editor chrome; using raylib editor UI.\n";
-    }
-    resultsDocument_ = context_->LoadDocument(
-        (file.parent_path() / "results.rml").generic_u8string());
-    if (resultsDocument_) {
-        resultsDocument_->AddEventListener("click", this);
-        resultsDocument_->Hide();
-        resultsPresenter_.Attach(resultsDocument_);
-    } else {
-        std::cerr << "Could not load RESULTS RmlUi; using raylib results UI.\n";
-    }
-    skinDocument_ = context_->LoadDocument(
-        (file.parent_path() / "skins.rml").generic_u8string());
-    if (skinDocument_) {
-        skinDocument_->AddEventListener("click",this);
-        skinDocument_->AddEventListener("focus",this,true);
-        skinDocument_->AddEventListener("blur",this,true);
-        skinDocument_->Hide();
-        skinPresenter_.Attach(skinDocument_);
-    } else {
-        std::cerr << "Could not load SKINS RmlUi; using raylib SKINS.\n";
-    }
-    // Global prompts must render above gameplay and native custom canvases,
-    // and cannot deliver events to a control in the underlying document.
-    confirmationContext_ = Rml::CreateContext("locus-confirmation",
-        {GetScreenWidth(), GetScreenHeight()});
-    if (confirmationContext_) {
-        confirmationDocument_ = confirmationContext_->LoadDocument(
-            (file.parent_path() / "confirmation.rml").generic_u8string());
-        if (confirmationDocument_) {
-            confirmationDocument_->AddEventListener("click", this);
-            confirmationDocument_->AddEventListener("change", this);
-            confirmation_.Attach(confirmationDocument_);
-            confirmationDocument_->Hide();
+    const auto directory=ExecutableDirectory()/"assets"/"ui"/"rml";
+    const auto load=[&](Rml::Context& context,const char* name,
+                        Rml::ElementDocument*& document) {
+        const auto file=directory/name;
+        document=context.LoadDocument(file.generic_u8string());
+        if (!document) {
+            std::cerr<<"RMLUI_DOCUMENT_LOAD_FAILED "<<file.generic_u8string()<<'\n';
+            return false;
+        }
+        document->AddEventListener("click",this);
+        document->Hide();
+        return true;
+    };
+    struct RequiredPage {
+        const char* name;
+        Rml::ElementDocument*& document;
+    };
+    const RequiredPage pages[]={
+        {"play.rml",document_},{"home.rml",homeDocument_},
+        {"profile.rml",profileDocument_},{"online.rml",onlineDocument_},
+        {"settings.rml",settingsDocument_},{"editor.rml",editorDocument_},
+        {"results.rml",resultsDocument_},{"skins.rml",skinDocument_}
+    };
+    for (const auto& page:pages) {
+        if (!load(*context_,page.name,page.document)) {
+            Shutdown();
+            return false;
         }
     }
+    // Global prompts use a separate context so input cannot reach controls
+    // underneath the modal, including the gameplay/editor canvas.
+    confirmationContext_=Rml::CreateContext("locus-confirmation",
+        {GetScreenWidth(),GetScreenHeight()});
+    if (!confirmationContext_ ||
+        !load(*confirmationContext_,"confirmation.rml",confirmationDocument_)) {
+        std::cerr<<"RMLUI_CONFIRMATION_UNAVAILABLE\n";
+        Shutdown();
+        return false;
+    }
+    // Only attach screen presenters after all required documents exist.
+    document_->AddEventListener("change",this);
+    editorDocument_->AddEventListener("change",this);
+    editorDocument_->AddEventListener("focus",this,true);
+    editorDocument_->AddEventListener("blur",this,true);
+    skinDocument_->AddEventListener("focus",this,true);
+    skinDocument_->AddEventListener("blur",this,true);
+    confirmationDocument_->AddEventListener("change",this);
     playPresenter_.Attach(document_);
-    document_->AddEventListener("click", this);
-    document_->AddEventListener("change", this);
-    document_->Hide();
+    onlinePresenter_.Attach(onlineDocument_);
+    settingsPresenter_.Attach(settingsDocument_);
+    editorPresenter_.Attach(editorDocument_);
+    resultsPresenter_.Attach(resultsDocument_);
+    skinPresenter_.Attach(skinDocument_);
+    confirmation_.Attach(confirmationDocument_);
     context_->Update();
     return true;
 }
@@ -295,6 +261,8 @@ void NativeMenuUi::Shutdown() {
         if (editorDocument_) {
             editorDocument_->RemoveEventListener("click", this);
             editorDocument_->RemoveEventListener("change", this);
+            editorDocument_->RemoveEventListener("focus",this,true);
+            editorDocument_->RemoveEventListener("blur",this,true);
         }
         editorPresenter_.Attach(nullptr);
         editorDocument_ = nullptr;

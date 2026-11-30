@@ -943,6 +943,11 @@ int main(int argc, char** argv) {
     }
     // The standalone global document uses the same component contract as
     // the editor confirmation, even when there is no menu document.
+    // PROFILE is part of the required runtime document set too, even
+    // though its data is supplied by the separate profile model.
+    auto* profileDoc=context->LoadDocument(uiPath("profile.rml"));
+    ok &= Check(profileDoc!=nullptr,"native PROFILE document parses");
+    if (profileDoc) profileDoc->Hide();
     auto* globalDoc = context->LoadDocument(uiPath("confirmation.rml"));
     ok &= Check(globalDoc != nullptr,"global confirmation document parses");
     if (globalDoc) {

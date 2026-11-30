@@ -188,8 +188,15 @@ int main(int argc, char** argv) try {
 #ifdef LOCUS_WITH_RMLUI
     locus::app::NativeMenuUi nativeMenu;
     std::cerr << "LOCUS_STARTUP rml_ui\n";
-    if (!nativeMenu.Initialize())
-        std::cerr << "RMLUI_UNAVAILABLE_FALLING_BACK_TO_LEGACY_UI\n";
+    if (!nativeMenu.Initialize()) {
+        std::cerr << "RMLUI_STARTUP_FAILED: required UI resources unavailable. Reinstall the complete LOCUS package.\n";
+        nativeMenu.Shutdown();
+        homeBrand.Unload();
+        if (uiFont.owned) UnloadFont(uiFont.value);
+        locus::app::RemoveNativeCloseGuard();
+        CloseWindow();
+        return 1;
+    }
 #endif
     std::cout << "LOCUS_WINDOW_OPEN" << std::endl;
     std::cerr << "LOCUS_STARTUP user_data\n";

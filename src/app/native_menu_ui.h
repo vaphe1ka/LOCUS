@@ -31,6 +31,7 @@ public:
     NativeMenuUi() = default;
     ~NativeMenuUi();
 
+    // True only when the entire required screen set and modal context load.
     bool Initialize();
     void Shutdown();
     bool Available() const noexcept { return document_ != nullptr; }
@@ -58,7 +59,7 @@ public:
     Rectangle SkinColorWheelBounds() const noexcept;
     Rectangle SkinColorWheelClipBounds() const noexcept;
     Rectangle HomeWordmarkBounds() const noexcept;
-    // Share RmlUi input and rendering for HOME and PLAY; both retain fallback.
+    // Share RmlUi input and rendering for HOME and PLAY.
     void UpdateHome(FrameInput& input, const std::string& status,
                     const HomeMenuUi& home, MenuEvents& events, bool canBrowseOnline=false);
     void UpdateEditor(EditorUiState& ui, FrameInput& input,

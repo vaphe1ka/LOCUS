@@ -52,9 +52,14 @@ The RmlUi adapter uses raylib's white texture for untextured geometry and
 premultiplied-alpha blending. Song artwork is shown only when the selected
 Song Set supplies a valid image. Required RML, RCSS and brand resources are
 declared in `cmake/ui_assets_manifest.cmake` and staged beside the executable.
-Native presenters are optional targets; disabling LOCUS_ENABLE_RMLUI keeps
-the fallback UI build. The portable core configuration does not fetch either
-graphics library.
+The normal desktop RmlUi build requires every screen document, including
+PROFILE, ONLINE and the separate confirmation context. Initialization is
+all-or-nothing: a missing document or font produces a startup error and
+releases graphics resources before closing the window, rather than silently
+switching individual screens to raylib menus. Disabling LOCUS_ENABLE_RMLUI
+still selects the explicit legacy build during migration; the portable core
+configuration does not fetch either graphics library. The old fallback code
+has not yet been removed.
 
 ## Validation and remaining work
 
