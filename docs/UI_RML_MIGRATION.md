@@ -213,3 +213,8 @@ trees, and moving backwards enters the previous set at its last difficulty.
 The exact rating worker and its identity/cache are owned by the headless
 library module, not by the RmlUi presenter. Headless regression coverage
 checks superseded rates, base-rate restoration and empty selections.
+
+Only the difficulty identity is selectable; the redundant parent-focus flag
+is removed. Launch, artwork, menu preview and history use visible selection.
+Stale history rows cannot activate while the new chart history is pending;
+empty filters retire the preview and do not silently launch a hidden chart.

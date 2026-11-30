@@ -405,17 +405,6 @@ int main(int argc, char** argv) try {
     locus::app::RunKey cachedRevisionKey;
     std::uint64_t cachedLibraryRevision = ~std::uint64_t(0);
     std::string selectedGameplayRevision;
-    const auto currentRunKey = [&]() -> locus::app::RunKey {
-        if (libraryUi.selectedSong == 0)
-            return {"builtin-demo", "00000000000000000000000000000001"};
-        const int index = libraryUi.selectedSong - 1;
-        if (index < 0 || index >= static_cast<int>(library.Songs().size()))
-            return {};
-        const auto* chart = libraryUi.Selected(library);
-        if (!chart) return {};
-        return {library.Songs()[static_cast<std::size_t>(index)].id,
-                chart->metadata.difficultyId};
-    };
     locus::app::ListenSession listener{
         localSong, loadedAudioPath, musicError,
         locus::app::ChooseLocalMusicFile, MonotonicSeconds
@@ -463,19 +452,21 @@ int main(int argc, char** argv) try {
         const bool wasAnyModal = wasQuitConfirmation || wasLevelExitConfirmation;
         const double inputNow = MonotonicSeconds();
         if (state.screen == Screen::SongSelect) {
-            const auto key = currentRunKey();
+            libraryUi.ReconcileFilteredSelection(library);
+            const auto key=libraryUi.VisibleRunKey(library);
             if (key != cachedRevisionKey ||
                 library.Revision() != cachedLibraryRevision) {
                 cachedRevisionKey = key;
                 cachedLibraryRevision = library.Revision();
                 selectedGameplayRevision.clear();
-                if (libraryUi.selectedSong == 0) {
+                if (!key.Empty() && libraryUi.selectedSong == 0) {
                     locus::core::LoadedChart demoSnapshot;
                     demoSnapshot.route = demo;
                     selectedGameplayRevision =
                         locus::core::ChartGameplayRevision(demoSnapshot);
-                } else if (const auto* picked = libraryUi.Selected(library)) {
-                    selectedGameplayRevision = picked->gameplayRevision;
+                } else if (!key.Empty()) {
+                    if (const auto* picked=libraryUi.Selected(library))
+                        selectedGameplayRevision=picked->gameplayRevision;
                 }
             }
             if (key != libraryUi.resultKey ||
@@ -502,7 +493,7 @@ int main(int argc, char** argv) try {
                        locus::app::AsyncResultHistory::PollState::Failed) {
                 libraryUi.ReplaceResults(key, {}, selectedGameplayRevision);
                 libraryUi.resultsLoading = false;
-                libraryUi.notice = "RESULTS: " + historyError;
+                if (!key.Empty()) libraryUi.notice = "RESULTS: " + historyError;
             }
         }
         const auto dirtySkin=[&] {
@@ -823,7 +814,10 @@ int main(int argc, char** argv) try {
         // Menu listening never borrows the chart's scored stream. A change
         // of selected audio or preview time fades out the old track and
         // starts the replacement at silence, then eases it back up.
-        if (state.screen == Screen::SongSelect && !state.quitConfirmation) {
+        if (state.screen == Screen::SongSelect && !state.quitConfirmation &&
+            !libraryUi.HasFilteredSelection(library)) {
+            menuMusic.FadeOut(now);
+        } else if (state.screen == Screen::SongSelect && !state.quitConfirmation) {
             const locus::app::LibrarySong* selected = nullptr;
             if (libraryUi.selectedSong > 0 &&
                 libraryUi.selectedSong <= static_cast<int>(library.Songs().size()))
@@ -1129,7 +1123,7 @@ int main(int argc, char** argv) try {
         // Cached GPU resources change only when the selected image changes.
         std::filesystem::path artPath;
         if (state.screen == Screen::SongSelect) {
-            if (libraryUi.selectedSong > 0 &&
+            if (libraryUi.HasFilteredSelection(library) && libraryUi.selectedSong > 0 &&
                 libraryUi.selectedSong <= static_cast<int>(library.Songs().size()))
                 artPath = library.Songs()[static_cast<std::size_t>(
                     libraryUi.selectedSong - 1)].backgroundImage;

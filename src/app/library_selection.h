@@ -89,7 +89,6 @@ struct SongSelectUi {
     // 0 = the built-in demo, 1..N = permanent user Songs.
     int selectedSong = 0;
     int selectedChart = 0;
-    bool treeChartFocused = true;
     std::string search;
     LibraryFilter filter;
     mutable LibrarySearchCache searchCache;
@@ -114,6 +113,9 @@ struct SongSelectUi {
     void MoveTree(int delta, const SongLibrary& songs);
     // Retain a visible selection, or choose the first matching difficulty.
     bool ReconcileFilteredSelection(const SongLibrary& songs);
+    bool HasFilteredSelection(const SongLibrary& songs) const;
+    RunKey VisibleRunKey(const SongLibrary& songs) const;
+    bool HistoryMatchesSelection(const SongLibrary& songs) const;
     const LibraryChart* Selected(const SongLibrary& songs) const;
     // Synchronous diagnostic/reference calculation; UI uses LibraryDifficultyWorker.
     std::optional<core::ChartDifficulty> SelectedDifficulty(const SongLibrary& songs) const;

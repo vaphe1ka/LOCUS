@@ -39,7 +39,7 @@ private:
     void SyncTreeSelection(const SongLibrary& library,const SongSelectUi& ui);
     void SyncFilterControls(const SongSelectUi& ui);
     std::string SelectedStarText() const;
-    void RebuildResults(SongSelectUi& ui);
+    void RebuildResults(SongSelectUi& ui,bool historyMatches);
     void SetText(const char* id, const std::string& value);
     bool IsFilterInputFocused() const;
 
@@ -62,6 +62,7 @@ private:
     bool dragScroll_ = false;
     float dragY_ = 0.0f;
     std::optional<std::uint64_t> lastResultsRevision_;
+    bool lastHistoryMatches_=false, lastHistoryLoading_=false;
     const LibraryTreeCache* lastTreeCache_ = nullptr; // identity only
     std::uint64_t lastTreeGeneration_ = 0;
     std::vector<float> treeOffsets_;
@@ -69,7 +70,6 @@ private:
     std::size_t treeEnd_ = static_cast<std::size_t>(-1);
     int lastSelectedSong_ = -1;
     int lastSelectedChart_ = -1;
-    bool lastTreeChartFocused_ = false;
     std::size_t resultFirst_ = static_cast<std::size_t>(-1);
     std::size_t resultEnd_ = static_cast<std::size_t>(-1);
     float resultRowStep_ = 43.0f;

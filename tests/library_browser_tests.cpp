@@ -391,10 +391,10 @@ int main() {
         filtered.search = "Hard";
         filtered.MoveTree(1,library);
         ok &= Check(filtered.selectedSong==1 && filtered.selectedChart==1 &&
-                    filtered.treeChartFocused,
+                    filtered.HasFilteredSelection(library),
                     "navigation from hidden selection enters first matching difficulty");
         filtered.MoveChart(-1,library);
-        ok &= Check(filtered.selectedChart==1 && filtered.treeChartFocused,
+        ok &= Check(filtered.selectedChart==1 && filtered.HasFilteredSelection(library),
                     "horizontal navigation cannot select filtered-out sibling");
     }
     {
@@ -453,14 +453,25 @@ int main() {
     ui.search = "no-such-song";
     ok &= Check(LibraryTreeRows(library, ui).empty(),
                 "unmatched song query yields empty scroll tree");
+    {
+        MenuEvents action;
+        action.playSelected=true;
+        ok &= Check(!ui.HasFilteredSelection(library) && ui.VisibleRunKey(library).Empty() &&
+                    !ui.HistoryMatchesSelection(library) &&
+                    ChooseLibraryLaunch(action,library,ui).kind==LibraryLaunchKind::None,
+                    "empty query cannot launch a hidden chart or expose stale history");
+        action={}; action.editSelected=true;
+        ok &= Check(ChooseLibraryLaunch(action,library,ui).kind==LibraryLaunchKind::None,
+                    "empty query cannot edit the retained hidden selection");
+    }
     ui.search.clear();
 
     ui.MoveTree(-1, library);
     ok &= Check(ui.selectedSong == 1 && ui.selectedChart == 0 &&
-                ui.treeChartFocused,
+                ui.HasFilteredSelection(library),
                 "tree keyboard selection moves between child difficulties");
     ui.MoveTree(-1, library);
-    ok &= Check(ui.selectedSong == 0 && ui.selectedChart==0 && ui.treeChartFocused,
+    ok &= Check(ui.selectedSong == 0 && ui.selectedChart==0 && ui.HasFilteredSelection(library),
                 "tree keyboard navigation skips parent rows and selects previous difficulty");
     {
         SongSelectUi navigation;

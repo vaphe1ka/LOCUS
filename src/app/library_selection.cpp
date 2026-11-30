@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <string_view>
 #include <utility>
 
 namespace locus::app {
@@ -195,7 +196,6 @@ void SongSelectUi::ReplaceResults(RunKey key,
 void SongSelectUi::SelectSong(int index,const SongLibrary& songs) {
     selectedSong=std::clamp(index,0,static_cast<int>(songs.Songs().size()));
     selectedChart=0;
-    treeChartFocused=true;
     searchCache.Match(songs,search,filter);
     if (const auto* match=searchCache.Find(selectedSong))
         selectedChart=match->charts.front();
@@ -210,14 +210,12 @@ void SongSelectUi::MoveSong(int delta,const SongLibrary& songs) {
     if (at==static_cast<std::size_t>(next)) return;
     selectedSong=matches[static_cast<std::size_t>(next)].song;
     selectedChart=matches[static_cast<std::size_t>(next)].charts.front();
-    treeChartFocused=true;
 }
 void SongSelectUi::SelectChart(int index,const SongLibrary& songs) {
     const auto* song=selectedSong>0 && selectedSong<=static_cast<int>(songs.Songs().size())
         ? &songs.Songs()[static_cast<std::size_t>(selectedSong-1)]:nullptr;
     const int count=song?static_cast<int>(song->charts.size()):1;
     selectedChart=std::clamp(index,0,std::max(0,count-1));
-    treeChartFocused=true;
 }
 bool SongSelectUi::ReconcileFilteredSelection(const SongLibrary& songs) {
     const auto& matches=searchCache.Match(songs,search,filter);
@@ -230,7 +228,6 @@ bool SongSelectUi::ReconcileFilteredSelection(const SongLibrary& songs) {
     }
     if (std::find(match->charts.begin(),match->charts.end(),selectedChart)==match->charts.end())
         selectedChart=match->charts.front();
-    treeChartFocused=true;
     return true;
 }
 void SongSelectUi::MoveChart(int delta,const SongLibrary& songs) {
@@ -250,7 +247,6 @@ void SongSelectUi::MoveTree(int delta,const SongLibrary& songs) {
         const auto& match=delta>0?matches.front():matches.back();
         selectedSong=match.song;
         selectedChart=delta>0?match.charts.front():match.charts.back();
-        treeChartFocused=true;
         return;
     }
     const auto& charts=matches[pack].charts;
@@ -270,8 +266,37 @@ void SongSelectUi::MoveTree(int delta,const SongLibrary& songs) {
     position=std::clamp(position,0LL,static_cast<long long>(match.charts.size())-1);
     selectedSong=match.song;
     selectedChart=match.charts[static_cast<std::size_t>(position)];
-    treeChartFocused=true;
 }
+bool SongSelectUi::HasFilteredSelection(const SongLibrary& songs) const {
+    searchCache.Match(songs,search,filter);
+    const auto* match=searchCache.Find(selectedSong);
+    return match && std::find(match->charts.begin(),match->charts.end(),selectedChart)!=match->charts.end();
+}
+
+namespace {
+std::pair<std::string_view,std::string_view> VisibleRunIdentity(
+        const SongSelectUi& ui,const SongLibrary& songs) {
+    if (!ui.HasFilteredSelection(songs)) return {};
+    if (ui.selectedSong==0)
+        return {"builtin-demo","00000000000000000000000000000001"};
+    if (const auto* chart=ui.Selected(songs))
+        return {songs.Songs()[static_cast<std::size_t>(ui.selectedSong-1)].id,
+                chart->metadata.difficultyId};
+    return {};
+}
+}
+
+RunKey SongSelectUi::VisibleRunKey(const SongLibrary& songs) const {
+    const auto [set,chart]=VisibleRunIdentity(*this,songs);
+    return {std::string(set),std::string(chart)};
+}
+
+bool SongSelectUi::HistoryMatchesSelection(const SongLibrary& songs) const {
+    const auto [set,chart]=VisibleRunIdentity(*this,songs);
+    return !set.empty() && !chart.empty() && set==std::string_view(resultKey.songSetId) &&
+           chart==std::string_view(resultKey.difficultyId);
+}
+
 const LibraryChart* SongSelectUi::Selected(const SongLibrary& songs) const {
     if (selectedSong <= 0 ||
         selectedSong > static_cast<int>(songs.Songs().size())) return nullptr;

@@ -201,14 +201,15 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         // just a synthetic Click on a node with no usable geometry.
         RunResult saved;
         saved.id="attempt-1";
-        saved.songSetId="test-set";
-        saved.difficultyId="test-chart";
+        const auto historyKey=selection.VisibleRunKey(library);
+        saved.songSetId=historyKey.songSetId;
+        saved.difficultyId=historyKey.difficultyId;
         saved.grades={4,0,0,1};
         saved.notesJudged=5;
         saved.accuracyPercent=80.0;
         saved.completedAtMs=1700000000000LL;
         saved.statistics=locus::core::RunStatistics{4,4,0.0,0.0};
-        selection.ReplaceResults({"test-set","test-chart"},{saved});
+        selection.ReplaceResults(historyKey,{saved});
         presenter.BeginFrame(library,selection,1.6f);
         presenter.Sync();
         context->Update();
@@ -238,6 +239,16 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         ok &= Check(row && viewport && viewport->GetClientHeight()>0 &&
                     resultEvent.viewResultIndex==0 && !resultEvent.playSelected &&
                     !resultInput.startPressed,"saved result has a clickable row and owns navigation");
+
+        presenter.BeginFrame(library,selection,1.6f);
+        selection.SelectChart(1,library);
+        if (row) row->Click(); // Still the previous DOM, before Sync.
+        presenter.Sync();
+        context->Update();
+        ok &= Check(presenter.EndFrame().viewResultIndex<0 && results &&
+                    results->GetNumChildren()==1 && results->GetChild(0)->IsClassSet("empty"),
+                    "switching charts retires stale history rows before replacement loads");
+        selection.SelectChart(0,library);
 
         // An event after EndFrame must not use borrowed frame model pointers.
         hard = ChartRow(tree,1,1);

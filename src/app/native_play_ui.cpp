@@ -89,12 +89,12 @@ void NativePlayUi::Attach(Rml::ElementDocument* document) noexcept {
     treePointerCaptured_=treePointerDragged_=false;
     dragScroll_=false;
     lastResultsRevision_.reset();
+    lastHistoryMatches_=lastHistoryLoading_=false;
     treeOffsets_.clear();
     treeFirst_ = treeEnd_ = static_cast<std::size_t>(-1);
     resultFirst_ = resultEnd_ = static_cast<std::size_t>(-1);
     resultRowStep_ = 43.0f;
     lastSelectedSong_ = lastSelectedChart_ = -1;
-    lastTreeChartFocused_ = false;
 }
 
 void NativePlayUi::SetSearch(const std::string& value) {
@@ -342,7 +342,7 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
         const int song = target->GetAttribute<int>("data-song", -1);
         const int chart = target->GetAttribute<int>("data-chart", -1);
         if (song >= 0 && chart >= 0) {
-            if (currentUi_->selectedSong==song && currentUi_->selectedChart==chart && currentUi_->treeChartFocused) {
+            if (currentUi_->selectedSong==song && currentUi_->selectedChart==chart && currentUi_->HasFilteredSelection(*currentLibrary_)) {
                 pending_.playSelected=true;
                 return;
             }
@@ -352,7 +352,7 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
             focusSelectedRow_=true;
         }
     } else if (action == "result") {
-        if (!currentUi_->ReconcileFilteredSelection(*currentLibrary_)) return;
+        if (!currentUi_->HistoryMatchesSelection(*currentLibrary_)) return;
         const int index=target->GetAttribute<int>("data-index",-1);
         if (index>=0 && index<static_cast<int>(currentUi_->results.size()) &&
             currentUi_->results[static_cast<std::size_t>(index)].id==
@@ -522,13 +522,14 @@ void NativePlayUi::SyncTreeSelection(const SongLibrary& library,const SongSelect
     }
 }
 
-void NativePlayUi::RebuildResults(SongSelectUi& ui) {
+void NativePlayUi::RebuildResults(SongSelectUi& ui,bool historyMatches) {
     auto* rows = document_->GetElementById("results-list");
     if (!rows) return;
     auto* scroll = document_->GetElementById("results-scroll");
     const float oldScroll = scroll ? scroll->GetScrollTop() : 0;
-    SetText("result-count", std::to_string(ui.results.size()));
-    const auto window = ResultViewport(ui.results.size(),scroll,lastDensity_,resultRowStep_);
+    const std::size_t count=historyMatches?ui.results.size():0;
+    SetText("result-count",std::to_string(count));
+    const auto window=ResultViewport(count,scroll,lastDensity_,resultRowStep_);
     std::ostringstream html;
     if (window.before > 0.0f)
         html << "<div class='result-spacer' style='height:"
@@ -551,10 +552,11 @@ void NativePlayUi::RebuildResults(SongSelectUi& ui) {
     if (window.after > 0.0f)
         html << "<div class='result-spacer' style='height:"
              << window.after << "dp;flex:0 0 " << window.after << "dp'></div>";
-    if (ui.results.empty())
+    if (!count)
         html << "<div class='empty'>"
-             << (ui.resultsLoading ? "LOADING RESULTS..." : "NO SAVED RESULTS")
+             << (!historyMatches || ui.resultsLoading ? "LOADING RESULTS..." : "NO SAVED RESULTS")
              << "</div>";
+    if (RmlFocusWithin(rows,document_->GetContext()->GetFocusElement())) document_->Focus();
     rows->SetInnerRML(html.str());
     if (scroll) scroll->SetScrollTop(oldScroll);
     resultFirst_ = window.first;
@@ -570,8 +572,7 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
     const bool structureChanged = lastTreeCache_ != &ui.treeCache ||
         lastTreeGeneration_ != ui.treeCache.generation;
     const bool selectionChanged = ui.selectedSong != lastSelectedSong_ ||
-        ui.selectedChart != lastSelectedChart_ ||
-        ui.treeChartFocused != lastTreeChartFocused_;
+        ui.selectedChart != lastSelectedChart_;
     if (structureChanged) {
         treeOffsets_ = LibraryRowOffsets(entries);
         SetText("set-count",std::to_string(ui.searchCache.matches.size())+" SETS / "+
@@ -600,7 +601,6 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
     }
     lastSelectedSong_ = ui.selectedSong;
     lastSelectedChart_ = ui.selectedChart;
-    lastTreeChartFocused_ = ui.treeChartFocused;
     // Status text may change without a selection/index change. Updating it
     // must never recreate all rows or drop scroll position/focus.
     const SummaryKey summary{library.Revision(), ui.selectedSong, ui.selectedChart,
@@ -619,10 +619,14 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
         RebuildRows(library,ui);
     else if (selectionChanged || summaryChanged)
         SyncTreeSelection(library,ui);
-    if (!lastResultsRevision_ || *lastResultsRevision_ != ui.resultsRevision) {
+    const bool historyMatches=hasSelection && ui.HistoryMatchesSelection(library);
+    if (!lastResultsRevision_ || *lastResultsRevision_!=ui.resultsRevision ||
+        lastHistoryMatches_!=historyMatches || lastHistoryLoading_!=ui.resultsLoading) {
         resultFirst_ = resultEnd_ = static_cast<std::size_t>(-1);
         resultRowStep_ = 43.0f;
         lastResultsRevision_ = ui.resultsRevision;
+        lastHistoryMatches_=historyMatches;
+        lastHistoryLoading_=ui.resultsLoading;
         // Selecting a different difficulty is a new history, not another
         // window of the previous scroll position.
         if (auto* scroll = document_->GetElementById("results-scroll"))
@@ -646,9 +650,9 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
         }
     }
     auto* historyScroll = document_->GetElementById("results-scroll");
-    const auto visible = ResultViewport(ui.results.size(),historyScroll,lastDensity_,resultRowStep_);
-    if (visible.first != resultFirst_ || visible.end != resultEnd_)
-        RebuildResults(ui);
+    const auto visible=ResultViewport(historyMatches?ui.results.size():0,historyScroll,lastDensity_,resultRowStep_);
+    if (visible.first!=resultFirst_ || visible.end!=resultEnd_)
+        RebuildResults(ui,historyMatches);
 }
 
 void NativePlayUi::ProcessKeyboard(FrameInput& input) {

@@ -99,6 +99,10 @@ void MenuMusicPreview::ActivatePending(double now) {
 }
 
 void MenuMusicPreview::FadeOut(double now) {
+    // Repeated requests (e.g. empty filtered selection) must not restart
+    // the same fade every frame and keep the old song audible forever.
+    if ((switching_ && pending_==Source::None) ||
+        (!switching_ && active_==Source::None)) return;
     pending_ = Source::None;
     pendingPath_.clear();
     switching_ = true;

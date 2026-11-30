@@ -26,6 +26,8 @@ struct LibraryLaunchIntent {
 inline LibraryLaunchIntent ChooseLibraryLaunch(
     const MenuEvents& event, const SongLibrary& library,
     const SongSelectUi& ui) {
+    if ((event.newDifficulty || event.editSelected || event.playSelected) &&
+        !ui.HasFilteredSelection(library)) return {};
     if (event.newDifficulty) {
         if (ui.selectedSong <= 0 ||
             ui.selectedSong > static_cast<int>(library.Songs().size()))

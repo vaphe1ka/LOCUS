@@ -384,7 +384,6 @@ bool EditorFileActions::Save(bool saveAs, double& now) {
         // Keep this headless file-action module independent of menu renderer.
         context_.libraryUi.selectedSong = s + 1;
         context_.libraryUi.selectedChart = c;
-        context_.libraryUi.treeChartFocused = true;
     }
     context_.libraryUi.notice = "SONG SET SAVED";
     context_.menuStatus = "LIBRARY: " +
