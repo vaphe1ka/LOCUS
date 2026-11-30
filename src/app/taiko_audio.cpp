@@ -1,4 +1,5 @@
 #include "app/taiko_audio.h"
+#include "app/taiko_spectrum_analyzer.h"
 
 #include <algorithm>
 #include <array>
@@ -37,6 +38,7 @@ core::TaikoAudio Analyze(unsigned rate,unsigned channels,std::int64_t throughMs,
     std::array<double,3> energy{},previous{},background{};
     std::array<float,4096> pcm;
     unsigned binFrames=0;
+    TaikoSpectrumAnalyzer spectrum(rate,channels);
     auto finish=[&] {
         double novelty=0;
         std::array<double,3> rises{};
@@ -59,6 +61,7 @@ core::TaikoAudio Analyze(unsigned rate,unsigned channels,std::int64_t throughMs,
         const auto count=read(std::min<std::uint64_t>(end-frame,pcm.size()/channels),pcm.data());
         if (!count) break;
         for (std::size_t i=0;i<count;++i,++frame) {
+            spectrum.Push(pcm.data()+i*channels,result.spectrum);
             for (unsigned c=0;c<channels;++c) {
                 const float sample=pcm[i*channels+c];
                 const double x=std::isfinite(sample) ? std::clamp(sample,-1.f,1.f) : 0.f;
@@ -74,6 +77,7 @@ core::TaikoAudio Analyze(unsigned rate,unsigned channels,std::int64_t throughMs,
         }
     }
     if (binFrames) finish();
+    spectrum.Finish(result.spectrum);
     return result;
 }
 } // namespace

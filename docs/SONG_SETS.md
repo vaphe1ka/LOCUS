@@ -254,8 +254,16 @@ For a loose map added to a saved Song Set, Musical reads the set's current
 WAV/MP3/OGG Vorbis. New sets use the referenced audio, analysed once for all difficulties.
 A 10 ms envelope follows rises in low, middle and high band energy. Distinct
 attacks can accent a mapped note or distinguish two recurring voices within a
-single-colour phrase. If analysis is unavailable, source rhythms and colours
-still drive conversion. Within an OSZ, matching hits from the sparsest chart
+single-colour phrase. A second streaming analysis uses native-rate Hann-window
+FFT every 40 ms, combining channel powers (not mono downmix). Six spectral
+power bands, RMS and normalized positive log-magnitude spectral flux describe
+the recording's texture. Each phrase summarizes spectral motion, transient
+activity, bass share and signal confidence. Stable textures gently favor
+streams; changing textures can favor contours, alternating voices or echoes
+when supported by the mapped rhythm. This affects gesture selection, not note
+times or mandatory difficulty; physical and reading costs remain independent.
+Exact repeated motifs retain their cardinal skeleton. If analysis is
+unavailable or silent, the texture contribution vanishes. Within an OSZ, matching hits from the sparsest chart
 provide soft direction preferences for the other difficulties.
 
 All styles keep one note per source object at its exact start time, including

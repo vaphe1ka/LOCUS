@@ -1,5 +1,6 @@
 #include "app/song_library.h"
 #include "app/taiko_audio.h"
+#include "app/taiko_spectrum_analyzer.h"
 #include "app/osu_set_import.h"
 #include "app/local_identity.h"
 #include "song_fixture.h"
@@ -54,7 +55,44 @@ void Archive(const fs::path& path,const std::string& audio,bool includeAudio) {
     mz_zip_writer_end(&zip);
     Check(static_cast<bool>(out),"write ZIP");
 }
+void SpectrumAnalysis() {
+    // Equal-and-opposite channels must not cancel the spectrum.
+    const auto generate=[](unsigned rate,bool change,bool silent) {
+        TaikoSpectrumAnalyzer analyzer(rate,2);
+        std::vector<TaikoSpectrumFrame> frames;
+        for (unsigned i=0;i<rate*2;++i) {
+            const double hz=change && i>=rate ? 3200 : 160;
+            const float a=silent ? 0.f : .7f*std::sin(2*3.14159265358979323846*hz*i/rate);
+            const float pcm[]={a,-a};
+            analyzer.Push(pcm,frames);
+        }
+        analyzer.Finish(frames);
+        return frames;
+    };
+    for (unsigned rate:{8000u,44100u,48000u}) {
+        const auto stable=generate(rate,false,false), changed=generate(rate,true,false),
+                   silent=generate(rate,false,true);
+        Check(stable.size()==50 && changed.size()==50 && silent.size()==50,"spectrum time bins");
+        Check(stable[20].bands[1]>180 && stable[20].level>50,"bass spectrum");
+        Check(changed[40].bands[4]>200 && changed[40].level>50,"treble spectrum");
+        const auto a=DescribeTaikoTexture(stable,0,1999);
+        const auto b=DescribeTaikoTexture(changed,0,1999);
+        const auto quiet=DescribeTaikoTexture(silent,0,1999);
+        Check(a.bass>b.bass && b.motion>a.motion && b.activity>a.activity,"texture change");
+        Check(quiet.confidence==0 && quiet.motion==0 && quiet.activity==0,"silence");
+        Check(DescribeTaikoTexture(stable,3000,4000).confidence==0,"no extrapolation");
+    }
+    TaikoSpectrumAnalyzer partial(44100,1);
+    std::vector<TaikoSpectrumFrame> frames;
+    float zero=0;
+    partial.Push(&zero,frames);
+    partial.Finish(frames);
+    partial.Finish(frames);
+    Check(frames.size()==1,"final partial spectrum");
+}
+
 int main() {
+    SpectrumAnalysis();
     Temp temp;
     const auto wav=temp.path/"source.wav";
     Check(locus::test::WriteSilentWav(wav),"wav fixture");
@@ -65,6 +103,7 @@ int main() {
     const auto envelope=AnalyzeTaikoAudio(audio,MusicFileType::Wav,750);
     Check(envelope.At(500).strength>80 && envelope.At(750).strength==0,"attack and silence");
     Check(envelope.attacks.size()<=80,"decoder stops after requested interval");
+    Check(!envelope.spectrum.empty() && envelope.spectrum.size()<=20,"bounded spectrum");
     Check(AnalyzeTaikoAudio("bad",MusicFileType::Mp3,500).attacks.empty(),"unavailable analysis");
     std::ifstream ogg(fs::path(LOCUS_AUDIO_FIXTURES)/"silence.ogg",std::ios::binary);
     const std::string oggBytes{std::istreambuf_iterator<char>(ogg),{}};

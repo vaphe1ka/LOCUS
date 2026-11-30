@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/chart_json.h"
+#include "core/taiko_spectrum.h"
 
 namespace locus::core {
 
@@ -40,6 +41,7 @@ struct TaikoTransient {
 struct TaikoAudio {
     static constexpr int windowMs = 10;
     std::vector<TaikoTransient> attacks;
+    std::vector<TaikoSpectrumFrame> spectrum;
     TaikoTransient At(std::int64_t ms) const noexcept;
 };
 // An easier difficulty can lend matching musical hits their spatial identity.

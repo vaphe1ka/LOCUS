@@ -136,6 +136,7 @@ struct Phrase {
     std::vector<double> accent;
     std::vector<bool> voice;
     double switches=0, pairs=0, uneven=0;
+    TaikoTexture texture;
     std::vector<bool> echoSecond;
     std::vector<std::pair<std::size_t,H>> anchors;
     bool anchorRim=false;
@@ -146,6 +147,8 @@ Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
     Phrase p{};
     p.begin=begin;
     const auto& hits=map.notes;
+    if (style==TaikoStyle::Musical)
+        p.texture=DescribeTaikoTexture(audio.spectrum,hits[begin].timeMs,hits[end-1].timeMs);
     if (begin) p.entryGap=Token({},hits[begin].timeMs-hits[begin-1].timeMs,timing.beatMs)/8;
     int rim=0, changes=0, pairedHits=0, run=0;
     std::vector<TaikoTransient> transients;
@@ -222,13 +225,21 @@ Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
 
 double MusicalFit(Gesture g,const Phrase& p,TaikoStyle style) {
     const bool flow=style==TaikoStyle::Flow;
+    // Texture is independent evidence, not a prescribed key count or
+    // difficulty. The existing physical objective can override every bias.
+    const auto& texture=p.texture;
+    const double confidence=flow ? 0 : texture.confidence;
+    const double motion=std::clamp(2*texture.motion+texture.activity,0.0,1.0);
+    const double stable=confidence*(1-motion), moving=confidence*motion;
     switch (g) {
-        case Gesture::Stream: return flow ? 1.2 : .65;
-        case Gesture::Drift: return flow ? .3 : .55;
-        case Gesture::Pendulum: return 3.5*p.switches-1.1;
-        case Gesture::Echo: return 5.5*p.pairs-(flow ? 2.8 : .5);
-        case Gesture::Anchor: return 2.2*(1-std::abs(p.switches-.55)*2)-.9;
-        case Gesture::Contour: return 3*p.uneven-.55;
+        case Gesture::Stream: return flow ? 1.2 : .65+.55*stable;
+        case Gesture::Drift: return flow ? .3 : .55+.45*stable;
+        case Gesture::Pendulum: return 3.5*p.switches-1.1+.45*moving*p.switches;
+        case Gesture::Echo: return 5.5*p.pairs-(flow ? 2.8 : .5)+
+            .6*confidence*texture.activity*p.pairs;
+        case Gesture::Anchor: return 2.2*(1-std::abs(p.switches-.55)*2)-.9+
+            .35*stable*texture.bass*p.switches;
+        case Gesture::Contour: return 3*p.uneven-.55+.65*moving*p.uneven;
     }
     return 0;
 }
