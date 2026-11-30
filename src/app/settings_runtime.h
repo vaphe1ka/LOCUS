@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/audio_output_monitor.h"
 #include "app/demo_transport.h"
 #include "app/game_settings.h"
 #include "app/menu_controller.h"
@@ -21,6 +22,7 @@ public:
     SettingsRuntime(GameSettings& settings, SettingsUi& ui,
         std::filesystem::path file, DemoTransport& music, LocalMusic& local,
         GameSession& session, const core::Chart& demo, Clock clock);
+    void PollAudioOutput();
     void Apply(const MenuEvents& events);
     void ToggleFullscreen();
     void Persist();
@@ -38,5 +40,6 @@ private:
     const core::Chart& demo_;
     Clock clock_;
     DemoTransport calibration_;
+    AudioOutputMonitor audioOutput_;
 };
 } // namespace locus::app

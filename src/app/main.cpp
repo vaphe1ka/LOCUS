@@ -422,6 +422,7 @@ int main(int argc, char** argv) try {
     };
 
     while (state.running) {
+        settingsRuntime.PollAudioOutput();
         if (editorSet.PollImport()) libraryRefresh.Request(library,menuStatus);
         if(state.screen==Screen::Editor||editorPublication.Active())editorPublication.Tick(onlineAccount.get());
         if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled());

@@ -27,6 +27,21 @@ SettingsRuntime::SettingsRuntime(GameSettings& settings, SettingsUi& ui,
     : settings_(settings), ui_(ui), file_(std::move(file)), music_(music),
       local_(local), session_(session), demo_(demo), clock_(clock) {}
 
+void SettingsRuntime::PollAudioOutput() {
+    auto output=audioOutput_.TakeChange();
+    if(!output) return;
+    // Never mix taps or typed offset values from two physical outputs.
+    if(ui_.calibrationOpen || ui_.editingGlobalOffset) {
+        Shutdown();
+        ui_.editingGlobalOffset=false;
+        ui_.globalOffsetBuffer.clear();
+        ui_.notice="AUDIO OUTPUT CHANGED - OFFSET EDIT CANCELED";
+        ui_.noticeError=true;
+    }
+    settings_.ActivateAudioOutput(std::move(output->id),std::move(output->name));
+    session_.SetGlobalOffsetMs(settings_.AudioOffsetMs());
+}
+
 void SettingsRuntime::Persist() {
     std::string failure;
     if (!SaveGameSettings(file_,settings_,failure)) {

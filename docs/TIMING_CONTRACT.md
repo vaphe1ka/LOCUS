@@ -114,3 +114,10 @@ AUTO keys profiles by stable endpoint identity; manual SPEAKERS / HEADPHONES
 profiles support hardware that exposes one shared endpoint. Offset edits and
 metronome calibration target the selected profile. Each new attempt snapshots
 its effective offset; switching outputs cannot shift an ongoing score clock.
+
+On Windows `AudioOutputMonitor` listens to MMDevice default render endpoint
+notifications on its own COM worker. The UI only consumes changed snapshots;
+no device queries, audio restarts or settings writes occur per frame. A change
+cancels any open offset edit/calibration. Automatic mode follows the Windows
+system default output, not app-specific routing overrides; use manual profiles
+when the same endpoint represents both connectors or an override is active.

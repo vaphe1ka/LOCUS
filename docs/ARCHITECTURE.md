@@ -183,3 +183,8 @@ Prioritize measured issues: audio cursor accuracy/PCM memory, filesystem
 fault recovery, full-frame profiling, keyboard focus and real-window usability.
 Keep changes feature-driven rather than refactoring by file length.
 See [engineering acceptance](REFACTORING_PLAN.md).
+
+Audio output profile discovery is isolated in `AudioOutputMonitor` (transport
+target). Windows endpoint notifications wake a COM worker; the main thread
+consumes a nonblocking change snapshot. `SettingsRuntime` resolves the stored
+calibration and cancels stale edits; `GameSession` snapshots it on attempt start.

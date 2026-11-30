@@ -4,13 +4,17 @@
 
 add_library(locus_transport STATIC
     src/app/audio_device.cpp
+    src/app/audio_output_monitor.cpp
     src/app/demo_transport.cpp
     src/app/local_music.cpp
     src/app/pitch_preserving_stream.cpp
     src/app/chart_playback.cpp
 )
 target_link_libraries(locus_transport PUBLIC locus_core raylib locus_soundtouch
-    PRIVATE locus_file_io)
+    PRIVATE locus_file_io Threads::Threads)
+if(WIN32)
+    target_link_libraries(locus_transport PRIVATE ole32 uuid)
+endif()
 
 add_library(locus_game_session STATIC
     src/app/game_session.cpp
