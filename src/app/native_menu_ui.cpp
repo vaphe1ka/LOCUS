@@ -548,8 +548,6 @@ void NativeMenuUi::UpdateEditor(EditorUiState& ui, FrameInput& input,
     // The document now fills the actual context. No per-widget resize
     // arithmetic or virtual-canvas offsets are written into RCSS.
     input.editor.nativeChrome = true;
-    // Native rate entry has no dropdown. The retired fallback widget must
-    // never participate in routing a native gesture.
     editorPresenter_.BeginFrame(ui, input);
     editorPresenter_.Sync(ui, title, dirty, rate, playing, songTimeMs,
                           &draft, &settings, &setView);

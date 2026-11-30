@@ -400,7 +400,6 @@ bool EditorSetController::EnterChart(double& now) {
     }
     ctx_.ui.tab = EditorTab::Route;
     ctx_.ui.comparisonPickerOpen = false;
-    ctx_.ui.rateDropdownOpen = false;
     return true;
 }
 
