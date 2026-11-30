@@ -38,12 +38,11 @@ int main() {
             !input.editorTest && !input.requestedScreen && ui.tab==app::EditorTab::Route,
             "comparison owns shortcuts, native close survives");
         ui.comparisonPickerOpen=false;
-        ui.active=app::EditorField::Title;
-        input=app::FrameInput{};input.homePressed=input.editorOpen=input.closeRequested=true;
+        input=app::FrameInput{};input.editor.textOwnsKeyboard=true;
+        input.homePressed=input.editorOpen=input.closeRequested=true;
         app::GuardEditorNavigation(input,ui,true);
         ok &= Check(input.closeRequested && !input.homePressed && !input.editorOpen,
             "focused text owns navigation and file shortcuts");
-        ui.active=app::EditorField::None;
         input=app::FrameInput{};input.backPressed=true;
         app::GuardEditorNavigation(input,ui,false);
         ok &= Check(input.backPressed && ui.tab==app::EditorTab::Route,"pending modal owns Back");

@@ -130,3 +130,9 @@ instead of unused raylib rectangles.
 Editor playback uses one numeric rate command (1–150%) and typed transport
 commands. The removed five-preset rate popup, fixed footer hitboxes and
 legacy speed index no longer participate in input or tempo handling.
+
+Editor text input is exclusively native. The retired raylib field buffers,
+UTF-8 input polling, and field dispatcher are deleted. New difficulties request
+native title focus without copying text into the editor model. Navigation
+uses frame-local native keyboard ownership; global quit still checks actual
+uncommitted DOM values.

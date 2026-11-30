@@ -19,8 +19,7 @@ template<class Apply>
 bool HandleTempoTable(EditorUiState& ui, const EditorControls& input,
                       const std::vector<core::TempoMarker>& current,
                       const core::ChartEditor& draft, Apply&& apply) {
-    if ((ui.tab != EditorTab::Audio && ui.tab != EditorTab::Set) ||
-        ui.active != EditorField::None) return false;
+    if(ui.tab!=EditorTab::Audio && ui.tab!=EditorTab::Set) return false;
     const auto error = [&](const char* message) {
         ui.feedback = message;
         ui.feedbackError = true;

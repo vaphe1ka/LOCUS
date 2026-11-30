@@ -1,5 +1,4 @@
 #include "app/chart_editor_layout.h"
-#include "app/editor_text_fields.h"
 #include "app/editor_pattern_actions.h"
 #include "app/editor_timeline_actions.h"
 
@@ -42,9 +41,6 @@ EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
         ui.feedbackError = error;
     };
 
-    if (ui.EditingText())
-        return editor_text::HandleTextInput(draft, ui, input);
-
     // Comparison picker owns its mouse and keyboard input until dismissed.
     // A click outside it may close the popup, but must NEVER trigger a
     // direction change, transport action or destructive pattern command.
@@ -72,11 +68,8 @@ EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
     // must not modify the current chart while managing its difficulties.
     if (ui.tab == EditorTab::Set) {
         ui.draggingTimeline = false;
-        if (input.mouseClick) {
-            if (!input.nativeChrome && Hit(kSong, input.mouse)) action.chooseAudio = true;
-            else if (!input.nativeChrome && Hit(kTitle, input.mouse))
-                editor_text::BeginField(ui, draft, EditorField::Title);
-        }
+        if (input.mouseClick && !input.nativeChrome && Hit(kSong,input.mouse))
+            action.chooseAudio=true;
         action.previewToggle |= input.previewToggle;
         action.previewRestart |= input.previewRestart;
         action.previewStop |= input.previewStop;
@@ -143,13 +136,6 @@ EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
             ui.tab = nextTab;
             return action;
         }
-        const EditorField selected = input.nativeChrome ? EditorField::None :
-            editor_text::ClickedField(mouse, ui.tab);
-        if (selected != EditorField::None) {
-            editor_text::BeginField(ui, draft, selected);
-            return action;
-        }
-
         if (ui.tab == EditorTab::Route && !input.nativeChrome && Hit(kSnapLess, mouse)) { editor_timeline::ChangeSnap(draft, ui, -1, action); return action; }
         if (ui.tab == EditorTab::Route && !input.nativeChrome && Hit(kSnapMore, mouse)) { editor_timeline::ChangeSnap(draft, ui, 1, action); return action; }
         if (ui.tab == EditorTab::Audio && Hit(kSong, mouse))

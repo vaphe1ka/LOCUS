@@ -14,8 +14,7 @@ Vector2 EditorVirtualMouse(Vector2 physical, int screenWidth, int screenHeight) 
                                   : Vector2{-1.0f, -1.0f};
 }
 
-EditorControls PollEditorControls(const GameSettings& settings,
-                                  bool consumeText) {
+EditorControls PollEditorControls(const GameSettings& settings) {
     EditorControls input;
     const bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
     const bool control = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
@@ -65,8 +64,6 @@ EditorControls PollEditorControls(const GameSettings& settings,
     input.previewRestart = pressed(ShortcutAction::EditorRestart);
     input.enter = IsKeyPressed(KEY_ENTER);
     input.escape = IsKeyPressed(KEY_ESCAPE);
-    input.backspace = IsKeyPressed(KEY_BACKSPACE);
-    input.tab = IsKeyPressed(KEY_TAB);
     input.mouseClick = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
     input.mouseHeld = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
     input.mouseReleased = IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
@@ -78,19 +75,7 @@ EditorControls PollEditorControls(const GameSettings& settings,
         input.zoomOut |= input.mouseWheel < 0;
         input.mouseWheel = 0.0f;
     }
-    // Exclusive ownership of native UTF-8 input events.
-    if (!consumeText) return input;
-    int codepoint = GetCharPressed();
-    while (codepoint > 0) {
-        int bytes = 0;
-        const char* utf8 = CodepointToUTF8(codepoint, &bytes);
-        if (utf8 && bytes > 0) input.typedUtf8.append(utf8, bytes);
-        codepoint = GetCharPressed();
-    }
-    if (pressed(ShortcutAction::EditorPaste)) {
-        const char* clipboard = GetClipboardText();
-        if (clipboard) input.typedUtf8 = clipboard;
-    }
+    // RmlUi exclusively consumes character and clipboard text input.
     return input;
 }
 

@@ -48,7 +48,8 @@ struct EditorControls {
     bool undo = false, redo = false;
     bool shiftRangePrevious = false, shiftRangeNext = false;
 
-    bool enter = false, escape = false, backspace = false, tab = false;
+    bool enter=false, escape=false;
+    bool textOwnsKeyboard=false; // Native input ownership for navigation guards.
     bool previewToggle = false, previewRestart = false, previewStop = false;
     bool metronomeToggle = false;
     bool waveformToggle = false;
@@ -81,7 +82,6 @@ struct EditorControls {
     // note/tempo editing retain their original semantics.
     bool nativeChrome = false;
     int speedPercent = 0; // Numeric transport rate, 1..150; 0=no change.
-    std::string typedUtf8;
 };
 
 enum class EditorTab { Route, Audio, Field, Set };
@@ -127,7 +127,6 @@ struct EditorSetView {
     std::string publicationStatus,publicationButton="PUBLISH";
     bool publicationEnabled=false;
 };
-enum class EditorField { None, Title, Bpm, OffsetMs };
 enum class EditorSetField { None, Title, Artist, Mapper, Tags };
 
 struct EditorUiState {
@@ -135,10 +134,8 @@ struct EditorUiState {
     bool waveformVisible=true; // editor view preference, not chart data
     bool metronomeEnabled=false;
     EditorLayoutSnapshot layout; // presentation only; refreshed from RmlUi
-    EditorField active = EditorField::None;
-    EditorTab tab = EditorTab::Route;
-    std::string buffer;
-    bool replaceOnType = false;
+    EditorTab tab=EditorTab::Route;
+    bool requestDifficultyTitleFocus=false;
     std::string feedback;
     bool feedbackError = false;
     int rangeFirst = -1, rangeLast = -1; // Inclusive selected beats.
@@ -171,9 +168,6 @@ struct EditorUiState {
     // preview/ruler must stay at the SAME millisecond, not jump to a
     // rounded tick. Cleared on explicit navigation.
     double focusSongSeconds = std::numeric_limits<double>::quiet_NaN();
-    bool EditingText() const noexcept {
-        return active != EditorField::None;
-    }
 };
 
 enum class EditorHistoryOperation { None, Undo, Redo };
@@ -192,8 +186,7 @@ struct EditorUiAction {
 };
 
 Vector2 EditorVirtualMouse(Vector2 physicalMouse, int screenWidth, int screenHeight);
-EditorControls PollEditorControls(const GameSettings& settings,
-                                  bool consumeText = true);
+EditorControls PollEditorControls(const GameSettings& settings);
 EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
                                   const EditorControls& controls);
 void RenderEditorCanvases(Font font, const core::ChartEditor& draft,

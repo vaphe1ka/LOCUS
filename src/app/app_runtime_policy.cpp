@@ -20,7 +20,7 @@ void UpdateState(AppState& state, const FrameInput& input, bool smokeWindow) {
 void GuardEditorNavigation(FrameInput& input,EditorUiState& ui,
                            bool canReturnToSet) noexcept {
     const bool comparison=ui.tab==EditorTab::Route && ui.comparisonPickerOpen;
-    if (comparison || ui.EditingText()) {
+    if (comparison || input.editor.textOwnsKeyboard) {
         input.backPressed=false;
         input.homePressed=false;
         input.editorNew=false;
@@ -32,7 +32,7 @@ void GuardEditorNavigation(FrameInput& input,EditorUiState& ui,
         input.requestedScreen.reset();
     }
     if (canReturnToSet && input.backPressed && !input.closeRequested &&
-        ui.tab==EditorTab::Route && !ui.EditingText()) {
+        ui.tab==EditorTab::Route && !input.editor.textOwnsKeyboard) {
         ui.tab=EditorTab::Set;
         ui.comparisonPickerOpen=false;
         input=FrameInput{};

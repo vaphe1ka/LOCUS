@@ -561,26 +561,25 @@ void NativeMenuUi::UpdateEditor(EditorUiState& ui, FrameInput& input,
     const bool released = IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
     const auto dispatch = editorPointerRouter_.Route(
         ui.layout, pointer, pressed, held, released, ui.comparisonPickerOpen);
-    if (ui.tab == EditorTab::Set && ui.active == EditorField::Title) {
-        if (auto* name = dynamic_cast<Rml::ElementFormControlInput*>(
-                editorDocument_->GetElementById("editor-difficulty-title"))) {
-            name->SetValue(ui.buffer);
-            name->Focus();
+    if (ui.tab==EditorTab::Set && ui.requestDifficultyTitleFocus) {
+        auto* name=dynamic_cast<Rml::ElementFormControlInput*>(
+            editorDocument_->GetElementById("editor-difficulty-title"));
+        if(name && !name->HasAttribute("disabled") && name->Focus()) {
             name->Select();
-            ui.active = EditorField::None;
-            ui.buffer.clear();
+            ui.requestDifficultyTitleFocus=false;
         }
     }
-    // The active RmlUi input is the only consumer of native character
-    // events. The legacy chart controller receives no text that frame.
+    // Native fields own all text input. Canvas gestures may still commit
+    // the field by blurring it before the semantic command is dispatched.
     const bool nativeTyping = EditorTextFocused();
     if (nativeTyping) {
         // Text owns keyboard only. Pointer presses must still reach
         // the clicked control or the canvas on the same gesture.
         const auto pointer = input.editor;
         input.editor = EditorControls{};
-        input.editor.nativeChrome = true;
-        input.editor.mouse = pointer.mouse;
+        input.editor.nativeChrome=true;
+        input.editor.textOwnsKeyboard=true;
+        input.editor.mouse=pointer.mouse;
         input.editor.mouseClick = pointer.mouseClick;
         input.editor.mouseHeld = pointer.mouseHeld;
         input.editor.mouseReleased = pointer.mouseReleased;
@@ -621,12 +620,10 @@ void NativeMenuUi::UpdateEditor(EditorUiState& ui, FrameInput& input,
                 IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT));
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))
             ActivateRmlModalButton(panel,context_->GetFocusElement());
-    } else if (!ui.EditingText() && !nativeTyping) {
+    } else if (!nativeTyping) {
         if (IsKeyPressed(KEY_TAB)) {
-            // Tab belongs to native focus traversal, not the old
-            // editor's text-field navigation in the same frame.
-            context_->ProcessKeyDown(Rml::Input::KI_TAB, Modifiers());
-            input.editor.tab = false;
+            // Tab belongs to native focus traversal.
+            context_->ProcessKeyDown(Rml::Input::KI_TAB,Modifiers());
         }
         if (auto* focus = context_->GetFocusElement();
             focus && focus->GetTagName() == "button" &&

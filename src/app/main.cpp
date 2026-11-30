@@ -505,14 +505,12 @@ int main(int argc, char** argv) try {
                 libraryUi.notice = "RESULTS: " + historyError;
             }
         }
-        const bool nativeEditorTextInput = state.screen == Screen::Editor &&
-            nativeMenu.EditorTextFocused();
         const auto dirtySkin=[&] {
             return state.screen==Screen::Skin && (skinUi.dirty || nativeMenu.SkinTextEdited());
         };
         const auto dirtyEditorText=[&] {
             return state.screen==Screen::Editor &&
-                (editorUi.EditingText() || nativeMenu.EditorTextEdited());
+                nativeMenu.EditorTextEdited();
         };
         const auto globalConfirmation = [&]() {
             if (!state.quitConfirmation && !state.levelExitConfirmation) return locus::app::ConfirmationView{};
@@ -526,7 +524,7 @@ int main(int argc, char** argv) try {
             debugScreens, state, settings, inputNow,
             state.screen == Screen::Play &&
                 (customChart ? chartPlayback.Paused() : transport.Paused()),
-            nativeEditorTextInput, state.screen == Screen::Editor && confirmation.visible);
+            state.screen==Screen::Editor && confirmation.visible);
         auto globalChoice = locus::app::ConfirmationChoice::None;
         if (wasAnyModal)
             globalChoice = nativeMenu.UpdateConfirmation(globalConfirmation());

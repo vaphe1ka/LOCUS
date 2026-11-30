@@ -86,8 +86,7 @@ inline void SuppressGlobalMenuShortcuts(FrameInput& input,
 }
 
 FrameInput PollInput(bool debugScreens, Screen currentScreen,
-                     const GameSettings& settings, double eventTimeSeconds,
-                     bool nativeEditorTextInput = false);
+                     const GameSettings& settings,double eventTimeSeconds);
 
 // RmlUi owns modal input; while a prompt is open collect only native
 // window-close requests and do not consume the editor text queue.
@@ -95,7 +94,6 @@ FrameInput PollFrameInput(bool debugScreens, const AppState& state,
                           const GameSettings& settings,
                           double eventTimeSeconds,
                           bool playPaused = false,
-                          bool nativeEditorTextInput = false,
                           bool editorConfirmationOpen = false);
 
 } // namespace locus::app

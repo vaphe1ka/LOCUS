@@ -31,15 +31,6 @@ bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
     }
     if (input.editor.difficultyTitle)
         context_.sets.CommitDifficultyTitle(*input.editor.difficultyTitle, now);
-    if (context_.ui.active == EditorField::Title &&
-        (input.editor.enter || input.editor.tab)) {
-        const auto value = context_.ui.buffer;
-        if (context_.sets.CommitDifficultyTitle(value, now)) {
-            context_.ui.active = EditorField::None;
-            context_.ui.buffer.clear();
-        }
-        return false;
-    }
     if (input.editor.attachAudio) {
         context_.files.AttachAudio(now);
         return false;
@@ -52,7 +43,7 @@ bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
         return false;
     }
     if (input.editor.enterChart ||
-        (context_.ui.tab == EditorTab::Set && input.editor.enter && !context_.ui.EditingText())) {
+        (context_.ui.tab == EditorTab::Set && input.editor.enter && !input.editor.textOwnsKeyboard)) {
         context_.sets.EnterChart(now);
         return false;
     }
@@ -94,10 +85,8 @@ bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
         context_.sets.HandleControls(input.editor);
         return false;
     }
-    // Native note, snap and transport commands do not change tempo.
-    // Undo/redo can restore a tempo edit; the old text path also can.
-    const bool mayChangeTempo=!input.editor.nativeChrome ||
-        input.editor.undo || input.editor.redo;
+    // Only undo/redo can restore a tempo edit outside semantic tempo commands.
+    const bool mayChangeTempo=input.editor.undo || input.editor.redo;
     const auto beforeTempo=mayChangeTempo ? context_.session.TempoMap()
         : std::vector<core::TempoMarker>{};
     const EditorUiAction uiAction = context_.session.ApplyControls(

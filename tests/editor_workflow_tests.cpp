@@ -697,7 +697,6 @@ int main() {
     ok &= Check(editorUi.tab == app::EditorTab::Set && !sets.HasPending() &&
                 sets.CommitDifficultyTitle("Hard Renamed", now),
                 "Song Setup > Rename saves installed clean difficulty after completed PLAY");
-    editorUi.active = app::EditorField::None;
     const fs::path renamedHard(chartPath);
     const bool renamed = renamedHard != installedHard;
     app::SongLibrary afterRename(profile.root / "Songs");

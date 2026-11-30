@@ -407,7 +407,6 @@ void EditorSetController::HandleControls(const EditorControls& input) {
     if (pending_) return;
     auto& ui = ctx_.ui;
     if (ui.tab == EditorTab::Route) {
-        if (ui.active != EditorField::None) return;
         if (input.compareAction == ComparePickerAction::Select &&
             ui.comparisonPickerOpen &&
             EditorComparisonIndex(FrameView(),input.compareFile) >= 0 &&
@@ -608,9 +607,7 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
                     audio.wstring(), folder.wstring(), error)) break;
             ctx_.ui.tab = EditorTab::Set;
             ctx_.ui.setSelected = -1;
-            ctx_.ui.active = EditorField::Title;
-            ctx_.ui.buffer = ctx_.editor.Data().title;
-            ctx_.ui.replaceOnType = true;
+            ctx_.ui.requestDifficultyTitleFocus=true;
             Notice("NAME THE NEW DIFFICULTY, THEN OPEN CHART EDITOR");
             return true;
         }

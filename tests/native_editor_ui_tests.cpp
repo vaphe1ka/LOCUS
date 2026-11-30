@@ -124,6 +124,23 @@ bool TestNativeEditorVirtualLists() {
                 input.editor.metadataValue==mixed,"mixed Unicode tags");
             input.editor.metadataField.reset();
         }
+        auto* difficulty=dynamic_cast<Rml::ElementFormControlInput*>(
+            document->GetElementById("editor-difficulty-title"));
+        ok &= Check(difficulty && difficulty->Focus(),"draft difficulty name is a native text field");
+        if(difficulty) {
+            difficulty->Select();
+            context->ProcessTextInput(u8"Новый чарт 🎵");
+            context->ProcessKeyDown(Rml::Input::KI_BACK,0);
+            context->ProcessKeyUp(Rml::Input::KI_BACK,0);
+            context->ProcessTextInput(u8"ёж");
+            sync();
+            ok &= Check(difficulty->GetValue()==u8"Новый чарт ёж" &&
+                presenter.HasPendingDocumentEdit(),"native difficulty name preserves Unicode editing");
+            difficulty->Blur();
+            ok &= Check(input.editor.difficultyTitle==u8"Новый чарт ёж",
+                "native difficulty name emits one semantic commit");
+            input.editor.difficultyTitle.reset();
+        }
         auto* publish=document->GetElementById("editor-publish");
         auto* publishLabel=document->GetElementById("editor-publish-label");
         ok &= Check(publish&&publish->HasAttribute("disabled"),"offline publication disabled");

@@ -30,7 +30,6 @@ add_library(locus_editor_controls STATIC
     src/app/chart_editor_actions.cpp
     src/app/editor_timeline_actions.cpp
     src/app/editor_pattern_actions.cpp
-    src/app/editor_text_fields.cpp
     src/app/editor_input.cpp
 )
 target_link_libraries(locus_editor_controls PUBLIC locus_core raylib)

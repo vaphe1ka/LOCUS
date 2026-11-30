@@ -1,7 +1,6 @@
 #include "app/chart_editor_ui.h"
 #include "app/app_input.h"
 #include "app/editor_confirmation.h"
-#include "core/utf8.h"
 #include "core/judgement.h"
 #include "core/chart_json.h"
 #include "app/chart_editor_layout.h"
@@ -25,11 +24,6 @@ EditorControls Click(float x, float y) {
     EditorControls result;
     result.mouseClick = true;
     result.mouse = {x, y};
-    return result;
-}
-EditorControls Type(const char* text) {
-    EditorControls result;
-    result.typedUtf8 = text;
     return result;
 }
 }
@@ -205,8 +199,7 @@ int main() {
     // BPM/offset editing is owned by the shared tempo table, not
     // the old single-difficulty numeric text fields.
     const auto noOldField = ApplyEditorControls(chart, ui, Click(145, 312));
-    ok &= Check(ui.active == EditorField::None &&
-                !noOldField.changedChart,
+    ok &= Check(!noOldField.changedChart,
                 "retired standalone BPM field cannot be opened");
 
     auto applyTempo = [&](const std::vector<TempoMarker>& map) {
@@ -215,14 +208,12 @@ int main() {
     const auto currentTempo = [&]() {
         return EffectiveTempoMap(chart.Data().route, chart.Data().offsetSeconds);
     };
-    EditorControls enter;
-    enter.enter = true;
     EditorControls tempoEdit;
     tempoEdit.tempoRow=0;
     tempoEdit.tempoBpm=true;
     tempoEdit.tempoValue="400,5";
     HandleTempoTable(ui,tempoEdit,currentTempo(),chart,applyTempo);
-    ok &= Check(!ui.EditingText() &&
+    ok &= Check(
                 std::abs(chart.Data().route.bpm - 400.5) < 1e-9,
                 "tempo table accepts decimal BPM");
     tempoEdit.tempoBpm=false;
@@ -232,21 +223,10 @@ int main() {
                 currentTempo().size() == 1,
                 "first tempo marker defines shared signed offset and initial BPM");
 
-    ApplyEditorControls(chart, ui, Click(785, 169));
-    ApplyEditorControls(chart, ui, Type("My rhythm chart"));
-    ApplyEditorControls(chart, ui, enter);
-    ok &= Check(chart.Data().title == "My rhythm chart",
-                "difficulty title can be typed in Song Setup");
-    ApplyEditorControls(chart, ui, Click(785, 169));
-    ApplyEditorControls(chart, ui, Type(u8"Новый чарт 🎵"));
-    EditorControls backspaceUtf8;
-    backspaceUtf8.backspace = true;
-    ApplyEditorControls(chart, ui, backspaceUtf8);
-    ApplyEditorControls(chart, ui, Type(u8"ёж"));
-    ApplyEditorControls(chart, ui, enter);
-    ok &= Check(chart.Data().title == u8"Новый чарт ёж" &&
-                utf8::Valid(chart.Data().title),
-                "title field input and backspace preserve UTF-8 characters");
+    const auto oldTitle=chart.Data().title;
+    const auto titleClick=ApplyEditorControls(chart,ui,Click(785,169));
+    ok &= Check(!titleClick.changedChart && chart.Data().title==oldTitle,
+                "retired title rectangle cannot edit a difficulty");
 
     ok &= Check(ui.tab == EditorTab::Set, "Song Setup contains difficulty management");
     const auto titleBeforeSet = chart.Data().title;
@@ -302,10 +282,10 @@ int main() {
     const auto rotateBackward=ApplyEditorControls(chart,ui,Click(834,384));
     ok &= Check(rotateForward.changedChart&&rotateBackward.changedChart&&
                 chart.Data().route.initialHeading==previousHeading&&
-                chart.Data().route.gridWidth==oldGrid&&!ui.EditingText(),
+                chart.Data().route.gridWidth==oldGrid,
                 "Route START arrows change direction without changing grid");
     const auto blank=ApplyEditorControls(chart,ui,Click(520,248));
-    ok &= Check(!blank.changedChart&&!ui.EditingText(),
+    ok &= Check(!blank.changedChart,
                 "obsolete field input is not clickable");
 
     ok &= Check(chart.SetSongDuration(10.0) &&
@@ -332,7 +312,7 @@ int main() {
     tempoEdit.tempoBpm=false;
     tempoEdit.tempoValue="-175";
     HandleTempoTable(ui,tempoEdit,currentTempo(),chart,applyTempo);
-    ok &= Check(ui.feedbackError && !ui.EditingText() &&
+    ok &= Check(ui.feedbackError && 
                 currentTempo()[1].timeMs != currentTempo()[0].timeMs,
                 "tempo table rejects duplicate offsets without trapping input");
     const auto unchanged=currentTempo();
@@ -349,7 +329,7 @@ int main() {
     ok &= Check(currentTempo()==unchanged,"initial marker cannot be removed");
     removeTempo.tempoRow=1;
     HandleTempoTable(ui,removeTempo,currentTempo(),chart,applyTempo);
-    ok &= Check(currentTempo().size()==1 && !ui.EditingText(),
+    ok &= Check(currentTempo().size()==1,
                 "AUDIO delete removes only the chosen later BPM marker");
     ui.tab = EditorTab::Set;
 
