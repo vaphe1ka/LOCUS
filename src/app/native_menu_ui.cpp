@@ -288,7 +288,7 @@ void NativeMenuUi::Shutdown() {
     visiblePage_ = Page::None;
     lastWidth_ = lastHeight_ = -1;
     lastDensity_ = -1.0f;
-    pendingHomeAction_ = -1;
+    pendingHomeAction_=HomeAction::None;
     editorPointerRouter_.Reset();
 
 }
@@ -425,14 +425,14 @@ void NativeMenuUi::ProcessEvent(Rml::Event& event) {
         if (!target) return;
         const std::string action =
             target->GetAttribute<Rml::String>("data-action", "");
-        if (action == "home-play") pendingHomeAction_ = 0;
-        else if (action == "home-editor") pendingHomeAction_ = 1;
-        else if (action == "home-skins") pendingHomeAction_ = 2;
-        else if (action == "home-settings") pendingHomeAction_ = 3;
-        else if (action == "home-exit") pendingHomeAction_ = 4;
-        else if (action == "home-profile") pendingHomeAction_=5;
-        else if (action == "home-account") pendingHomeAction_=kHomeAccountAction;
-        else if (action == "home-online") pendingHomeAction_=kHomeAccountAction+1;
+        if (action == "home-play") pendingHomeAction_=HomeAction::Play;
+        else if (action == "home-editor") pendingHomeAction_=HomeAction::Editor;
+        else if (action == "home-skins") pendingHomeAction_=HomeAction::Skins;
+        else if (action == "home-settings") pendingHomeAction_=HomeAction::Settings;
+        else if (action == "home-exit") pendingHomeAction_=HomeAction::Exit;
+        else if (action == "home-profile") pendingHomeAction_=HomeAction::Profile;
+        else if (action == "home-account") pendingHomeAction_=HomeAction::Account;
+        else if (action == "home-online") pendingHomeAction_=HomeAction::Online;
         return;
     }
     if (visiblePage_ == Page::Online) {
@@ -721,7 +721,7 @@ void NativeMenuUi::UpdateHome(FrameInput& input, const std::string& status,
     if (!HomeAvailable()) return;
     const auto& profileLabel = home.profile.label;
     Activate(Page::Home);
-    pendingHomeAction_ = -1;
+    pendingHomeAction_=HomeAction::None;
     if (profileLabel!=lastProfileLabel_) {
         if (auto* element=homeDocument_->GetElementById("home-profile-label"))
             UpdateRmlText(element,profileLabel);
@@ -767,23 +767,23 @@ void NativeMenuUi::UpdateHome(FrameInput& input, const std::string& status,
         focused && focused->GetTagName() == "button")
         SuppressGlobalMenuShortcuts(input);
     switch (pendingHomeAction_) {
-        case 0: input.requestedScreen = Screen::SongSelect; break;
-        case 1: input.requestedScreen = Screen::Editor; break;
-        case 2: input.requestedScreen = Screen::Skin; break;
-        case 3: input.requestedScreen = Screen::Settings; break;
-        case 4: input.closeRequested = true; break;
-        case 5: input.requestedScreen=Screen::Profile; break;
-        case kHomeAccountAction+1:
+        case HomeAction::Play: input.requestedScreen = Screen::SongSelect; break;
+        case HomeAction::Editor: input.requestedScreen = Screen::Editor; break;
+        case HomeAction::Skins: input.requestedScreen = Screen::Skin; break;
+        case HomeAction::Settings: input.requestedScreen = Screen::Settings; break;
+        case HomeAction::Exit: input.closeRequested = true; break;
+        case HomeAction::Profile: input.requestedScreen=Screen::Profile; break;
+        case HomeAction::Online:
             if(onlineVisible) input.requestedScreen=Screen::Online;
             break;
-        case kHomeAccountAction:
+        case HomeAction::Account:
             if (accountView.visible) events.accountAction = accountView.action;
             break;
-        default: break;
+        case HomeAction::None: break;
     }
     // Enter on a focused button cannot double-trigger the Home PLAY shortcut.
     const auto* focus = context_->GetFocusElement();
-    if (pendingHomeAction_ >= 0 ||
+    if (pendingHomeAction_!=HomeAction::None ||
         (focus && focus->GetTagName() == "button"))
         input.startPressed = false;
     context_->Update();

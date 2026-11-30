@@ -232,7 +232,7 @@ add_executable(locus
 )
 target_link_libraries(locus PRIVATE locus_skin_profiles locus_player_profile locus_account)
 target_link_libraries(locus PRIVATE locus_listen_session locus_settings_input locus_editor_navigation)
-target_link_libraries(locus PRIVATE locus_screen_flow locus_session_actions locus_play_presentation locus_library_activation locus_library_browser locus_brand_assets locus_menu_canvas locus_native_input)
+target_link_libraries(locus PRIVATE locus_screen_flow locus_session_actions locus_play_presentation locus_library_activation locus_library_browser locus_brand_assets locus_native_input)
 target_link_libraries(locus PRIVATE locus_platform_dialogs locus_game_settings locus_skin_model locus_editor_comparison locus_editor_controls locus_editor_canvas locus_editor_document locus_editor_workspace locus_editor_session locus_editor_discard)
 target_link_libraries(locus PRIVATE locus_transport locus_game_session locus_result_store locus_path_mesh locus_route_renderer)
 target_link_libraries(locus PRIVATE locus_song_library locus_file_io locus_chart_storage locus_library_selection)
@@ -240,7 +240,7 @@ if(LOCUS_ENABLE_RMLUI)
     add_library(locus_native_catalog STATIC src/app/native_catalog_ui.cpp)
     target_link_libraries(locus_native_catalog PUBLIC locus_account RmlUi::Core)
     add_library(locus_native_settings STATIC src/app/native_settings_ui.cpp)
-    target_link_libraries(locus_native_settings PUBLIC locus_menu_canvas RmlUi::Core)
+    target_link_libraries(locus_native_settings PUBLIC locus_game_settings RmlUi::Core)
     target_link_libraries(locus PRIVATE locus_native_catalog locus_native_settings)
     target_sources(locus PRIVATE
         src/app/rml_raylib_renderer.cpp
@@ -691,7 +691,7 @@ if(LOCUS_BUILD_TESTS)
     add_executable(locus_library_browser_tests
         tests/library_browser_tests.cpp
     )
-    target_link_libraries(locus_library_browser_tests PRIVATE locus_library_browser locus_brand_assets locus_menu_canvas)
+    target_link_libraries(locus_library_browser_tests PRIVATE locus_library_browser locus_brand_assets)
     target_link_libraries(locus_library_browser_tests PRIVATE locus_game_settings)
     target_link_libraries(locus_library_browser_tests PRIVATE locus_result_store)
     target_link_libraries(locus_library_browser_tests PRIVATE locus_song_library locus_file_io locus_chart_storage locus_library_selection)

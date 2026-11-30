@@ -201,7 +201,6 @@ void NativeSettingsUi::ProcessEvent(Rml::Event& event) {
              action == "group-editor") {
         ui_->bindingGroup = action == "group-play" ? 0 :
                             action == "group-menus" ? 1 : 2;
-        ui_->firstBinding = 0;
     } else if (action == "bind") {
         const int index = target->GetAttribute<int>("data-index", -1);
         if (index >= 0 && index < kGameActionCount + kShortcutActionCount) {

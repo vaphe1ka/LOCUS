@@ -399,20 +399,6 @@ int main() {
     ui.search.clear();
     ui.treeScroll = 0;
 
-    // Drawing and mouse input use identical 960x540 hitboxes. The expanded
-    // right tree cannot overlap the Play/Edit buttons in the left column.
-    const Rectangle treeFirst = LibrarySongRow(0);
-    const Rectangle treeLast = LibraryChartRow(kLibraryTreeVisibleRows - 1);
-    const Rectangle modsButton = LibraryModsButton();
-    const Rectangle editButton = LibraryEditButton();
-    ok &= Check(kLibraryTreeVisibleRows == 8 &&
-                treeFirst.x >= 382.0f && treeLast.x >= 382.0f &&
-                treeLast.y + treeLast.height <= 470.0f &&
-                modsButton.y >= treeLast.y + treeLast.height &&
-                editButton.y >= treeLast.y + treeLast.height &&
-                editButton.x + editButton.width <= modsButton.x,
-                "PLAY tree does not overlap its footer actions");
-
     ui.MoveTree(-1, library);
     ok &= Check(ui.selectedSong == 1 && ui.selectedChart == 0 &&
                 ui.treeChartFocused,

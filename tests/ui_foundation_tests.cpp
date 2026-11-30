@@ -3,7 +3,6 @@
 #include "app/ui_motion.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
-#include "app/home_menu.h"
 #include "app/viewport.h"
 #include "app/play_modal_layout.h"
 #include "app/screen_flow.h"
@@ -266,55 +265,6 @@ int main() {
                 UiFitText("short", 60.0f, monospaceWidth) == "short" &&
                 UiFitText("abcdef", 20.0f, monospaceWidth).empty(),
                 "menu text fits actual glyph width and preserves UTF-8");
-    // Home interactions use exactly the rectangles rendered at 960x540.
-    HomeMenuUi home;
-    HomeMenuInput homeInput{};
-    homeInput.tabPressed = true;
-    ok &= Check(home.Update(homeInput, 3.0) == -1 &&
-                home.focus.Focused() == 0,
-                "Home Tab starts with Play");
-    homeInput.backwards = true;
-    ok &= Check(home.Update(homeInput, 3.2) == -1 &&
-                home.focus.Focused() == 4,
-                "Home Shift+Tab reaches quiet Exit");
-    homeInput.tabPressed = false;
-    homeInput.backwards = false;
-    homeInput.keyboardActivate = true;
-    ok &= Check(home.Update(homeInput, 3.3) == 4,
-                "Home Enter/Space activates focused Exit");
-    homeInput.keyboardActivate = false;
-    homeInput.tabPressed = true;
-    homeInput.backwards = true;
-    ok &= Check(home.Update(homeInput,3.31)==-1 && home.focus.Focused()==5,
-                "Home Profile is reachable immediately before Exit");
-    homeInput.tabPressed=false;
-    homeInput.backwards=false;
-    homeInput.pointerValid = true;
-    homeInput.pointerPressed = true;
-    homeInput.pointer = {HomeMenuButton(2).x + 8.0f,
-                         HomeMenuButton(2).y + 9.0f};
-    ok &= Check(home.Update(homeInput, 3.4) == 2 &&
-                Near(home.motion[2].Frame(3.6).hover, 1.0f) &&
-                HomeMenuButton(0).y == HomeMenuButton(3).y &&
-                HomeMenuButton(4).y > HomeMenuButton(0).y,
-                "Home click and menu-only hover share stable geometry");
-    const float homeHoverAt30ms = home.motion[2].Frame(3.43).hover;
-    ok &= Check(homeHoverAt30ms > 0.5f &&
-                Near(home.motion[2].Frame(3.46).hover, 1.0f),
-                "Home hover settles in 55ms, not the old 130ms");
-    home.Reset();
-    home.account = {true, account::Action::SignIn, "SIGN IN", "OFFLINE"};
-    homeInput.pointer = {HomeMenuButton(kHomeAccountAction).x+4,HomeMenuButton(kHomeAccountAction).y+4};
-    ok &= Check(home.Update(homeInput,4.0)==kHomeAccountAction, "online button clickable");
-    home.account.action = account::Action::None;
-    ok &= Check(home.Update(homeInput,4.1)==-1, "disabled online button ignores clicks");
-    home.account.visible = false;
-    ok &= Check(home.Update(homeInput,4.2)==-1, "hidden online button ignores clicks");
-    home.Reset();
-    ok &= Check(!home.active && home.focus.Focused() == -1 &&
-                Near(home.motion[2].Frame(4.0).hover, 0.0f),
-                "Home focus/motion do not persist into other screens");
-
     UiTextBuffer input;
     input.maxCodepoints = 3;
     ok &= Check(input.Append("A") && input.Append("\xD0\xB1") &&

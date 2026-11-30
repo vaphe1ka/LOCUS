@@ -133,7 +133,8 @@ private:
     NativeSkinUi skinPresenter_;
     NativePlayUi playPresenter_;
     Page visiblePage_ = Page::None;
-    int pendingHomeAction_ = -1;
+    enum class HomeAction { None, Play, Editor, Skins, Settings, Exit, Profile, Account, Online };
+    HomeAction pendingHomeAction_=HomeAction::None;
     std::string lastHomeNotice_, lastProfileLabel_;
     account::HomeView lastAccountView_;
     int lastWidth_ = -1, lastHeight_ = -1;

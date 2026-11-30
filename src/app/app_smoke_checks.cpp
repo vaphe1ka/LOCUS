@@ -2,7 +2,6 @@
 #include "app/app_runtime_policy.h"
 #include "app/chart_editor_layout.h"
 #include "app/gameplay_ui.h"
-#include "app/menu_ui.h"
 #include "app/game_settings.h"
 #include "core/route.h"
 #include "core/route_view.h"
@@ -19,8 +18,8 @@ namespace {
 constexpr int kWindowWidth = 960;
 constexpr int kWindowHeight = 540;
 }
-// Keep rendering-only layout regressions in the headless screen check.
-// This uses the same rectangles as the visible controls and hit testing.
+// Gameplay projection smoke check. Native menu layout is tested against
+// the actual RmlUi documents, never obsolete fixed screen rectangles.
 bool CheckPresentationLayout() {
     // Every edge of the gameplay window must form a fully visible,
     // centered 540x540 square; the marker sits at its exact midpoint.
@@ -60,51 +59,6 @@ bool CheckPresentationLayout() {
             rightWidth < 0.0f)
             return false;
     }
-    const auto back = locus::app::detail::kEditorBack;
-    const auto tab = locus::app::detail::kTabSet;
-    const auto exit = locus::app::HomeMenuButton(4);
-    // Back belongs to the left of three editor tabs. Both remain visible.
-    if (back.x + back.width > tab.x ||
-        back.x < 0 ||
-        back.x + back.width > kWindowWidth ||
-        back.y + back.height > kWindowHeight ||
-        exit.y < locus::app::HomeMenuButton(3).y +
-                     locus::app::HomeMenuButton(3).height ||
-        exit.y + exit.height > kWindowHeight)
-        return false;
-    const Rectangle left{52, 149, 408, 325};
-    const Rectangle right{486, 149, 432, 325};
-    const auto inside = [](Rectangle frame, Rectangle r) {
-        return r.x >= frame.x && r.y >= frame.y &&
-               r.x + r.width <= frame.x + frame.width &&
-               r.y + r.height <= frame.y + frame.height;
-    };
-    const Rectangle leftControls[] = {
-        locus::app::SettingsGameTab(), locus::app::SettingsDisplayTab(),
-        locus::app::SettingsVolumeMinus(), locus::app::SettingsVolumePlus(),
-        locus::app::SettingsFlashButton(),
-        locus::app::SettingsVsyncButton(),
-        locus::app::SettingsFpsMinus(), locus::app::SettingsFpsPlus(),
-        locus::app::SettingsShowFpsButton(),
-        locus::app::SettingsFullscreenButton()
-    };
-    for (const auto control : leftControls)
-        if (!inside(left, control)) return false;
-    for (int i = 0; i < locus::app::kVisibleSettingBindings; ++i) {
-        const auto button = locus::app::SettingsBindingButton(i);
-        if (!inside(right, button)) return false;
-        if (button.y + button.height >= 474.0f) return false;
-        if (i > 0) {
-            const auto previous = locus::app::SettingsBindingButton(i - 1);
-            if (button.y < previous.y + previous.height) return false;
-        }
-    }
-    for (int group = 0; group < 3; ++group)
-        if (!inside(right, locus::app::SettingsBindingGroupButton(group)))
-            return false;
-    if (!inside(right, locus::app::SettingsBindingsPreviousButton()) ||
-        !inside(right, locus::app::SettingsBindingsNextButton()))
-        return false;
     // Player remains centered and speed must not depend on chart grid size.
     for (int dimensions : {2, 4, 8, 16}) {
         auto chart = locus::core::MakeDemoChart();

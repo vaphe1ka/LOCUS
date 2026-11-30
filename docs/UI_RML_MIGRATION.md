@@ -121,3 +121,8 @@ updates existing buttons and preserves focus. The production presenter is
 linked into the RML layout test rather than duplicating its markup.
 Taiko tuning uses only direct semantic weight edits, with no legacy compact
 selector or separate numeric range for manual fields.
+
+Retired the fixed-coordinate Home, library and Settings menu geometry and
+its `locus_menu_canvas` target. Home commands use a typed enum; Home state
+contains only profile/account data. Layout regression checks use actual RML
+instead of unused raylib rectangles.
