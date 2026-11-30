@@ -230,11 +230,16 @@ grid speed. **Half grid** is an optional manual override that doubles the
 automatically selected interval. In the musical styles this changes the
 grouping pulse. **Rotate + mirror** first establishes the musical gestures,
 then uses a deterministic, bounded beam search (16 surviving states) across
-the full sequence of phrases. The search evaluates the eight symmetries of
-each phrase against transition strain, decaying per-key workload, cross-chart
-guide preferences and total physical-key balance. The original solution is
-retained if the search cannot improve the objective. This changes only
-orientation, never note timing, motif geometry or accents. **Literal repeats**
+the full sequence of phrases. For an independent, single-use Musical motif,
+the first pass retains up to three distinct skeleton families, including the
+local winner, modulo rotation/reflection. This includes composed candidates.
+Each can be evaluated in eight orientations, with its musical prior relative
+to the first-pass winner. Repeated motifs and any motif serving as an
+inheritance reference keep their established skeleton, as do theme-linked
+boundaries. The search evaluates transition strain, decaying per-key workload,
+cross-chart guide preferences and total physical-key balance. The original
+solution is retained if the search cannot improve the same objective. Exact
+note times never change; independent motifs may change shape and articulation. **Literal repeats**
 keeps a recognised motif's orientation and bypasses the orientation search.
 Local audio accents may still change.
 

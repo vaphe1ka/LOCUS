@@ -3,6 +3,7 @@
 #include "core/taiko_motif_index.h"
 #include "core/taiko_audio_context.h"
 #include "core/taiko_composition.h"
+#include "core/taiko_candidates.h"
 #include "core/taiko_playability.h"
 #include "core/input_strain_primitives.h"
 #include <algorithm>
@@ -84,6 +85,26 @@ void Playability() {
     const auto spaced=Convert(map);
     Check(chords(spaced)>chords(dense));
     Check(spaced==Convert(map));
+}
+
+void CandidateRetention() {
+    struct Candidate { int family,orientation; double cost; };
+    std::vector<Candidate> candidates;
+    const auto offer=[&](Candidate c) {
+        taiko::RetainCandidate(candidates,c,3,[](const auto& a,const auto& b) {
+            return a.family==b.family;
+        });
+    };
+    offer({1,0,5}); offer({2,0,4}); offer({3,0,6});
+    offer({1,1,3}); offer({4,0,4}); offer({2,2,4});
+    Check(candidates.size()==3);
+    Check(candidates[0].family==1 && candidates[0].orientation==1);
+    Check(candidates[1].family==2 && candidates[1].orientation==0);
+    Check(candidates[2].family==4);
+    offer({5,0,8});
+    Check(candidates[2].family==4);
+    offer({5,0,2});
+    Check(candidates[0].family==5 && candidates[2].family==2);
 }
 
 void CompositionCandidates() {
@@ -314,6 +335,7 @@ int main() {
     AudioRhythmAlignment();
     LocalPulse();
     CompositionCandidates();
+    CandidateRetention();
     Playability();
     const std::string header="osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:鬼\n";
     const std::string map=header+

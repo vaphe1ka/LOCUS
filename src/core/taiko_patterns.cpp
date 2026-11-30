@@ -2,6 +2,7 @@
 #include "core/taiko_motif_index.h"
 #include "core/taiko_audio_context.h"
 #include "core/taiko_composition.h"
+#include "core/taiko_candidates.h"
 #include "core/taiko_grid.h"
 #include "core/input_strain_primitives.h"
 #include "core/taiko_playability.h"
@@ -326,12 +327,15 @@ struct Hands {
 struct Motif {
     Shape original; // cardinal skeleton in the orientation first played
     int occurrences=0;
+    std::size_t uses=0;
+    bool reference=false;
     std::size_t fastest=0;
     double beatMs=std::numeric_limits<double>::infinity();
 };
 
 struct Choice {
     double cost=std::numeric_limits<double>::infinity();
+    double prior=0;
     Shape skeleton,played;
     Hands hands;
 };
@@ -388,6 +392,7 @@ void Consider(const Shape& base,int symmetry,const Phrase& phrase,
         const double cost=prior+EvaluatePlayed(skeleton,phrase,hits,hands,style)+.42*hands.Imbalance();
         if (cost<best.cost) {
             best.cost=cost;
+            best.prior=prior;
             best.hands=hands;
             best.played=skeleton;
             best.skeleton=std::move(skeleton);
@@ -423,9 +428,29 @@ void Consider(const Shape& base,int symmetry,const Phrase& phrase,
     const double cost=prior+ArticulationRank(chosen);
     if (cost>=best.cost) return;
     best.cost=cost;
+    best.prior=prior;
     best.hands=chosen.hands;
     best.played.assign(chosen.played.begin(),chosen.played.begin()+skeleton.size());
     best.skeleton=std::move(skeleton);
+}
+
+// Three skeleton families at most, including the locally selected one.
+// Equivalence is independent of the absolute rotation or reflection.
+constexpr std::size_t familyWidth=3;
+bool EquivalentSkeleton(const Choice& a,const Choice& b) {
+    if (a.skeleton.size()!=b.skeleton.size()) return false;
+    for (int s=0;s<8;++s) {
+        bool equal=true;
+        for (std::size_t j=0;j<a.skeleton.size();++j)
+            if (Transform(a.skeleton[j],s)!=b.skeleton[j]) { equal=false; break; }
+        if (equal) return true;
+    }
+    return false;
+}
+void OfferChoice(Choice candidate,Choice& best,std::vector<Choice>* alternatives) {
+    if (candidate.cost<best.cost) best=candidate;
+    if (alternatives)
+        taiko::RetainCandidate(*alternatives,std::move(candidate),familyWidth,EquivalentSkeleton);
 }
 
 double GestureCost(const Shape& base,Gesture g,const Phrase& p,const std::vector<TaikoHit>& hits,
@@ -524,7 +549,8 @@ double InheritanceCost(const Shape& first,const Shape& second,int symmetry,
 void ConsiderComposition(const Phrase& p,const TaikoBeatmap& map,const TaikoAudio& audio,
                          const Hands& entering,const Motif& motif,
                          const Motif* related,const TaikoMotifIndex::Match* match,
-                         std::size_t prefixSize,double inheritanceWeight,Choice& best) {
+                         std::size_t prefixSize,double inheritanceWeight,Choice& best,
+                         std::vector<Choice>* alternatives) {
     const auto n=p.tokens.size();
     // Rank split locations by evidence from the local rhythm, rather than
     // imposing a split on every phrase. Include a central alternative even
@@ -578,12 +604,16 @@ void ConsiderComposition(const Phrase& p,const TaikoBeatmap& map,const TaikoAudi
                              prior+inheritance,suffix);
                 }
             }
-            if (suffix.cost>=best.cost) continue;
+            if (!alternatives && suffix.cost>=best.cost) continue;
+            // The suffix prior includes the evaluated prefix. Remove that
+            // physical cost before storing the combined musical prior:
+            // the chart-wide search will evaluate both parts again.
+            suffix.prior+=prefix.prior-(prefix.cost-.42*prefix.hands.Imbalance());
             // Preserve the combined cardinal skeleton for all future exact
             // and approximate occurrences of this musical motif.
             suffix.skeleton.insert(suffix.skeleton.begin(),prefix.skeleton.begin(),prefix.skeleton.end());
             suffix.played.insert(suffix.played.begin(),prefix.played.begin(),prefix.played.end());
-            best=std::move(suffix);
+            OfferChoice(std::move(suffix),best,alternatives);
         }
     }
 }
@@ -621,6 +651,7 @@ std::vector<Phrase> AnalyzePhrases(const TaikoBeatmap& map,const TaikoOptions& o
         }
         phrases.back().guideReliable=phrases.back().anchors.size()>=2;
         auto& motif=motifs[phrases.back().tokens];
+        ++motif.uses;
         if (map.timing[section].beatMs<motif.beatMs) {
             motif.fastest=start;
             motif.beatMs=map.timing[section].beatMs;
@@ -630,9 +661,15 @@ std::vector<Phrase> AnalyzePhrases(const TaikoBeatmap& map,const TaikoOptions& o
     return phrases;
 }
 
+struct AlternatePhrase {
+    Shape played;
+    double priorDelta=0;
+};
 struct PlannedPhrase {
     Shape played;
     Shape skeleton;
+    const Motif* motif=nullptr;
+    std::vector<AlternatePhrase> alternatives;
 };
 
 struct ThemeTransition {
@@ -690,17 +727,17 @@ std::vector<ThemeTransition> ThemeTransitions(const std::vector<Phrase>& phrases
     return transitions;
 }
 
-// Keep the motif vocabulary fixed and search only its eight isometries.
-// This preserves interval timing, cardinal/diagonal articulation, echoes
-// and repeated geometry while allowing transitions to be optimized jointly.
+// Search a bounded lattice of phrase candidates across the entire chart.
+// Repeated/reference motifs keep their skeleton; isolated motifs may also
+// use locally retained alternative skeletons.
 constexpr std::size_t beamWidth=16;
 struct BeamState {
     Hands hands;
     double cost=0;
-    std::uint8_t parent=0, symmetry=0;
+    std::uint8_t parent=0, variant=0;
 };
 struct BeamTrace {
-    std::uint8_t parent=0, symmetry=0;
+    std::uint8_t parent=0, variant=0;
 };
 
 double BeamRank(const BeamState& state,double balanceWeight) {
@@ -712,7 +749,7 @@ bool SameFuture(const Hands& a,const Hands& b) {
         a.lastTime==b.lastTime && a.fatigue==b.fatigue && a.reading==b.reading;
 }
 
-void OptimizeOrientations(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
+void OptimizePlan(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
                           TaikoStyle style,std::vector<PlannedPhrase>& plan) {
     if (plan.size()<2) return;
     constexpr double prefixBalance=.65, finalBalance=2.0, changeCost=1.25;
@@ -721,7 +758,7 @@ void OptimizeOrientations(const TaikoBeatmap& map,const std::vector<Phrase>& phr
     const auto themes=style==TaikoStyle::Musical ? ThemeTransitions(phrases,plan) :
         std::vector<ThemeTransition>{};
     std::vector<BeamState> beam(1), candidates, next;
-    candidates.reserve(beamWidth*8);
+    candidates.reserve(beamWidth*8*familyWidth);
     next.reserve(beamWidth);
     std::vector<std::array<BeamTrace,beamWidth>> history;
     history.reserve(plan.size());
@@ -735,27 +772,34 @@ void OptimizeOrientations(const TaikoBeatmap& map,const std::vector<Phrase>& phr
         const bool incomingTheme=!themes.empty() && themes[i].active;
         const bool outgoingTheme=!themes.empty() && i+1<themes.size() && themes[i+1].active;
         if (incomingTheme && themes[i].mismatch[0][0]) baseline.cost+=themeCost;
-        std::array<Shape,8> variants;
         candidates.clear();
-        for (int s=0;s<8;++s) {
-            auto& shape=variants[s];
-            shape.reserve(original.size());
-            for (auto h:original) shape.push_back(Transform(h,s));
-            // Single-axis motifs can have fewer than eight unique variants.
-            // In Musical, two identical played variants may encode different
-            // skeleton transforms (and therefore different next theme costs).
-            if (!incomingTheme && !outgoingTheme &&
-                std::find(variants.begin(),variants.begin()+s,shape)!=variants.begin()+s)
-                continue;
-            for (std::size_t parent=0;parent<beam.size();++parent) {
-                auto state=beam[parent];
-                state.parent=static_cast<std::uint8_t>(parent);
-                state.symmetry=static_cast<std::uint8_t>(s);
-                if (incomingTheme && themes[i].mismatch[beam[parent].symmetry][s])
-                    state.cost+=themeCost;
-                state.cost+=EvaluatePlayed(shape,p,map.notes,state.hands,style);
-                if (s) state.cost+=changeCost;
-                candidates.push_back(state);
+        const auto& alternatives=plan[i].alternatives;
+        const bool allowAlternatives=style==TaikoStyle::Musical &&
+            !incomingTheme && !outgoingTheme && plan[i].motif &&
+            plan[i].motif->uses==1 && !plan[i].motif->reference;
+        const auto families=allowAlternatives ? alternatives.size()+1 : std::size_t(1);
+        for (std::size_t family=0;family<families;++family) {
+            const auto& base=family ? alternatives[family-1].played : original;
+            const double priorDelta=family ? alternatives[family-1].priorDelta : 0;
+            std::array<Shape,8> variants;
+            for (int s=0;s<8;++s) {
+                auto& shape=variants[s];
+                shape.reserve(base.size());
+                for (auto h:base) shape.push_back(Transform(h,s));
+                // Preserve symmetry identity when the next theme needs it.
+                if (!incomingTheme && !outgoingTheme &&
+                    std::find(variants.begin(),variants.begin()+s,shape)!=variants.begin()+s)
+                    continue;
+                for (std::size_t parent=0;parent<beam.size();++parent) {
+                    auto state=beam[parent];
+                    state.parent=static_cast<std::uint8_t>(parent);
+                    state.variant=static_cast<std::uint8_t>(family*8+s);
+                    if (incomingTheme && themes[i].mismatch[beam[parent].variant%8][s])
+                        state.cost+=themeCost;
+                    state.cost+=EvaluatePlayed(shape,p,map.notes,state.hands,style)+priorDelta;
+                    if (state.variant) state.cost+=changeCost;
+                    candidates.push_back(state);
+                }
             }
         }
         const double weight=i+1==plan.size() ? finalBalance : prefixBalance;
@@ -767,10 +811,10 @@ void OptimizeOrientations(const TaikoBeatmap& map,const std::vector<Phrase>& phr
         std::array<BeamTrace,beamWidth> trace{};
         for (const auto& candidate:candidates) {
             if (std::any_of(next.begin(),next.end(),[&](const auto& prior) {
-                    return (!outgoingTheme || prior.symmetry==candidate.symmetry) &&
+                    return (!outgoingTheme || prior.variant==candidate.variant) &&
                         SameFuture(prior.hands,candidate.hands);
                 })) continue;
-            trace[next.size()]={candidate.parent,candidate.symmetry};
+            trace[next.size()]={candidate.parent,candidate.variant};
             next.push_back(candidate);
             if (next.size()==beamWidth) break;
         }
@@ -781,7 +825,10 @@ void OptimizeOrientations(const TaikoBeatmap& map,const std::vector<Phrase>& phr
     std::size_t selected=0;
     for (std::size_t i=plan.size();i>0;--i) {
         const auto choice=history[i-1][selected];
-        for (auto& h:plan[i-1].played) h=Transform(h,choice.symmetry);
+        auto& phrase=plan[i-1];
+        const auto family=choice.variant/8;
+        if (family) phrase.played=std::move(phrase.alternatives[family-1].played);
+        for (auto& h:phrase.played) h=Transform(h,choice.variant%8);
         selected=choice.parent;
     }
 }
@@ -793,10 +840,10 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
     std::map<std::vector<int>,Motif> motifs;
     // Prefixes refer to stable std::map values. Store one representative to
     // preserve the common opening when a later phrase changes its ending.
-    std::map<std::vector<int>,const Motif*> prefixes;
+    std::map<std::vector<int>,Motif*> prefixes;
     TaikoMotifIndex motifIndex;
     taiko::AudioContextIndex audioIndex;
-    std::vector<const Motif*> references;
+    std::vector<Motif*> references;
     const auto phrases=AnalyzePhrases(map,options,audio,guide,motifs);
 
     Hands hands;
@@ -810,6 +857,9 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
             taiko::AudioContext{};
         auto& motif=motifs.at(p.tokens);
         Choice best;
+        std::vector<Choice> retained;
+        auto* alternatives=options.style==TaikoStyle::Musical &&
+            options.variation==TaikoVariation::Transform && motif.uses==1 ? &retained : nullptr;
         if (!motif.original.empty() && p.tokens.size()>=2) {
             const int preferred=motif.occurrences%8;
             const int symmetries=options.variation==TaikoVariation::Literal ? 1 : 8;
@@ -818,7 +868,7 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
                 Consider(motif.original,s,p,map.notes,hands,options.style,prior,best);
             }
         } else {
-            const Motif* related=nullptr;
+            Motif* related=nullptr;
             auto match=options.style==TaikoStyle::Musical ?
                 motifIndex.Find(p.onsets) : std::optional<TaikoMotifIndex::Match>{};
             double inheritanceWeight=2.0;
@@ -847,6 +897,7 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
                 const auto it=prefixes.find(prefix);
                 if (it!=prefixes.end()) { related=it->second; break; }
             }
+            if (related) related->reference=true;
             for (auto g:gestures) {
                 auto composed=Compose(g,p);
                 // Align the independent candidate to the reference modulo
@@ -882,12 +933,15 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
                         }
                     }
                     const double prior=deviation+GestureCost(base,g,p,map.notes,options.style,motif.fastest);
-                    for (int s=0;s<8;++s) Consider(base,s,p,map.notes,hands,options.style,prior,best);
+                    Choice candidate;
+                    for (int s=0;s<8;++s)
+                        Consider(base,s,p,map.notes,hands,options.style,prior,candidate);
+                    OfferChoice(std::move(candidate),best,alternatives);
                 }
             }
             if (options.style==TaikoStyle::Musical)
                 ConsiderComposition(p,map,audio,hands,motif,related,match ? &*match : nullptr,
-                                    prefix.size(),inheritanceWeight,best);
+                                    prefix.size(),inheritanceWeight,best,alternatives);
             motif.original=best.skeleton;
             if (options.style==TaikoStyle::Musical && p.onsets.size()>=4) {
                 motifIndex.Remember(p.onsets,references.size());
@@ -901,11 +955,18 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
         }
         ++motif.occurrences;
         hands=best.hands;
-        plan.push_back({std::move(best.played),std::move(best.skeleton)});
+        PlannedPhrase planned;
+        planned.motif=&motif;
+        for (auto& candidate:retained)
+            if (!EquivalentSkeleton(candidate,best))
+                planned.alternatives.push_back({std::move(candidate.played),candidate.prior-best.prior});
+        planned.played=std::move(best.played);
+        planned.skeleton=std::move(best.skeleton);
+        plan.push_back(std::move(planned));
         if (p.onsets.size()>=3) audioIndex.Remember(context,startMs,p.beatMs,phraseIndex);
     }
     if (options.variation==TaikoVariation::Transform)
-        OptimizeOrientations(map,phrases,options.style,plan);
+        OptimizePlan(map,phrases,options.style,plan);
 
     const TempoProjection projection(route,0);
     for (std::size_t i=0;i<phrases.size();++i)
