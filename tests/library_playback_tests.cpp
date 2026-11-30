@@ -91,6 +91,8 @@ int main() {
                 "CPU pitch decode produces reusable float PCM without audio output");
     ok &= Check(!app::DecodePitchAudio({},".wav",badError) && !badError.empty(),
                 "invalid pitch source fails before creating a stream");
+    fs::remove(pcmFile,ec);
+    if (ec) return 1;
     const auto audio=root/"song.wav";
     { std::ofstream out(audio,std::ios::binary); out<<"invalid wav"; }
     const auto chartPath=root/"easy.locus.json";
@@ -232,28 +234,46 @@ int main() {
     onlineSession.SetTestOrigin({0.0,0});
     const app::LibraryPlaybackContext onlineContext{
         onlineSong,onlinePath,onlineActive,onlineTitle,onlinePlayback,onlineJudge,onlineSession,onlineCustom};
+    // Local launch tests have their own transport and exact indexed path;
+    // never mutate the baseline for the independent online transaction.
     {
+        FakeBackend localBackend;
+        app::LocalMusic local(localBackend);
+        app::ChartPlayback clock(local);
+        core::Chart active=core::MakeDemoChart();
+        core::TurnJudge localJudge(active);
+        app::GameSession session(active,localJudge,demo,clock);
+        std::wstring path=difficulty.audioFile.wstring();
+        std::string title="previous";
+        bool custom=false;
+        const app::LibraryPlaybackContext ctx{local,path,active,title,clock,localJudge,session,custom};
+        ok &= Check(local.LoadFromFile(path),"local decoder fixture");
+        const auto source=local.EncodedSource();
+        const auto revision=local.SourceRevision();
         app::AsyncLibraryPlay loader;
-        ok &= Check(loader.Request(difficulty,1,onlineContext,error) &&
-            loader.Poll(&difficulty,1,onlineContext,0.0,error)==app::AsyncLibraryPlay::State::Pending,
+        ok &= Check(loader.Request(difficulty,1,ctx,error) &&
+            loader.Poll(&difficulty,1,ctx,0.0,error)==app::AsyncLibraryPlay::State::Pending,
             "launch stages disk work without replacing the live chart");
         loader.Cancel();
-        ok &= Check(loader.Poll(nullptr,1,onlineContext,0.0,error)==app::AsyncLibraryPlay::State::Idle &&
-            onlineTitle=="previous","cancel does not commit a prepared launch");
-        ok &= Check(loader.Request(difficulty,2,onlineContext,error),"latest request accepted");
+        ok &= Check(loader.Poll(nullptr,1,ctx,0.0,error)==app::AsyncLibraryPlay::State::Idle &&
+            title=="previous","cancel does not commit a prepared launch");
+        ok &= Check(loader.Request(difficulty,2,ctx,error),"latest request accepted");
         auto state=app::AsyncLibraryPlay::State::Pending;
         const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(5);
         while (state==app::AsyncLibraryPlay::State::Pending &&
                std::chrono::steady_clock::now()<until) {
-            state=loader.Poll(&difficulty,2,onlineContext,0.0,error);
+            state=loader.Poll(&difficulty,2,ctx,0.0,error);
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         ok &= Check(state==app::AsyncLibraryPlay::State::Activated &&
-            onlineTitle=="Selected difficulty" && onlineSong.EncodedSource()==previousSource,
+            title=="Selected difficulty" && custom && local.EncodedSource()==source &&
+            local.SourceRevision()==revision,
             "latest prepared chart commits using the already decoded audio");
-        // Restore the previous test context for the independent online checks.
-        onlineTitle="previous"; onlineCustom=false;
-        onlineSession.SetTestOrigin({0.0,0});
+        if (state!=app::AsyncLibraryPlay::State::Activated) std::cerr<<error<<'\n';
+        ok &= Check(loader.Request(difficulty,3,ctx,error,false,10) &&
+            loader.Poll(&difficulty,3,ctx,0.0,error,10)==app::AsyncLibraryPlay::State::Pending &&
+            loader.Poll(&difficulty,3,ctx,0.0,error,11)==app::AsyncLibraryPlay::State::Idle,
+            "disk mutation cancels a launch even before catalog revision advances");
     }
     backend.duration=3.010;
     ok &= Check(!app::ActivateOnlineDifficulty(*lease,onlineContext,1.0,error)&&

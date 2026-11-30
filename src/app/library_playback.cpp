@@ -18,14 +18,16 @@ namespace locus::app {
 namespace {
 void CommitDifficulty(core::LoadedChart prepared,const std::wstring& audioPath,
                       LocalMusic* replacement,const LibraryPlaybackContext& context,double now) {
-    if (replacement) {
-        context.song.SwapWith(*replacement);
-        context.loadedAudioPath = audioPath;
-    }
+    // Prepare all allocating metadata before transferring decoder ownership.
+    std::wstring path=audioPath;
+    context.playback.Configure(prepared.route.bpm,prepared.offsetSeconds,
+        prepared.route.tempoMap,prepared.route.ticksPerBeat);
+    // Stop the previous decoder, never the freshly adopted one.
+    context.song.Stop();
+    if (replacement) context.song.SwapWith(*replacement);
+    context.loadedAudioPath=std::move(path);
     context.activeChart = std::move(prepared.route);
     context.chartTitle = std::move(prepared.title);
-    context.playback.Configure(context.activeChart.bpm, prepared.offsetSeconds,
-        context.activeChart.tempoMap, context.activeChart.ticksPerBeat);
     context.playback.SetSpeed(1.0, now);
     context.session.ClearTestOrigin();
     context.judge.SetOffsetSeconds(prepared.offsetSeconds);
@@ -50,7 +52,7 @@ bool PrepareLibraryDifficulty(const LibraryChart& selected, double audioDuration
 
 bool RequiresLibraryAudioLoad(const LibraryChart& selected,
                               const std::wstring& loadedAudioPath,
-                              bool audioReady) noexcept {
+                              bool audioReady) {
     return !audioReady || loadedAudioPath != selected.audioFile.wstring();
 }
 
@@ -99,8 +101,8 @@ bool ActivateLibraryDifficulty(const LibraryChart& selected,
     return true;
 }
 
-bool AsyncLibraryPlay::Matches(const LibraryChart* selected,std::uint64_t revision) const {
-    return desired_ && selected && desired_->revision==revision &&
+bool AsyncLibraryPlay::Matches(const LibraryChart* selected,std::uint64_t revision,std::uint64_t diskEpoch) const {
+    return desired_ && selected && desired_->revision==revision && desired_->diskEpoch==diskEpoch &&
         selected->file==desired_->chart.file &&
         selected->gameplayRevision==desired_->chart.gameplayRevision;
 }
@@ -111,16 +113,16 @@ void AsyncLibraryPlay::Cancel() noexcept {
 }
 
 bool AsyncLibraryPlay::Request(const LibraryChart& selected,std::uint64_t revision,
-        const LibraryPlaybackContext& context,std::string& error,bool preservePitch) {
+        const LibraryPlaybackContext& context,std::string& error,bool preservePitch,std::uint64_t diskEpoch) {
     if (!selected.HasPayload() || selected.audioFile.empty()) {
         error="Selected difficulty has no validated chart data or audio.";
         return false;
     }
     const bool pitch=preservePitch && context.song.Backend().SupportsPitchPreserving();
-    if (Matches(&selected,revision) && desired_->pitch==pitch) { error.clear(); return true; }
+    if (Matches(&selected,revision,diskEpoch) && desired_->pitch==pitch) { error.clear(); return true; }
     Cancel();
     try {
-        desired_=RequestData{selected,revision,{}};
+        desired_=RequestData{selected,revision,diskEpoch,{}};
         if (!RequiresLibraryAudioLoad(selected,context.loadedAudioPath,context.song.Ready()))
             desired_->audio=context.song.EncodedSource();
         desired_->pitch=pitch;
@@ -131,8 +133,8 @@ bool AsyncLibraryPlay::Request(const LibraryChart& selected,std::uint64_t revisi
 }
 
 AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
-        std::uint64_t revision,const LibraryPlaybackContext& context,double now,std::string& error) {
-    if (!Matches(selected,revision)) Cancel();
+        std::uint64_t revision,const LibraryPlaybackContext& context,double now,std::string& error,std::uint64_t diskEpoch) {
+    if (!Matches(selected,revision,diskEpoch)) Cancel();
     if (worker_.valid() && worker_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
         const bool current=desired_ && cancel_ && !cancel_->load(std::memory_order_relaxed);
         Outcome outcome;

@@ -39,7 +39,7 @@ bool PrepareLibraryDifficulty(const LibraryChart& selected, double audioDuration
 // Paths must identify this difficulty's revision, not the logical song folder.
 bool RequiresLibraryAudioLoad(const LibraryChart& selected,
                               const std::wstring& loadedAudioPath,
-                              bool audioReady) noexcept;
+                              bool audioReady);
 
 struct ReplayLaunchValidation {
     const RunResult& result;
@@ -61,14 +61,15 @@ public:
     ~AsyncLibraryPlay() { Cancel(); }
     bool Request(const LibraryChart& selected,std::uint64_t revision,
                  const LibraryPlaybackContext& context,std::string& error,
-                 bool preservePitch=false);
+                 bool preservePitch=false,std::uint64_t diskEpoch=0);
     State Poll(const LibraryChart* selected,std::uint64_t revision,
-               const LibraryPlaybackContext& context,double now,std::string& error);
+               const LibraryPlaybackContext& context,double now,std::string& error,
+               std::uint64_t diskEpoch=0);
     void Cancel() noexcept;
 private:
     struct RequestData {
         LibraryChart chart;
-        std::uint64_t revision=0;
+        std::uint64_t revision=0,diskEpoch=0;
         std::shared_ptr<const EncodedMusicSource> audio;
         bool pitch=false, decodePitch=false;
     };
@@ -81,7 +82,7 @@ private:
     std::optional<RequestData> desired_;
     std::shared_ptr<std::atomic<bool>> cancel_;
     std::future<Outcome> worker_;
-    bool Matches(const LibraryChart* selected,std::uint64_t revision) const;
+    bool Matches(const LibraryChart* selected,std::uint64_t revision,std::uint64_t diskEpoch) const;
 };
 
 // Use only with an owned prepared revision lease. Caller retains the lease

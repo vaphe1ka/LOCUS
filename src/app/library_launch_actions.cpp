@@ -79,7 +79,7 @@ bool LaunchLibrarySelection(const LibraryLaunchContext& ctx,
             };
             const auto rate=ctx.ui.mods.RatePercent();
             const bool stretch=rate!=100 && !ctx.ui.mods.PitchFollowsRate(rate);
-            if (!preparation.Request(selected,ctx.library.Revision(),playback,ctx.error,stretch))
+            if (!preparation.Request(selected,ctx.library.Revision(),playback,ctx.error,stretch,ctx.library.DiskMutationEpoch()))
                 ctx.ui.notice = "PLAY FAILED: " + ctx.error;
             else ctx.ui.notice = "PREPARING CHART...";
             return false;

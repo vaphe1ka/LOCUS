@@ -829,7 +829,7 @@ int main(int argc, char** argv) try {
             const locus::app::LibraryPlaybackContext playback{
                 localSong,loadedAudioPath,activeChart,chartTitle,chartPlayback,judge,gameSession,customChart};
             const auto result=libraryPlay.Poll(canLaunch?libraryUi.Selected(library):nullptr,
-                library.Revision(),playback,now,musicError);
+                library.Revision(),playback,now,musicError,library.DiskMutationEpoch());
             if (result==locus::app::AsyncLibraryPlay::State::Activated) {
                 gameSession.SetMods(libraryUi.mods);
                 loadedNewChart=true;
