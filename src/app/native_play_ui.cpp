@@ -321,6 +321,8 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
     } else if (action == "library-sort") {
         auto& sort=currentUi_->filter.sort;
         sort=static_cast<LibrarySort>((static_cast<int>(sort)+1)%6);
+        if (sort==LibrarySort::Difficulty || sort==LibrarySort::DifficultyName)
+            currentUi_->filter.chartsOnly=true;
     } else if (action == "library-view") {
         auto& filter=currentUi_->filter;
         const bool flat=filter.Flat();
@@ -411,7 +413,7 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
     const auto metric = [&](double core::ChartDifficulty::* field) {
         return rating ? Rating((*rating).*field) : std::string("--");
     };
-    SetText("difficulty-label",ui.modsOpen?"DIFFICULTY / APPLY ON CLOSE":ui.ratings.pending?"BASE / CALCULATING MODS":summary=="NM"?"DIFFICULTY V4":"DIFFICULTY / "+summary);
+    SetText("difficulty-label",ui.modsOpen?"DIFFICULTY / APPLY ON CLOSE":ui.ratings.pending?"CALCULATING MODS / PREVIOUS RATING":summary=="NM"?"DIFFICULTY V4":"DIFFICULTY / "+summary);
     // Initial library-index telemetry is not a user-facing notification.
     SetText("notice", ui.notice.rfind("LIBRARY:", 0) == 0
         ? "" : ui.notice);
@@ -575,7 +577,7 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
     SyncFilterControls(ui);
     const bool ratingChanged=ratingWorker_.Sync(library,ui);
     if (ratingChanged || !lastSummaryKey_) {
-        SetText("library-rating-status",ui.ratings.pending?"CALCULATING ALL CHARTS — BASE RATINGS TEMPORARILY":
+        SetText("library-rating-status",ui.ratings.pending?"CALCULATING ALL CHARTS — PREVIOUS RATINGS":
             ui.ratings.failed?std::to_string(ui.ratings.failed)+" RATINGS UNAVAILABLE — RESCAN":ui.ratings.modified?"MODDED DIFFICULTY":"BASE DIFFICULTY");
     }
     const bool hasSelection=ui.ReconcileFilteredSelection(library);

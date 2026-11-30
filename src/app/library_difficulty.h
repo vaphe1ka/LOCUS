@@ -27,6 +27,7 @@ struct DifficultyModifiers {
 // complete matching catalog/modifier results are published on the owner thread.
 class LibraryDifficultyWorker final {
 public:
+    ~LibraryDifficultyWorker();
     bool Sync(const SongLibrary& library,SongSelectUi& ui);
 
 private:

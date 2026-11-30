@@ -39,6 +39,11 @@ std::optional<core::ChartDifficulty> SongSelectUi::SelectedDifficulty(const Song
     return Calculate(Selected(songs),selectedSong==0,modifiers);
 }
 
+LibraryDifficultyWorker::~LibraryDifficultyWorker() {
+    // Destruction may join, but never drain an entire obsolete catalog.
+    if (cancel_) cancel_->store(true,std::memory_order_relaxed);
+}
+
 bool LibraryDifficultyWorker::Sync(const SongLibrary& library,SongSelectUi& ui) {
     if (ui.modsOpen) return false;
     const auto modifiers=DifficultyModifiers::From(ui.mods);
@@ -48,13 +53,20 @@ bool LibraryDifficultyWorker::Sync(const SongLibrary& library,SongSelectUi& ui) 
     if (changed) {
         desired_=key;
         if (cancel_) cancel_->store(true,std::memory_order_relaxed);
+        // Keep the last complete publication while a new batch runs.
+        // Its sort/filter order remains stable until a complete replacement
+        // arrives. Never retain indices across a catalog revision.
+        const bool sameCatalog=ui.ratings.source==&library &&
+            ui.ratings.catalogRevision==library.Revision();
+        if (!sameCatalog || modifiers.IsBase()) {
+            ui.ratings.values.clear();
+            ui.ratings.modified=false;
+            ui.ratings.failed=0;
+            ++ui.ratings.generation;
+        }
         ui.ratings.source=&library;
         ui.ratings.catalogRevision=library.Revision();
-        ui.ratings.modified=!modifiers.IsBase();
         ui.ratings.pending=!modifiers.IsBase();
-        ui.ratings.values.clear();
-        ui.ratings.failed=0;
-        ++ui.ratings.generation;
         published_.reset();
     }
     if (worker_.valid() && worker_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
@@ -67,6 +79,7 @@ bool LibraryDifficultyWorker::Sync(const SongLibrary& library,SongSelectUi& ui) 
         if (valid && !modifiers.IsBase()) {
             ui.ratings.values=std::move(outcome.values);
             ui.ratings.failed=outcome.failed;
+            ui.ratings.modified=true;
             ui.ratings.pending=false;
             published_=key;
             ++ui.ratings.generation;
@@ -91,6 +104,7 @@ bool LibraryDifficultyWorker::Sync(const SongLibrary& library,SongSelectUi& ui) 
                 catch (...) { values.push_back(std::nullopt); }
                 if (!values.back()) ++outcome.failed;
             };
+            if (stop->load(std::memory_order_relaxed)) return outcome;
             add(outcome.values[0],nullptr,true);
             for (std::size_t i=0;i<records.size();++i) {
                 auto& values=outcome.values[i+1];
@@ -107,6 +121,8 @@ bool LibraryDifficultyWorker::Sync(const SongLibrary& library,SongSelectUi& ui) 
         cancel_.reset();
         published_=key;
         ui.ratings.pending=false;
+        ui.ratings.modified=true;
+        ui.ratings.values.clear();
         ui.ratings.failed=library.ChartCount()+1;
         ++ui.ratings.generation;
         return true;

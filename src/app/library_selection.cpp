@@ -19,13 +19,13 @@ void AppendSearchField(std::string& key, const std::string& field) {
 
 const core::ChartDifficulty* LibraryRatings::Find(const SongLibrary& library,int song,int chart) const {
     if (song<0 || chart<0) return nullptr;
-    if (source==&library && catalogRevision==library.Revision() && modified && !pending) {
+    if (source==&library && catalogRevision==library.Revision() && modified) {
         if (static_cast<std::size_t>(song)>=values.size() ||
             static_cast<std::size_t>(chart)>=values[static_cast<std::size_t>(song)].size()) return nullptr;
         const auto& value=values[static_cast<std::size_t>(song)][static_cast<std::size_t>(chart)];
         return value?&*value:nullptr;
     }
-    // Base values are explicitly provisional while a batch is pending.
+    // Use the indexed base rating when no compatible publication exists.
     if (song==0) return chart==0?&DemoChartDifficulty():nullptr;
     if (static_cast<std::size_t>(song)>library.Songs().size()) return nullptr;
     const auto& charts=library.Songs()[static_cast<std::size_t>(song-1)].charts;

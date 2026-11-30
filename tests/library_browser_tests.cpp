@@ -168,6 +168,17 @@ int main() {
         ok &= Check(!filtered.empty() && std::all_of(filtered.begin(),filtered.end(),
                     [&](const auto& row){return value(row)==bound;}),
                     "difficulty bounds use modified values");
+        const auto generation=selected.ratings.generation;
+        selected.modsOpen=true;
+        selected.mods.SetRatePercent(125);
+        worker.Sync(library,selected);
+        ok &= Check(!selected.ratings.pending && selected.ratings.generation==generation,
+                    "opening mods retains the previous complete rating publication");
+        selected.modsOpen=false;
+        worker.Sync(library,selected);
+        ok &= Check(selected.ratings.pending && selected.ratings.modified &&
+                    selected.ratings.generation==generation,
+                    "pending batch leaves previous sort and filter generation intact");
         selected.mods.SetRatePercent(100);
         worker.Sync(library,selected);
         ok &= Check(!selected.ratings.pending && !selected.ratings.modified &&
@@ -609,6 +620,37 @@ int main() {
                 ui.Selected(library) && ui.Selected(library)->file == selectedFile &&
                 ui.selectedChart == 1,
                 "refresh preserves identity when a new song reorders the list");
+    {
+        SongSelectUi flat;
+        flat.filter.sort=LibrarySort::Difficulty;
+        // A controlled publication deliberately interleaves charts of two
+        // real installed sets; this cannot pass a pack-maximum sort.
+        flat.ratings.source=&library;
+        flat.ratings.catalogRevision=library.Revision();
+        flat.ratings.modified=true;
+        flat.ratings.generation=1;
+        auto rating=[](double stars) {
+            locus::core::ChartDifficulty result;
+            result.overall=stars;
+            return std::optional<locus::core::ChartDifficulty>(result);
+        };
+        flat.ratings.values={{rating(4)},{rating(2)},{rating(1),rating(3)}};
+        const auto& rows=LibraryTreeRows(library,flat);
+        ok &= Check(rows.size()==4 && rows[0].song==2 && rows[0].chart==0 &&
+                    rows[1].song==1 && rows[1].chart==0 &&
+                    rows[2].song==2 && rows[2].chart==1 &&
+                    rows[3].song==0,
+                    "global sorting interleaves difficulties from separate installed sets");
+        flat.ratings.values[2][0].reset();
+        ++flat.ratings.generation;
+        flat.filter.descending=true;
+        const auto& descending=LibraryTreeRows(library,flat);
+        ok &= Check(descending.size()==4 && descending.back().song==2 &&
+                    descending.back().chart==0,"unknown ratings sort last even descending");
+        flat.filter.minimumDifficulty=0;
+        const auto& known=LibraryTreeRows(library,flat);
+        ok &= Check(known.size()==3,"unknown ratings are excluded by difficulty bounds");
+    }
 
 
     // File workflows can now be exercised without the game's main loop,

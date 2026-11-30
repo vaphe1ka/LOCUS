@@ -189,14 +189,15 @@ and ascending/descending order by title, artist, mapper, difficulty, chart name 
 preserve virtualization independently of sorting. A Song Set click chooses
 its first visible difficulty; keyboard navigation skips parent rows. Hold an
 arrow for repeated movement or drag the list with the right mouse button.
-The selected chart row, summary and modifier panel share the exact modified
-rating; catalog sorting/filter bounds use the complete modified publication.
+Every chart row and the selected summary share the exact modified ratings;
+catalog sorting/filter bounds use the complete modified publication.
 
 Closing MODS schedules one asynchronous catalog-wide batch using compact
 catalog records and one chart payload at a time. Superseded batches cancel
 between charts; complete results publish only for the current catalog and
-modifier identity. Base ratings remain immediate and explicitly provisional
-while the modified batch is pending.
+modifier identity. The previous complete rating publication (or indexed base ratings) remains
+visible while a new batch is pending; its sort/filter order is retained until
+publication. Returning to base rate is immediate.
 
 PLAY also supports left-button drag scrolling: a small motion remains a tap,
 a pan captures the gesture through release, and the real native scrollbar

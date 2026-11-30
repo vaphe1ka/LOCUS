@@ -159,7 +159,7 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         std::ostringstream expectedStars;
         if (expectedRating) expectedStars<<"★ "<<std::fixed<<std::setprecision(1)<<expectedRating->overall;
         const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(3);
-        while (modRating && modRating->GetInnerRML()!=expectedStars.str() &&
+        while ((selection.ratings.pending || (modRating && modRating->GetInnerRML()!=expectedStars.str())) &&
                std::chrono::steady_clock::now()<deadline) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             presenter.Sync();
