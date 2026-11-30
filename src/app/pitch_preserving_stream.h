@@ -6,9 +6,23 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <memory>
 #include <vector>
 
 namespace locus::app {
+
+// Immutable CPU-owned PCM; its lifetime is independent of the audio device.
+// Decoding and WaveFormat are CPU operations and may run on a worker.
+struct PreparedPitchAudio {
+    Wave wave{};
+    double decodeMilliseconds=0;
+    PreparedPitchAudio()=default;
+    PreparedPitchAudio(const PreparedPitchAudio&)=delete;
+    PreparedPitchAudio& operator=(const PreparedPitchAudio&)=delete;
+    ~PreparedPitchAudio() { if (wave.data) UnloadWave(wave); }
+};
+std::shared_ptr<const PreparedPitchAudio> DecodePitchAudio(
+    const std::vector<std::uint8_t>& encoded,const char* extension,std::string& error);
 
 // Editor/listener transport at practice rates. Raylib's SetMusicPitch changes
 // both tempo and pitch; SoundTouch changes tempo only. PCM is decoded lazily
@@ -23,6 +37,7 @@ public:
 
     bool Load(const std::vector<std::uint8_t>& encoded,
               const char* extension, std::string& error);
+    bool LoadPrepared(std::shared_ptr<const PreparedPitchAudio> pcm,std::string& error);
     void StartAt(double songSeconds, double tempo, float volume);
     void Pause();
     void Resume();
@@ -34,8 +49,8 @@ public:
     bool Playing() const noexcept { return playing_; }
     // Retained decoded PCM, not transient decoder memory or process RSS.
     std::size_t DecodedPcmBytes() const noexcept {
-        return static_cast<std::size_t>(decoded_.frameCount) *
-            decoded_.channels * sizeof(float);
+        return decoded_?static_cast<std::size_t>(decoded_->wave.frameCount) *
+            decoded_->wave.channels * sizeof(float):0;
     }
     double DecodeMilliseconds() const noexcept { return decodeMilliseconds_; }
 private:
@@ -48,7 +63,7 @@ private:
     // Raylib's Wave already owns converted float PCM. Retain that buffer
     // directly: LoadWaveSamples() plus vector::assign() previously created
     // TWO additional full-length PCM copies at first slowdown.
-    Wave decoded_{};
+    std::shared_ptr<const PreparedPitchAudio> decoded_;
     std::vector<float> output_;
     std::size_t cursorFrames_ = 0;
     unsigned sampleRate_ = 0;

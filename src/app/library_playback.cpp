@@ -4,6 +4,7 @@
 #include "app/chart_playback.h"
 #include "app/game_session.h"
 #include "app/local_music.h"
+#include "app/pitch_preserving_stream.h"
 #include "app/run_results.h"
 #include "core/chart_revision.h"
 #include "core/chart_json.h"
@@ -110,17 +111,20 @@ void AsyncLibraryPlay::Cancel() noexcept {
 }
 
 bool AsyncLibraryPlay::Request(const LibraryChart& selected,std::uint64_t revision,
-        const LibraryPlaybackContext& context,std::string& error) {
+        const LibraryPlaybackContext& context,std::string& error,bool preservePitch) {
     if (!selected.HasPayload() || selected.audioFile.empty()) {
         error="Selected difficulty has no validated chart data or audio.";
         return false;
     }
-    if (Matches(&selected,revision)) { error.clear(); return true; }
+    const bool pitch=preservePitch && context.song.Backend().SupportsPitchPreserving();
+    if (Matches(&selected,revision) && desired_->pitch==pitch) { error.clear(); return true; }
     Cancel();
     try {
         desired_=RequestData{selected,revision,{}};
         if (!RequiresLibraryAudioLoad(selected,context.loadedAudioPath,context.song.Ready()))
             desired_->audio=context.song.EncodedSource();
+        desired_->pitch=pitch;
+        desired_->decodePitch=pitch && !(desired_->audio && context.song.PitchPrepared());
         error.clear();
         return true;
     } catch (const std::exception& e) { Cancel(); error=e.what(); return false; }
@@ -138,6 +142,7 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
         cancel_.reset();
         if (current) {
             const auto path=desired_->chart.audioFile.wstring();
+            const bool pitch=desired_->pitch;
             desired_.reset();
             try {
                 if (!outcome.error.empty() || !outcome.audio) {
@@ -156,6 +161,8 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
                 }
                 const double duration=reuse?context.song.DurationSeconds():replacement.DurationSeconds();
                 if (!core::PrepareChartForSong(outcome.chart,duration,error)) return State::Failed;
+                auto& target=reuse?context.song:replacement;
+                if (pitch && !target.AdoptPreparedPitch(std::move(outcome.pcm),error)) return State::Failed;
                 CommitDifficulty(std::move(outcome.chart),path,reuse?nullptr:&replacement,context,now);
                 error.clear();
                 return State::Activated;
@@ -174,6 +181,8 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
                 if (stop->load(std::memory_order_relaxed)) return outcome;
                 outcome.audio=request.audio?request.audio:
                     ReadEncodedMusic(request.chart.audioFile.wstring(),outcome.error,stop.get());
+                if (request.decodePitch && outcome.audio && !stop->load(std::memory_order_relaxed))
+                    outcome.pcm=DecodePitchAudio(outcome.audio->bytes,outcome.audio->format.c_str(),outcome.error);
                 return outcome;
             });
         } catch (const std::exception& e) { Cancel(); error=e.what(); return State::Failed; }

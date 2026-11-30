@@ -10,6 +10,7 @@
 
 namespace locus::app {
 class PitchPreservingStream;
+struct PreparedPitchAudio;
 enum class MusicRateMode { PreservePitch, FollowPitch };
 
 // Device and decoder boundary: tests provide in-memory sound output while
@@ -65,6 +66,8 @@ public:
     bool LoadFromFile(const std::wstring& path);
     // Owner-thread decoder adoption; the source is immutable and already read.
     bool LoadPrepared(const std::wstring& path,std::shared_ptr<const EncodedMusicSource> source);
+    bool PitchPrepared() const noexcept;
+    bool AdoptPreparedPitch(std::shared_ptr<const PreparedPitchAudio> pcm,std::string& error);
     void Start(double monotonicSeconds);
     // Play from a real WAV/MP3 position; the visual clock follows that position.
     void StartAt(double monotonicSeconds, double audioSeconds);

@@ -12,6 +12,7 @@ namespace locus::core { class TurnJudge; struct ReplayTrace; }
 namespace locus::app {
 class LocalMusic;
 struct EncodedMusicSource;
+struct PreparedPitchAudio;
 class ChartPlayback;
 class GameSession;
 struct RunResult;
@@ -59,7 +60,8 @@ public:
     enum class State { Idle, Pending, Activated, Failed };
     ~AsyncLibraryPlay() { Cancel(); }
     bool Request(const LibraryChart& selected,std::uint64_t revision,
-                 const LibraryPlaybackContext& context,std::string& error);
+                 const LibraryPlaybackContext& context,std::string& error,
+                 bool preservePitch=false);
     State Poll(const LibraryChart* selected,std::uint64_t revision,
                const LibraryPlaybackContext& context,double now,std::string& error);
     void Cancel() noexcept;
@@ -68,10 +70,12 @@ private:
         LibraryChart chart;
         std::uint64_t revision=0;
         std::shared_ptr<const EncodedMusicSource> audio;
+        bool pitch=false, decodePitch=false;
     };
     struct Outcome {
         core::LoadedChart chart;
         std::shared_ptr<const EncodedMusicSource> audio;
+        std::shared_ptr<const PreparedPitchAudio> pcm;
         std::string error;
     };
     std::optional<RequestData> desired_;

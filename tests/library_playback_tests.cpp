@@ -6,6 +6,8 @@
 #include "app/demo_transport.h"
 #include "app/game_session.h"
 #include "app/local_music.h"
+#include "app/pitch_preserving_stream.h"
+#include "song_fixture.h"
 #include "app/chart_file.h"
 #include "app/song_set_storage.h"
 #include "app/song_timing.h"
@@ -79,6 +81,16 @@ int main() {
     fs::create_directories(root,ec);
     if (ec) return 1;
     struct Cleanup { fs::path root; ~Cleanup() { std::error_code e; fs::remove_all(root,e); } } cleanup{root};
+    // CPU PCM preparation must not require a physical output device.
+    const auto pcmFile=root/"pitch-fixture.wav";
+    ok &= Check(test::WriteSilentWav(pcmFile),"PCM fixture");
+    auto encoded=app::ReadEncodedMusic(pcmFile.wstring(),badError);
+    auto pcm=encoded?app::DecodePitchAudio(encoded->bytes,encoded->format.c_str(),badError):nullptr;
+    ok &= Check(pcm && pcm->wave.data && pcm->wave.frameCount>0 &&
+                pcm->wave.sampleSize==32 && pcm->wave.channels<=2,
+                "CPU pitch decode produces reusable float PCM without audio output");
+    ok &= Check(!app::DecodePitchAudio({},".wav",badError) && !badError.empty(),
+                "invalid pitch source fails before creating a stream");
     const auto audio=root/"song.wav";
     { std::ofstream out(audio,std::ios::binary); out<<"invalid wav"; }
     const auto chartPath=root/"easy.locus.json";

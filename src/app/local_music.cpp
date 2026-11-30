@@ -159,6 +159,22 @@ bool LocalMusic::LoadPrepared(const std::wstring& path,std::shared_ptr<const Enc
     return true;
 }
 
+bool LocalMusic::PitchPrepared() const noexcept {
+    return stretch_ && stretch_->Ready();
+}
+
+bool LocalMusic::AdoptPreparedPitch(std::shared_ptr<const PreparedPitchAudio> pcm,std::string& error) {
+    if (PitchPrepared()) { error.clear(); return true; }
+    if (!ready_ || !backend_->SupportsPitchPreserving()) {
+        error="Pitch-preserving output is unavailable.";
+        return false;
+    }
+    auto candidate=std::make_unique<PitchPreservingStream>();
+    if (!candidate->LoadPrepared(std::move(pcm),error)) return false;
+    stretch_=std::move(candidate);
+    return true;
+}
+
 void LocalMusic::Start(double monotonicSeconds) {
     StartAt(monotonicSeconds, 0.0);
 }
