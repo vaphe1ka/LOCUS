@@ -1,4 +1,5 @@
 #include "app/session_transition.h"
+#include "app/app_runtime_policy.h"
 #include "app/play_screen_actions.h"
 #include "app/play_intro_skip.h"
 #include "app/play_outro_transition.h"
@@ -25,6 +26,67 @@ int main() {
     using namespace locus;
     using app::Screen;
     bool ok = true;
+    // The production input guards must preserve modal priority and origin.
+    {
+        app::FrameInput input;
+        app::EditorUiState ui;
+        ui.comparisonPickerOpen=true;
+        input.backPressed=input.editorSave=input.editorTest=input.closeRequested=true;
+        input.requestedScreen=Screen::Home;
+        app::GuardEditorNavigation(input,ui,true);
+        ok &= Check(input.closeRequested && !input.backPressed && !input.editorSave &&
+            !input.editorTest && !input.requestedScreen && ui.tab==app::EditorTab::Route,
+            "comparison owns shortcuts, native close survives");
+        ui.comparisonPickerOpen=false;
+        ui.active=app::EditorField::Title;
+        input=app::FrameInput{};input.homePressed=input.editorOpen=input.closeRequested=true;
+        app::GuardEditorNavigation(input,ui,true);
+        ok &= Check(input.closeRequested && !input.homePressed && !input.editorOpen,
+            "focused text owns navigation and file shortcuts");
+        ui.active=app::EditorField::None;ui.rateDropdownOpen=true;
+        input=app::FrameInput{};input.backPressed=true;
+        app::GuardEditorNavigation(input,ui,false);
+        ok &= Check(input.backPressed && ui.tab==app::EditorTab::Route,"pending modal owns Back");
+        app::GuardEditorNavigation(input,ui,true);
+        ok &= Check(!input.backPressed && ui.tab==app::EditorTab::Set && !ui.rateDropdownOpen,
+            "Back goes to Song Setup");
+    }
+    {
+        app::AppState state;state.screen=Screen::Play;
+        app::FrameInput input;input.restartPressed=true;
+        bool watch=false;
+        app::GuardAttemptNavigation(state.screen,true,false,false,input,watch);
+        ok &= Check(!input.restartPressed && input.leaveRequested,"online restart requests leave");
+        app::UpdateState(state,input,false);
+        ok &= Check(state.levelExitConfirmation && state.screen==Screen::Play,"online restart is modal");
+        input=app::FrameInput{};input.levelExitCanceled=true;
+        app::GuardAttemptNavigation(state.screen,true,false,true,input,watch);
+        app::UpdateState(state,input,false);
+        ok &= Check(!state.levelExitConfirmation && state.screen==Screen::Play,"cancel keeps attempt");
+        input=app::FrameInput{};input.requestedScreen=Screen::Editor;
+        app::GuardAttemptNavigation(state.screen,true,false,false,input,watch);
+        ok &= Check(!input.requestedScreen,"online cannot directly enter editor");
+        input=app::FrameInput{};input.restartPressed=true;input.closeRequested=true;
+        app::GuardAttemptNavigation(state.screen,true,false,false,input,watch);
+        ok &= Check(input.closeRequested && !input.leaveRequested && !input.restartPressed,
+            "native close wins online restart");
+        input=app::FrameInput{};input.levelExitConfirmed=true;
+        app::GuardAttemptNavigation(Screen::Play,true,false,true,input,watch);
+        ok &= Check(input.requestedScreen==Screen::Online,"confirmed online exit goes to catalog");
+        input=app::FrameInput{};input.levelExitConfirmed=true;
+        app::GuardAttemptNavigation(Screen::Play,false,true,true,input,watch);
+        ok &= Check(input.requestedScreen==Screen::Editor,"TEST returns to editor");
+        input=app::FrameInput{};watch=true;
+        app::GuardAttemptNavigation(Screen::Results,true,false,false,input,watch);
+        ok &= Check(!watch && !input.requestedScreen,"standalone online watch is rejected");
+        input.startPressed=true;watch=true;
+        app::GuardAttemptNavigation(Screen::Results,true,false,false,input,watch);
+        ok &= Check(!watch && !input.startPressed && input.requestedScreen==Screen::Online,
+            "online result retry needs new authorization");
+        input=app::FrameInput{};input.restartPressed=true;watch=true;
+        app::GuardAttemptNavigation(Screen::Results,false,false,false,input,watch);
+        ok &= Check(input.restartPressed && watch && !input.requestedScreen,"local replay/restart unchanged");
+    }
     // Only forward skip while in an unmapped intro; a 4/4 whole-measure
     // lead must be at least one second, and note timeMs beats cached ticks.
     core::Chart intro;

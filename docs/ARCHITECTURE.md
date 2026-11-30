@@ -22,6 +22,7 @@ pre-release; incompatible changes are allowed but must be called out.
 | Screen controllers | Play, editor, library, skin and modal commands | Other screens' storage or render internals |
 | `OnlineScreenController` | Catalog command dispatch, signed-in entry, cancellation on exit, launch feedback and attempt-result presentation | Credentials, HTTP transport, RmlUi elements or gameplay activation |
 | `OnlineAttemptSession` | Main-thread ownership of the authorized prepared-map lease, transactional activation callback, one-shot replay capture, owner-bound result and lease return | HTTP, rendering, navigation or audio device internals |
+| `app_runtime_policy` | Exclusive editor input and attempt-origin navigation rules, independent of platform polling | Widget coordinates, account credentials or disk writes |
 | `main.cpp` | Stable resource lifetime and cross-screen composition | Another all-purpose service layer |
 
 Play: physical input → `GameSession`/`TurnJudge` → read-only

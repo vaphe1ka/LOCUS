@@ -749,49 +749,11 @@ int main(int argc, char** argv) try {
                 locus::app::EditorVirtualMouse(GetMousePosition(), GetScreenWidth(),
                                                GetScreenHeight()), blurNow);
         }
-        // Comparison popup owns ALL actions until it closes. Global
-        // file/Back shortcuts are decoded before EditorSetController sees
-        // the click, so suppress them here too. Otherwise clicking outside
-        // the popup could accidentally save, replace or leave the draft.
-        if (state.screen == Screen::Editor &&
-            editorUi.tab == locus::app::EditorTab::Route &&
-            editorUi.comparisonPickerOpen) {
-            input.backPressed = false;
-            input.homePressed = false;
-            input.editorNew = false;
-            input.editorOpen = false;
-            input.editorSave = false;
-            input.editorSaveAs = false;
-            input.chooseMusicPressed = false;
-            input.editorTest = false;
-            input.requestedScreen.reset();
-        }
-        // Typing into a field cannot simultaneously leave the editor or
-        // trigger a file dialog, shortcut, heading rotation, or Test Play.
-        if (state.screen == Screen::Editor && editorUi.EditingText()) {
-            input.homePressed = false;
-            input.backPressed = false;
-            // An OS window-close request must still show confirmation,
-            // even when a chart text field currently has focus.
-            input.requestedScreen.reset();
-            input.editorNew = false;
-            input.editorOpen = false;
-            input.editorSave = false;
-            input.editorSaveAs = false;
-            input.chooseMusicPressed = false;
-            input.editorTest = false;
-        }
-        if (state.screen == Screen::Editor && input.backPressed &&
-            !input.closeRequested && !state.quitConfirmation && !wasQuitConfirmation &&
-            editorUi.tab == locus::app::EditorTab::Route &&
-            !editorUi.EditingText() && !editorSet.HasPending() &&
-            editorFiles.PendingClose().empty() &&
-            editorDiscard.Pending() == locus::app::EditorPending::None) {
-            editorUi.tab = locus::app::EditorTab::Set;
-            editorUi.comparisonPickerOpen = false;
-            editorUi.rateDropdownOpen = false;
-            input = FrameInput{};
-        }
+        if (state.screen==Screen::Editor)
+            locus::app::GuardEditorNavigation(input,editorUi,
+                !state.quitConfirmation && !wasQuitConfirmation &&
+                !editorSet.HasPending() && editorFiles.PendingClose().empty() &&
+                editorDiscard.Pending()==locus::app::EditorPending::None);
         const bool editorModalClick = state.screen == Screen::Editor &&
             !nativeEditorConfirmation && confirmation.visible &&
             IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
@@ -939,25 +901,8 @@ int main(int argc, char** argv) try {
                 persistSettings();
             }
         }
-        // Online attempts are one-shot: no local restart/replay/edit path.
-        // Retrying means returning to the catalog and obtaining a new attempt.
-        if(onlineRun && previousScreen==Screen::Play) {
-            if(input.restartPressed||(input.requestedScreen&&*input.requestedScreen==Screen::Play)) {
-                input.restartPressed=false;input.requestedScreen.reset();
-                if(!wasAnyModal&&!input.closeRequested)input.leaveRequested=true;
-            }
-            if(input.levelExitConfirmed)input.requestedScreen=Screen::Online;
-            else if(input.requestedScreen)input.requestedScreen.reset();
-        } else if(onlineRun && previousScreen==Screen::Results) {
-            if(input.startPressed||input.restartPressed||input.openEditorPressed||input.backPressed||
-                input.homePressed||input.requestedScreen) {
-                input.requestedScreen=Screen::Online;
-                input.startPressed=input.restartPressed=input.openEditorPressed=false;
-                menuEvents.watchReplay=false;
-            }
-        }
-        if (input.levelExitConfirmed && playCameFromEditor)
-            input.requestedScreen = Screen::Editor;
+        locus::app::GuardAttemptNavigation(previousScreen,static_cast<bool>(onlineRun),
+            playCameFromEditor,wasAnyModal,input,menuEvents.watchReplay);
         UpdateState(state, input, smokeWindow);
 #ifdef LOCUS_WITH_RMLUI
         if (state.screen==Screen::Online && previousScreen!=Screen::Online && !onlineRun &&
