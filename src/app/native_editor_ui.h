@@ -28,6 +28,7 @@ public:
               long long timeMs, const core::ChartEditor* draft = nullptr,
               const GameSettings* settings = nullptr,
               const EditorSetView* setView = nullptr);
+    void SyncStatus(const EditorUiState& ui,const std::string& status);
     void EndFrame() noexcept;
     void CancelFocusedField();
     bool HasPendingDocumentEdit() const;

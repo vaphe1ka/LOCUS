@@ -13,7 +13,6 @@ struct EditorLayoutSnapshot {
     Rectangle timeline{};
     Rectangle preview{};
     Rectangle overview{};
-    Rectangle status{};
     ViewportTransform Coordinates(int width, int height) const noexcept {
         return native ? coordinates : ViewportTransform::Menu(width, height);
     }

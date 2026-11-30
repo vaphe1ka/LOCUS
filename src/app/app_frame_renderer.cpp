@@ -1,6 +1,5 @@
 #include "app/app_frame_renderer.h"
 #include "app/spectator_timeline.h"
-#include "core/utf8.h"
 #include "app/play_modal_layout.h"
 #include "app/ui_button.h"
 #include "app/screen_action_buttons.h"
@@ -110,7 +109,7 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
                  const GameplayView& gameplay, PathRibbonWorkspace& ribbon,
                  const LocalMusic& localSong, const core::ChartEditor& editor,
                  const EditorUiState& editorUi, const EditorRenderClock& editorClock,
-                 const std::string& editorStatus, const EditorSetView& editorSetView,
+                 const EditorSetView& editorSetView,
                  const EditorComparisonFrame& comparisons,
                  const std::string& musicError, double now,
                  const HomeBrandAssets& homeBrand, const GameSettings& settings,
@@ -220,14 +219,6 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
         BeginMode2D(editorUi.layout.coordinates.Camera());
         RenderEditorCanvases(font,editor,editorUi,editorClock.tick,editorClock.songSeconds,
             gameplay.bindings,gameplay.skin,editorSetView,comparisons,ribbon);
-        if (editorUi.tab == EditorTab::Set) {
-            const auto status = editorUi.layout.status;
-            const auto capacity = static_cast<std::size_t>(std::max(1.0f, status.width / 6.0f));
-            if (HasLayoutArea(status)) DrawTextLabel(font, core::utf8::Truncate(
-                editorUi.feedback.empty() ? editorStatus : editorUi.feedback, capacity).c_str(),
-                {status.x,status.y}, 10, editorUi.feedbackError ? Color{250,165,152,255}
-                                                    : Color{162,216,238,255});
-        }
         EndMode2D();
         BeginMode2D(camera);
     } else if (!UsesNativeScreen(state.screen)) {

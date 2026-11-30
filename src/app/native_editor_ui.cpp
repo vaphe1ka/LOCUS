@@ -144,7 +144,7 @@ void NativeEditorUi::Sync(const EditorUiState& ui, const std::string& title,
             route->SetProperty("display", ui.tab == EditorTab::Route ? "flex" : "none");
         if (auto* set = document_->GetElementById("editor-set-ui"))
             set->SetProperty("display", ui.tab == EditorTab::Set ? "flex" : "none");
-        if (auto* status = document_->GetElementById("editor-status-slot"))
+        if (auto* status = document_->GetElementById("editor-status"))
             status->SetProperty("display", ui.tab == EditorTab::Set ? "block" : "none");
         lastTab_ = static_cast<int>(ui.tab);
     }
@@ -218,6 +218,13 @@ void NativeEditorUi::Sync(const EditorUiState& ui, const std::string& title,
         SyncTempo(*setView,draft);
         SyncDifficultyList(ui,*setView,title,false);
     }
+}
+
+void NativeEditorUi::SyncStatus(const EditorUiState& ui,const std::string& status) {
+    if(!document_ || ui.tab!=EditorTab::Set) return;
+    SetText("editor-status",ui.feedback.empty()?status:ui.feedback);
+    if(auto* field=document_->GetElementById("editor-status"))
+        field->SetClass("error",ui.feedbackError);
 }
 
 void NativeEditorUi::SyncTempo(const EditorSetView& view,const core::ChartEditor* draft) {

@@ -454,7 +454,7 @@ int main(int argc, char** argv) {
             if (set && route) {
                 set->SetProperty("display", "flex");
                 route->SetProperty("display", "none");
-                if (auto* status = editorDoc->GetElementById("editor-status-slot"))
+                if (auto* status = editorDoc->GetElementById("editor-status"))
                     status->SetProperty("display", "block");
                 context->Update();
                 auto* metadata = editorDoc->GetElementById("editor-set-metadata");
@@ -504,7 +504,7 @@ int main(int argc, char** argv) {
                         "1536x960 at OS DPI 100%: setup fields and transport are readable");
             set->SetProperty("display", "none");
             route->SetProperty("display", "flex");
-            if (auto* status = editorDoc->GetElementById("editor-status-slot"))
+            if (auto* status = editorDoc->GetElementById("editor-status"))
                 status->SetProperty("display", "none");
             context->SetDensityIndependentPixelRatio(1.0f);
             context->SetDimensions({960,540});
@@ -607,7 +607,7 @@ int main(int argc, char** argv) {
                 // actual container; no hidden fixed-coordinate inputs.
                 route->SetProperty("display", "none");
                 set->SetProperty("display", "flex");
-                if (auto* status = editorDoc->GetElementById("editor-status-slot"))
+                if (auto* status = editorDoc->GetElementById("editor-status"))
                     status->SetProperty("display", "block");
                 context->Update();
                 auto* meta = editorDoc->GetElementById("editor-set-metadata");

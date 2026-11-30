@@ -158,3 +158,7 @@ tracks, editor glyph drawing and obsolete quit/editor modal hitboxes.
 The specialized Listen and gameplay pause controls retain their existing
 visual styles. Confirmation pointer tests now exercise actual RmlUi event
 routing in five viewport sizes (including portrait and high DPI).
+
+Song Setup status/feedback is now native text with RmlUi clipping and error
+styling, not an estimated-character-count raylib label. The editor layout
+snapshot contains only actual custom canvas regions.

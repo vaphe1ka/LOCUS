@@ -657,14 +657,13 @@ void NativeMenuUi::ReadEditorLayout(EditorUiState& ui) const noexcept {
             RmlElementBounds(editorDocument_->GetElementById(id)));
     };
     snapshot.overview = slot("editor-overview-slot");
-    snapshot.status = ui.tab == EditorTab::Set ? slot("editor-status-slot") : Rectangle{};
     snapshot.timeline = ui.tab == EditorTab::Route ? slot("editor-note-ruler") : Rectangle{};
     snapshot.preview = ui.tab == EditorTab::Route ? slot("editor-preview-slot") : Rectangle{};
     ui.layout = snapshot;
 }
 
 void NativeMenuUi::SyncEditor(EditorUiState& ui,
-                              const std::string& title, bool dirty,
+                              const std::string& title,const std::string& status,bool dirty,
                               double rate, bool playing,
                               long long songTimeMs,
                               const core::ChartEditor& draft,
@@ -672,8 +671,9 @@ void NativeMenuUi::SyncEditor(EditorUiState& ui,
                               const EditorSetView& setView) {
     if (!ShowingEditor() || !EditorAvailable()) return;
     RefreshLayoutMetrics(); // also refresh during modal/transition-only frames
-    editorPresenter_.Sync(ui, title, dirty, rate, playing, songTimeMs,
-                          &draft, &settings, &setView);
+    editorPresenter_.Sync(ui,title,dirty,rate,playing,songTimeMs,
+                          &draft,&settings,&setView);
+    editorPresenter_.SyncStatus(ui,status);
     context_->Update();
     ReadEditorLayout(ui);
 }

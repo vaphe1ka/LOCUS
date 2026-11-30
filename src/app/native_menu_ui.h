@@ -71,7 +71,7 @@ public:
                       const GameSettings& settings,
                       const EditorSetView& setView);
     void SyncEditor(EditorUiState& ui, const std::string& title,
-                    bool dirty, double rate, bool playing, long long songTimeMs,
+                    const std::string& status,bool dirty,double rate,bool playing,long long songTimeMs,
                     const core::ChartEditor& draft,
                     const GameSettings& settings,
                     const EditorSetView& setView);

@@ -1104,7 +1104,7 @@ int main(int argc, char** argv) try {
         const auto& editorSetView=state.screen==Screen::Editor
             ? editorSet.FrameView():emptyEditorSetView;
         if (state.screen == Screen::Editor) {
-            nativeMenu.SyncEditor(editorUi, editor.Data().title, editor.Dirty(),
+            nativeMenu.SyncEditor(editorUi,editor.Data().title,editorStatus,editor.Dirty(),
                 editorClock.practiceRate,
                 editorClock.playing && !editorClock.paused,
                 std::llround(editorClock.songSeconds*1000.0),
@@ -1168,7 +1168,7 @@ int main(int argc, char** argv) try {
         }
         RenderFrame(state, debugScreens, uiFont.value,
                     gameplay, ribbonWorkspace, localSong, editor, editorUi, editorClock,
-                    editorStatus, editorSetView, comparisonFrame, musicError, renderNow,
+                    editorSetView,comparisonFrame,musicError,renderNow,
                     homeBrand, settings, draftSkin, skinUi,
                     state.quitConfirmation ? 0.0f : fadeFrame.opacity,
                     &songBackground, historicalResult, nativeMenu);

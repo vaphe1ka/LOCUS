@@ -167,6 +167,20 @@ bool TestNativeEditorVirtualLists() {
             ok &= Check(document->GetElementById("editor-tempo-bpm-1")==bpm &&
                 bpm->GetValue()=="255.125","tempo update keeps existing DOM row");
         }
+        auto* status=document->GetElementById("editor-status");
+        presenter.SyncStatus(ui,u8"SET: 日本語");
+        ok &= Check(status && status->GetInnerRML()==u8"SET: 日本語" &&
+                    !status->IsClassSet("error"),"native status preserves Unicode feedback text");
+        ui.feedback="SAVE FAILED";
+        ui.feedbackError=true;
+        presenter.SyncStatus(ui,"Transport ready");
+        ok &= Check(status && status->GetInnerRML()=="SAVE FAILED" &&
+                    status->IsClassSet("error"),"editor feedback overrides status with error styling");
+        ui.feedback.clear();
+        ui.feedbackError=false;
+        presenter.SyncStatus(ui,"Transport ready");
+        ok &= Check(status && status->GetInnerRML()=="Transport ready" &&
+                    !status->IsClassSet("error"),"normal status clears error style");
         auto* publish=document->GetElementById("editor-publish");
         auto* publishLabel=document->GetElementById("editor-publish-label");
         ok &= Check(publish&&publish->HasAttribute("disabled"),"offline publication disabled");
