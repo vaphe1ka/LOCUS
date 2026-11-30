@@ -88,6 +88,12 @@ struct SelectedRateDifficultyCache {
     std::optional<core::ChartDifficulty> rating;
 };
 
+// Shared exact-rate evaluator. The caller owns an isolated cache and may
+// run this off the frame thread using a copied compact catalog record.
+std::optional<core::ChartDifficulty> EvaluateSelectedRateDifficulty(
+    SelectedRateDifficultyCache& cache,const LibraryChart* selected,bool demo,
+    int rate,core::ModFlags transforms,std::uint32_t seed);
+
 struct SongSelectUi {
     core::PlayMods mods;
     bool modsOpen=false;

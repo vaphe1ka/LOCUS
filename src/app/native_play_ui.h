@@ -2,6 +2,7 @@
 
 #include "app/menu_controller.h"
 #include "app/library_virtual_list.h"
+#include <future>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -35,6 +36,8 @@ private:
     void RebuildRows(const SongLibrary& library, SongSelectUi& ui);
     void SyncTreeSelection(const SongLibrary& library,const SongSelectUi& ui);
     void SyncFilterControls(const SongSelectUi& ui);
+    bool SyncSelectedRating(const SongLibrary& library,const SongSelectUi& ui,bool hasSelection);
+    std::string SelectedStarText() const;
     void RebuildResults(SongSelectUi& ui);
     void SetText(const char* id, const std::string& value);
     bool IsFilterInputFocused() const;
@@ -51,6 +54,13 @@ private:
     std::string lastNotice_;
     std::optional<LibraryFilter> lastFilter_;
     std::optional<core::ChartDifficulty> selectedRating_;
+    // One in-flight exact evaluation. No DOM/model pointer is used by the
+    // worker; its cache retains at most one chart payload between requests.
+    using RatingKey=std::tuple<const SongLibrary*,std::uint64_t,int,int,int,core::ModFlags,std::uint32_t>;
+    std::optional<RatingKey> displayedRatingKey_, completedRatingKey_, workerRatingKey_;
+    SelectedRateDifficultyCache ratingCache_;
+    std::future<SelectedRateDifficultyCache> ratingWorker_;
+    bool ratingPending_=false;
     bool focusSelectedRow_ = false;
     bool dragScroll_ = false;
     float dragY_ = 0.0f;

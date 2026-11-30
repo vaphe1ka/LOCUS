@@ -192,3 +192,8 @@ its first visible difficulty; keyboard navigation skips parent rows. Hold an
 arrow for repeated movement or drag the list with the right mouse button.
 The selected chart row, summary and modifier panel share the exact modified
 rating; catalog sorting/filter bounds intentionally use unmodified difficulty.
+
+Modified ratings are calculated by a single asynchronous worker using a
+copied compact catalog entry and one retained chart payload. Intermediate
+slider requests coalesce; results publish only for the current catalog,
+chart, rate and transform identity. Unmodified ratings remain immediate.

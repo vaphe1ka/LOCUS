@@ -299,6 +299,12 @@ std::optional<core::ChartDifficulty> SongSelectUi::SelectedDifficulty(
         if (selectedSong != 0) return std::nullopt;
         return DemoChartDifficulty();
     }
+    return EvaluateSelectedRateDifficulty(cache,selected,selectedSong==0,rate,transforms,seed);
+}
+
+std::optional<core::ChartDifficulty> EvaluateSelectedRateDifficulty(
+    SelectedRateDifficultyCache& cache,const LibraryChart* selected,bool demo,
+    int rate,core::ModFlags transforms,std::uint32_t seed) {
     if (cache.rate == rate && cache.transforms==transforms && cache.seed==seed) return cache.rating;
     cache.rate = rate;
     cache.transforms=transforms;
@@ -307,7 +313,7 @@ std::optional<core::ChartDifficulty> SongSelectUi::SelectedDifficulty(
     if (!cache.attemptedLoad) {
         cache.attemptedLoad = true;
         core::LoadedChart payload;
-        if (selectedSong == 0) {
+        if (demo) {
             payload.route = core::MakeDemoChart();
             cache.payload = std::move(payload);
         } else if (selected) {

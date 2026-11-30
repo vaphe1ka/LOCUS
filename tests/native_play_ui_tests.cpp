@@ -10,6 +10,10 @@
 #include <RmlUi/Core/EventListener.h>
 #include <RmlUi/Core/Input.h>
 #include <iostream>
+#include <chrono>
+#include <thread>
+#include <iomanip>
+#include <sstream>
 
 namespace {
 using namespace locus::app;
@@ -147,11 +151,22 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         context->Update();
         auto* modRating=document->GetElementById("mods-rating");
         auto* summaryRating=document->GetElementById("rating");
+        const auto expectedRating=selection.SelectedDifficulty(library);
+        std::ostringstream expectedStars;
+        if (expectedRating) expectedStars<<"★ "<<std::fixed<<std::setprecision(1)<<expectedRating->overall;
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(3);
+        while (modRating && modRating->GetInnerRML()!=expectedStars.str() &&
+               std::chrono::steady_clock::now()<deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            presenter.Sync();
+            context->Update();
+        }
         auto* moddedRow=ChartRow(tree,1,0);
-        ok &= Check(modRating && summaryRating && moddedRow &&
-                    moddedRow->GetChild(2)->GetInnerRML()==summaryRating->GetInnerRML() &&
-                    modRating->GetInnerRML()==summaryRating->GetInnerRML(),
-                    "selected row, summary and mods use one recalculated rating");
+        ok &= Check(expectedRating && modRating && summaryRating && moddedRow &&
+                    moddedRow->GetChild(2)->GetInnerRML()==expectedStars.str() &&
+                    summaryRating->GetInnerRML()==expectedStars.str() &&
+                    modRating->GetInnerRML()==expectedStars.str(),
+                    "selected row, summary and mods use the exact worker-calculated rating");
         ok &= Check(nc && selection.mods.RatePercent()==125 &&
             selection.mods.PitchFollowsRate(125) && selection.mods.flags==0,
             "NC activates DT with local pitch variant only");
