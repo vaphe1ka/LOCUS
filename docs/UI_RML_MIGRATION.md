@@ -85,6 +85,8 @@ Comparison picker selection and dismissal accept semantic commands only;
 raw pointer clicks are reserved for the actual route preview canvas.
 SET metadata, difficulty selection and menu-preview time use native semantic
 commands; their legacy coordinate dispatcher and text buffers are retired.
+Tempo marker edits also validate direct native commands without retaining a
+second text buffer or processing a hidden five-row tempo table.
 SKINS no longer maintains legacy input buffers or fixed control hitboxes.
 The global quit guard checks the actual focused native field for unapplied edits.
 

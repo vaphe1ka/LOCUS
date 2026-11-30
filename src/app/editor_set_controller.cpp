@@ -455,7 +455,7 @@ void EditorSetController::HandleControls(const EditorControls& input) {
         request.previewMs = parsed;
         Execute(request);
     }
-    {
+    if (input.tempoValue || input.tempoAdd || input.tempoRemove) {
         const auto& view=FrameView();
         const auto& data=ctx_.editor.Data();
         const auto fallback=(!view.managed || view.tempoMap.empty()) &&
@@ -463,16 +463,10 @@ void EditorSetController::HandleControls(const EditorControls& input) {
             std::vector<core::TempoMarker>{};
         const auto& tempo=view.managed && !view.tempoMap.empty()?view.tempoMap:
             (data.route.tempoMap.empty()?fallback:data.route.tempoMap);
-        if (HandleTempoTable(ui, input, tempo, ctx_.editor,
-                             [&](const std::vector<core::TempoMarker>& markers) {
-                                 return ApplyTempoMap(markers);
-                             })) {
-            if (input.tempoValue) {
-                ui.tempoEditingRow = -1;
-                ui.tempoBuffer.clear();
-            }
-            return;
-        }
+        HandleTempoTable(ui,input,tempo,ctx_.editor,
+            [&](const std::vector<core::TempoMarker>& markers) {
+                return ApplyTempoMap(markers);
+            });
     }
 }
 

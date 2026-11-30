@@ -42,9 +42,6 @@ EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
         ui.feedbackError = error;
     };
 
-    // The tempo table owns any pending legacy text input.
-    if (ui.tempoEditingRow >= 0) return action;
-
     if (ui.EditingText())
         return editor_text::HandleTextInput(draft, ui, input);
 

@@ -231,18 +231,17 @@ int main() {
     };
     EditorControls enter;
     enter.enter = true;
-    HandleTempoTable(ui, Click(510, 293), currentTempo(), chart, applyTempo);
-    ok &= Check(ui.tempoEditingRow == 0 && ui.tempoEditingBpm,
-                "AUDIO tempo table opens BPM cell");
-    HandleTempoTable(ui, Type("400,5"), currentTempo(), chart, applyTempo);
-    HandleTempoTable(ui, enter, currentTempo(), chart, applyTempo);
+    EditorControls tempoEdit;
+    tempoEdit.tempoRow=0;
+    tempoEdit.tempoBpm=true;
+    tempoEdit.tempoValue="400,5";
+    HandleTempoTable(ui,tempoEdit,currentTempo(),chart,applyTempo);
     ok &= Check(!ui.EditingText() &&
                 std::abs(chart.Data().route.bpm - 400.5) < 1e-9,
                 "tempo table accepts decimal BPM");
-
-    HandleTempoTable(ui, Click(405, 293), currentTempo(), chart, applyTempo);
-    HandleTempoTable(ui, Type("-175"), currentTempo(), chart, applyTempo);
-    HandleTempoTable(ui, enter, currentTempo(), chart, applyTempo);
+    tempoEdit.tempoBpm=false;
+    tempoEdit.tempoValue="-175";
+    HandleTempoTable(ui,tempoEdit,currentTempo(),chart,applyTempo);
     ok &= Check(std::abs(chart.Data().offsetSeconds + 0.175) < 1e-10 &&
                 currentTempo().size() == 1,
                 "first tempo marker defines shared signed offset and initial BPM");
@@ -336,28 +335,40 @@ int main() {
     ui.tab = EditorTab::Set;
     chart.SelectBeat(20);
     const auto beforeAdd = currentTempo();
-    HandleTempoTable(ui, Click(480, 445), beforeAdd, chart, applyTempo);
+    EditorControls addTempo;
+    addTempo.tempoAdd=true;
+    HandleTempoTable(ui,addTempo,beforeAdd,chart,applyTempo);
     ok &= Check(currentTempo().size() == 2 &&
                 currentTempo()[1].bpm == currentTempo()[0].bpm,
                 "AUDIO add marker uses selected audio position and prior BPM");
-    HandleTempoTable(ui, Click(510, 322), currentTempo(), chart, applyTempo);
-    HandleTempoTable(ui, Type("255.5"), currentTempo(), chart, applyTempo);
-    HandleTempoTable(ui, enter, currentTempo(), chart, applyTempo);
+    tempoEdit.tempoRow=1;
+    tempoEdit.tempoBpm=true;
+    tempoEdit.tempoValue="255.5";
+    HandleTempoTable(ui,tempoEdit,currentTempo(),chart,applyTempo);
     ok &= Check(currentTempo().size() == 2 &&
                 currentTempo()[1].bpm == 255.5,
                 "second BPM table row commits a tempo change");
-    HandleTempoTable(ui, Click(405, 322), currentTempo(), chart, applyTempo);
-    HandleTempoTable(ui, Type("-175"), currentTempo(), chart, applyTempo);
-    HandleTempoTable(ui, enter, currentTempo(), chart, applyTempo);
-    ok &= Check(ui.tempoEditingRow == 1 &&
+    tempoEdit.tempoBpm=false;
+    tempoEdit.tempoValue="-175";
+    HandleTempoTable(ui,tempoEdit,currentTempo(),chart,applyTempo);
+    ok &= Check(ui.feedbackError && !ui.EditingText() &&
                 currentTempo()[1].timeMs != currentTempo()[0].timeMs,
-                "tempo table rejects duplicate millisecond offsets");
-    EditorControls cancelTempo;
-    cancelTempo.escape = true;
-    HandleTempoTable(ui, cancelTempo, currentTempo(), chart, applyTempo);
-    HandleTempoTable(ui, Click(590, 322), currentTempo(), chart, applyTempo);
-    ok &= Check(currentTempo().size() == 1 &&
-                !ui.EditingText(),
+                "tempo table rejects duplicate offsets without trapping input");
+    const auto unchanged=currentTempo();
+    tempoEdit.tempoRow=-1;
+    HandleTempoTable(ui,tempoEdit,currentTempo(),chart,applyTempo);
+    ok &= Check(currentTempo()==unchanged,"negative row cannot modify tempo");
+    tempoEdit.tempoRow=99;
+    HandleTempoTable(ui,tempoEdit,currentTempo(),chart,applyTempo);
+    ok &= Check(currentTempo()==unchanged,"stale row cannot modify tempo");
+    EditorControls removeTempo;
+    removeTempo.tempoRemove=true;
+    removeTempo.tempoRow=0;
+    HandleTempoTable(ui,removeTempo,currentTempo(),chart,applyTempo);
+    ok &= Check(currentTempo()==unchanged,"initial marker cannot be removed");
+    removeTempo.tempoRow=1;
+    HandleTempoTable(ui,removeTempo,currentTempo(),chart,applyTempo);
+    ok &= Check(currentTempo().size()==1 && !ui.EditingText(),
                 "AUDIO delete removes only the chosen later BPM marker");
     ui.tab = EditorTab::Set;
 
@@ -451,7 +462,7 @@ int main() {
     rateUi.rateDropdownOpen = true;
     const auto rateOption = ApplyEditorControls(rateDraft,rateUi,Click(763,410));
     ok &= Check(rateOption.speedIndex == 2 && !rateOption.changedChart &&
-                !rateUi.rateDropdownOpen && rateUi.tempoEditingRow == -1 &&
+                !rateUi.rateDropdownOpen && !rateUi.EditingText() &&
                 !rateDraft.Dirty(),
                 "rate popup consumes AUDIO underlay clicks without chart edits");
 

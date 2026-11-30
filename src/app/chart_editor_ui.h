@@ -160,11 +160,6 @@ struct EditorUiState {
     std::string setSelectedId; // explicit selection, independent of open document
     bool setupDraftSelected = false;
     int setFirstVisible = 0;
-    int tempoEditingRow = -1;
-    bool tempoEditingBpm = false;
-    bool tempoReplaceOnType = false;
-    std::string tempoBuffer;
-    int tempoFirstVisible = 0;
     // Reference charts are identities, not song-library indices: rating
     // recalculation can reorder the library without changing the selection.
     std::vector<std::filesystem::path> comparisonFiles; // At most 2; visual order excluding the active chart.
@@ -180,7 +175,7 @@ struct EditorUiState {
     // rounded tick. Cleared on explicit navigation.
     double focusSongSeconds = std::numeric_limits<double>::quiet_NaN();
     bool EditingText() const noexcept {
-        return active != EditorField::None || tempoEditingRow >= 0;
+        return active != EditorField::None;
     }
 };
 
