@@ -1130,7 +1130,9 @@ int main(int argc, char** argv) try {
             editorComparison.Reset();
             comparisonCacheChartPath = editorChartPath;
         }
-        const auto comparisonFrame = state.screen == Screen::Editor
+        const auto comparisonFrame = state.screen==Screen::Editor &&
+            editorUi.tab==locus::app::EditorTab::Route &&
+            locus::app::HasLayoutArea(editorUi.layout.preview)
             ? editorComparison.Prepare(
                 editor, editorUi, editorSetView, localSong.DurationSeconds(),
                 editorClock.songSeconds, settings.editorPreviewLengthMs,

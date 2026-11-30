@@ -214,15 +214,9 @@ EditorControls PollEditorControls(const GameSettings& settings,
                                   bool consumeText = true);
 EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
                                   const EditorControls& controls);
-void RenderChartEditor(Font font, const core::ChartEditor& draft,
-                       const EditorUiState& ui, const std::string& songName,
-                       bool hasAudio, bool previewPlaying, bool previewPaused,
-                       double previewBeat, double playbackSpeed,
-                       const GameSettings& settings, const Skin& skin,
-                       const EditorSetView& set = {},
-                       const struct EditorComparisonFrame* comparisons = nullptr,
-                       double previewSeconds = 0.0,
-                       bool nativeShell = false,
-                       struct PathRibbonWorkspace* ribbon = nullptr);
+void RenderEditorCanvases(Font font, const core::ChartEditor& draft,
+    const EditorUiState& ui, double previewBeat, double previewSeconds,
+    const GameSettings& settings, const Skin& skin, const EditorSetView& set,
+    const struct EditorComparisonFrame& comparisons, struct PathRibbonWorkspace& ribbon);
 
 } // namespace locus::app

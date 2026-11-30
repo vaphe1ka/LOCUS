@@ -221,14 +221,8 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
         // All editor canvas geometry is measured by the native document.
         EndMode2D();
         BeginMode2D(editorUi.layout.coordinates.Camera());
-        locus::app::RenderChartEditor(font, editor, editorUi,
-                                     localSong.DisplayName(), localSong.Ready(),
-                                     editorClock.playing, editorClock.paused,
-                                     editorClock.tick, editorClock.practiceRate,
-                                     gameplay.bindings, gameplay.skin,
-                                     editorSetView, &comparisons,
-                                     editorClock.songSeconds,
-                                     true,&ribbon);
+        RenderEditorCanvases(font,editor,editorUi,editorClock.tick,editorClock.songSeconds,
+            gameplay.bindings,gameplay.skin,editorSetView,comparisons,ribbon);
         if (editorUi.tab == EditorTab::Set) {
             const auto status = editorUi.layout.status;
             const auto capacity = static_cast<std::size_t>(std::max(1.0f, status.width / 6.0f));

@@ -71,8 +71,11 @@ before global quit, and Save + Quit cannot discard an unsaved skin.
 Global and editor confirmations are drawn and receive all input in the
 isolated native context. The editor character queue is never consumed by
 canvas input while a Taiko tuning prompt is open.
-Raylib retains gameplay, Listen and measured editor/skin canvases; legacy
-editor chrome and old geometry test fixtures remain for subsequent cleanup.
+Raylib retains gameplay, Listen and measured editor/skin canvases.
+The editor renderer requires measured native regions and prepared comparison
+frames; it no longer compiles routes or draws fallback toolbars, forms or
+popups. Hidden route previews are not prepared in Song Setup. Legacy editor
+input branches and old geometry test fixtures remain for subsequent cleanup.
 SKINS no longer maintains legacy input buffers or fixed control hitboxes.
 The global quit guard checks the actual focused native field for unapplied edits.
 
