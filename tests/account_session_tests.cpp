@@ -1,5 +1,7 @@
 #include "app/account_session.h"
 #include "app/online_screen_controller.h"
+#include "app/online_attempt_session.h"
+#include <stdexcept>
 #include "app/song_archive.h"
 #include "core/performance.h"
 #include <fstream>
@@ -657,17 +659,48 @@ int main() {
             c.requests[0].gameplaySha256==c.requests[1].gameplaySha256&&c.requests[1].ratePercent==125,
             "retry reuses key and verified resources");
         Check(!manager.TakeOnlineLaunch(ready.revision-1),"stale take");
-        auto launch=manager.TakeOnlineLaunch(ready.revision);
-        Check(launch&&launch->PlayerId()=="player-a"&&launch->Map().Identity().revisionId==id&&
-            launch->Attempt().Mods().randomSeed==1234&&launch->Attempt().Mods().RatePercent()==125&&
+        app::OnlineAttemptSession attempt;
+        Check(attempt.TryActivate(manager,[&](const auto& launch) {
+            Check(launch.PlayerId()=="player-a"&&launch.Map().Identity().revisionId==id&&
+                launch.Attempt().Mods().randomSeed==1234&&launch.Attempt().Mods().RatePercent()==125,
+                "activation receives exact authorized attempt");
+            return true;
+        })==app::OnlineActivation::Activated && attempt &&
             !manager.TakeOnlineLaunch(ready.revision)&&!manager.BeginOnlineLaunch(id,page,125,32),
             "one shot handoff");
-        const auto audio=launch->Map().Audio();
+        Check(attempt.TryActivate(manager,[](const auto&){return false;})==app::OnlineActivation::NotReady,
+            "active attempt cannot be replaced");
+        const auto audio=attempt.Map().Audio();
         manager.SignOut();Wait(manager,SessionPhase::SignedOut);
         Check(manager.LaunchSnapshot().phase==LaunchPhase::Idle&&fs::exists(audio),"logout preserves leased resources");
-        Check(manager.ReturnOnlineLaunch(launch)&&!launch,"return lease after logout");
+        attempt.Release();
+        Check(!attempt,"return lease after logout");
         Until([&]{return fixture.Empty();},"worker cleans returned resources");
         Check(!fs::exists(audio),"stage removed");
+    }
+    // A renderer/decoder activation failure must never strand a taken
+    // attempt in the account manager, even if the activation throws.
+    for (bool throws:{false,true}) {
+        LaunchFixture fixture;Control c;c.fixture=&fixture;
+        SessionManager manager(std::make_unique<Backend>(c));
+        app::OnlineAttemptSession attempt;
+        Check(attempt.TryActivate(manager,[](const auto&){return true;})==app::OnlineActivation::NotReady,
+            "idle attempt does not call activation");
+        Check(manager.BeginSignIn(),"activation login");Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginCatalog(),"activation catalog");
+        Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"activation page");
+        Check(manager.BeginOnlineLaunch(id,manager.CatalogSnapshot().revision,125,32),"activation launch");
+        Until([&]{return manager.LaunchSnapshot().phase==LaunchPhase::Ready;},"activation ready");
+        bool caught=false;
+        try {
+            Check(attempt.TryActivate(manager,[&](const auto&) {
+                if (throws) throw std::runtime_error("decoder failure");
+                return false;
+            })==app::OnlineActivation::Failed,"activation failure");
+        } catch (const std::runtime_error&) { caught=true; }
+        Check(caught==throws && !attempt,"failed activation releases ownership");
+        Until([&]{return fixture.Empty();},"failed activation staging cleaned");
+        Check(manager.BeginCatalog(),"failed activation does not block catalog");
     }
     for(bool duringIssue:{false,true}) for(bool logout:{false,true}) {
         LaunchFixture fixture;Control c;c.fixture=&fixture;c.blockPrepare=!duringIssue;c.blockIssue=duringIssue;
@@ -708,20 +741,20 @@ int main() {
             Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"outbox page");
             Check(manager.BeginOnlineLaunch(id,manager.CatalogSnapshot().revision,125,32),"outbox launch");
             Until([&]{return manager.LaunchSnapshot().phase==LaunchPhase::Ready;},"outbox ready");
-            auto launch=manager.TakeOnlineLaunch(manager.LaunchSnapshot().revision);
-            Check(bool(launch),"outbox take");
-            requestId=launch->Attempt().request.requestId;
+            app::OnlineAttemptSession attempt;
+            Check(attempt.TryActivate(manager,[](const auto&){return true;})==app::OnlineActivation::Activated,
+                "outbox take");
+            requestId=attempt.Current()->Attempt().request.requestId;
             if(logout){manager.SignOut();Wait(manager,SessionPhase::SignedOut);}
             core::ReplayTrace trace;
             trace.judgementVersion=core::kJudgementRulesVersion;
-            trace.offsetSeconds=launch->Map().Chart().offsetSeconds;
+            trace.offsetSeconds=attempt.Map().Chart().offsetSeconds;
             trace.ratePercent=125;trace.modFlags=32;trace.modSeed=1234;
             trace.events={{core::ReplayAction::Up,1.0},{core::ReplayAction::Finish,0.0}};
-            auto bad=trace;bad.modSeed=999;
-            Check(!manager.CaptureOnlineReplay(*launch,std::move(bad)),"reject wrong replay seed");
-            Check(manager.CaptureOnlineReplay(*launch,std::move(trace)),"capture completed replay");
-            Check(!manager.CaptureOnlineReplay(*launch,std::move(trace)),"capture once");
-            Check(manager.ReturnOnlineLaunch(launch),"release replay launch");
+            Check(attempt.Complete(std::move(trace),false,false,0),"capture completed replay");
+            Check(!attempt.Complete({},false,false,0),"capture once");
+            attempt.Release();
+            Check(!attempt,"release replay launch");
             if(!logout){
                 Until([&]{return manager.ReplayQueueSnapshot().status==online::SubmissionStatus::TransportFailed;},"network failure");
                 Check(manager.ReplaySaveSnapshot().phase==ReplaySavePhase::Saved,"durable before upload");

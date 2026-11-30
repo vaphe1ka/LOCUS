@@ -21,6 +21,7 @@ pre-release; incompatible changes are allowed but must be called out.
 | `path_mesh` / `route_renderer` / `gameplay_ui` | Project sampled route into a clipped square, draw ribbons, turn targets and marker | Loading files or changing gameplay state |
 | Screen controllers | Play, editor, library, skin and modal commands | Other screens' storage or render internals |
 | `OnlineScreenController` | Catalog command dispatch, signed-in entry, cancellation on exit, launch feedback and attempt-result presentation | Credentials, HTTP transport, RmlUi elements or gameplay activation |
+| `OnlineAttemptSession` | Main-thread ownership of the authorized prepared-map lease, transactional activation callback, one-shot replay capture, owner-bound result and lease return | HTTP, rendering, navigation or audio device internals |
 | `main.cpp` | Stable resource lifetime and cross-screen composition | Another all-purpose service layer |
 
 Play: physical input → `GameSession`/`TurnJudge` → read-only
@@ -106,7 +107,7 @@ if the existing smoother resets prove insufficient.
 
 ### 5. Consolidate state by lifecycle, not file length (medium)
 
-`main.cpp` still coordinates screen transitions, volume fades, backgrounds,
+The online attempt owner is created after its account manager and returns the lease after media consumers stop. Failed or throwing activation returns it to the worker before another attempt can begin. `main.cpp` still coordinates screen transitions, volume fades, backgrounds,
 active vs draft skin, audio resources and file paths. Most per-screen actions
 already have owners. Avoid replacing it with a huge mutable
 `Application` object. Extract a coordinator only when a new feature needs
