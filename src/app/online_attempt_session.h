@@ -19,7 +19,6 @@ public:
     OnlineAttemptSession& operator=(const OnlineAttemptSession&)=delete;
     explicit operator bool() const noexcept { return bool(launch_); }
     const online::PreparedRevision& Map() const noexcept { return launch_->Map(); }
-    const account::OnlineLaunch* Current() const noexcept { return launch_.get(); }
 
     OnlineActivation TryActivate(account::SessionManager& owner,
         const std::function<bool(const account::OnlineLaunch&)>& activate);

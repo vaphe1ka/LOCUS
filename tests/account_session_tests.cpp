@@ -702,6 +702,37 @@ int main() {
         Until([&]{return fixture.Empty();},"failed activation staging cleaned");
         Check(manager.BeginCatalog(),"failed activation does not block catalog");
     }
+    for (bool variableRate:{false,true}) {
+        LaunchFixture fixture;Control c;c.fixture=&fixture;c.outbox=true;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(manager.BeginSignIn(),"completion login");Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginCatalog(),"completion catalog");
+        Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"completion page");
+        Check(manager.BeginOnlineLaunch(id,manager.CatalogSnapshot().revision,125,32),"completion launch");
+        Until([&]{return manager.LaunchSnapshot().phase==LaunchPhase::Ready;},"completion ready");
+        {
+            app::OnlineAttemptSession attempt;
+            Check(attempt.TryActivate(manager,[](const auto&){return true;})==app::OnlineActivation::Activated,
+                "completion activate");
+            core::ReplayTrace trace;
+            trace.judgementVersion=core::kJudgementRulesVersion;
+            trace.offsetSeconds=attempt.Map().Chart().offsetSeconds;
+            trace.ratePercent=125;trace.modFlags=32;trace.modSeed=1234;
+            trace.events={{core::ReplayAction::Up,1.0},{core::ReplayAction::Finish,0.0}};
+            auto bad=trace;
+            bad.modSeed=variableRate ? 1234 : 999;
+            Check(!attempt.Complete(std::move(bad),false,variableRate,3) &&
+                attempt.Result(false).status=="REPLAY NOT CAPTURED",
+                "invalid completion never queues a replay");
+            Check(!attempt.Complete(std::move(trace),false,false,3) &&
+                manager.ReplaySaveSnapshot().phase==ReplaySavePhase::Idle,
+                "a rejected completed edge cannot be replayed");
+            // Deliberately omit explicit Release: destructor must retire
+            // the owned lease before the still-live manager shuts down.
+        }
+        Until([&]{return fixture.Empty();},"attempt destructor retires staging");
+        Check(c.saves==0 && c.submits==0,"no rejected completion submitted");
+    }
     for(bool duringIssue:{false,true}) for(bool logout:{false,true}) {
         LaunchFixture fixture;Control c;c.fixture=&fixture;c.blockPrepare=!duringIssue;c.blockIssue=duringIssue;
         SessionManager manager(std::make_unique<Backend>(c));
@@ -742,9 +773,10 @@ int main() {
             Check(manager.BeginOnlineLaunch(id,manager.CatalogSnapshot().revision,125,32),"outbox launch");
             Until([&]{return manager.LaunchSnapshot().phase==LaunchPhase::Ready;},"outbox ready");
             app::OnlineAttemptSession attempt;
-            Check(attempt.TryActivate(manager,[](const auto&){return true;})==app::OnlineActivation::Activated,
-                "outbox take");
-            requestId=attempt.Current()->Attempt().request.requestId;
+            Check(attempt.TryActivate(manager,[&](const auto& launch){
+                requestId=launch.Attempt().request.requestId;
+                return true;
+            })==app::OnlineActivation::Activated,"outbox take");
             if(logout){manager.SignOut();Wait(manager,SessionPhase::SignedOut);}
             core::ReplayTrace trace;
             trace.judgementVersion=core::kJudgementRulesVersion;
@@ -808,7 +840,10 @@ int main() {
         trace.offsetSeconds=launch->Map().Chart().offsetSeconds;
         trace.ratePercent=125;trace.modFlags=32;trace.modSeed=1234;
         trace.events={{core::ReplayAction::Up,1.0},{core::ReplayAction::Finish,0.0}};
+        auto bad=trace;bad.modSeed=999;
+        Check(!manager.CaptureOnlineReplay(*launch,std::move(bad),3),"reject wrong replay seed");
         Check(manager.CaptureOnlineReplay(*launch,std::move(trace),3),"score capture");
+        Check(!manager.CaptureOnlineReplay(*launch,std::move(trace),3),"manager capture once");
         Until([&]{return c.scoreEntered.load();},"score poll after accept");
         if(late){
             Check(manager.ReturnOnlineLaunch(launch),"leave during poll");
