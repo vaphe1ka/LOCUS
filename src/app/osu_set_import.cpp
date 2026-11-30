@@ -126,8 +126,10 @@ core::TaikoAudio AnalyzeInstalledTaikoAudio(const fs::path& path,std::int64_t th
 }
 
 bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& options,
-                               fs::path& installedSet,std::string& error) {
+                               fs::path& installedSet,std::string& error,const std::atomic<bool>* cancelled) {
     installedSet.clear();
+    const auto stopped=[&]{return cancelled && cancelled->load(std::memory_order_relaxed);};
+    if (stopped()) return Fail(error,"Import cancelled.");
     const bool archive=Lower(source.extension().u8string())==".osz";
     Zip zip;
     std::vector<core::TaikoBeatmap> maps;
@@ -135,6 +137,7 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& 
     if (archive) {
         if (!zip.Open(source,error)) return false;
         for (const auto& entry:zip.entries) {
+            if (stopped()) return Fail(error,"Import cancelled.");
             if (entry.first.size()<4 || entry.first.substr(entry.first.size()-4)!=".osu") continue;
             std::string data;
             if (!zip.Extract(entry.second,core::kMaxTaikoFileBytes,data,error)) return false;
@@ -210,6 +213,7 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& 
         audio=AnalyzeTaikoAudio(bytes,core::DetectMusicFileType(fs::u8path(manifest.audioFile).extension().wstring()),
                                 kTaikoFullTrackMs);
     }
+    if (stopped()) return Fail(error,"Import cancelled.");
     bytes.clear();
     for (const auto& map:maps) {
         if (map.backgroundFile.empty()) continue;
@@ -232,6 +236,7 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& 
     // Each difficulty has an independent generator state. Only immutable
     // audio features and the selected options are reused across the set.
     for (const auto& map:maps) {
+        if (stopped()) return Fail(error,"Import cancelled.");
         core::LoadedChart chart;
         if (!core::ConvertOsuTaiko(map,options,chart,error,audio)) return false;
         chart.difficultyId=NewLocalId();
@@ -240,12 +245,14 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& 
             !core::SerializeChartJson(chart,bytes,error)) return false;
         if (!Write(stage.path/(chart.difficultyId+".locus.json"),bytes,error)) return false;
     }
+    if (stopped()) return Fail(error,"Import cancelled.");
     ValidatedPackage validated;
     if (!ValidateStagedPackage(stage.path,validated,error)) return false;
     const auto target=root/("osu-"+manifest.id);
     {
         FolderWriteLock lock;
         if (!lock.Acquire(root,error)) return false;
+        if (stopped()) return Fail(error,"Import cancelled.");
         MarkDiskMutation();
         MovePathNoReplace(stage.path,target,ec);
         if (ec) return Fail(error,"Cannot publish converted osu! set: "+ec.message());

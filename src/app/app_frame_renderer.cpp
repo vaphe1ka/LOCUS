@@ -404,7 +404,11 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
                 editorSetPending->action == locus::app::EditorSetAction::DeleteDifficulty;
             const bool gridChoice=editorSetPending->action==locus::app::EditorSetAction::ImportTaiko;
             const auto prompt=EditorConfirmationView(editorSetPending,EditorPending::None,false,{});
-            if (gridChoice) {
+            if (editorSetPending->importRunning) {
+                DrawTextLabel(font,prompt.heading.c_str(),{295,185},30,Color{217,229,235,255});
+                DrawTextLabel(font,prompt.notice.c_str(),{270,255},20,Color{217,229,235,255});
+                DrawUiButton(font,kEditorModalCancelButton,"Cancel import",MenuButtonStyle({155,178,216,255}));
+            } else if (gridChoice) {
                 const auto& options=editorSetPending->taiko;
                 const auto& tuning=editorSetPending->tuning;
                 const Color text{217,229,235,255};

@@ -52,6 +52,12 @@ public:
                 UpdateRmlText(Element("confirmation-save"),view.saveLabel);
             if (view.cancelLabel != view_.cancelLabel || !view_.visible)
                 UpdateRmlText(Element("confirmation-cancel"),view.cancelLabel);
+            if (view.canApprove != view_.canApprove || !view_.visible) {
+                auto* approve=Element("confirmation-approve");
+                if (!view.canApprove && document_->GetContext()->GetFocusElement()==approve)
+                    Element("confirmation-cancel")->Focus();
+                approve->SetProperty("display",view.canApprove ? "inline-block" : "none");
+            }
             if (view.canSave != view_.canSave || !view_.visible)
                 if (auto* save = Element("confirmation-save")) {
                     if (!view.canSave && document_->GetContext()->GetFocusElement()==save)

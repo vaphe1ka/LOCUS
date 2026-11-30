@@ -12,6 +12,14 @@ inline ConfirmationView EditorConfirmationView(const EditorSetRequest* set,
     ConfirmationView view;
     if (!set && !closePane && leave == EditorPending::None) return view;
     view.visible = true;
+    if (set && set->importRunning) {
+        view.heading="Importing maps";
+        view.message="Preparing maps in background. Your open charts are unchanged.";
+        view.notice=set->importStatus;
+        view.canApprove=false;
+        view.cancelLabel="Cancel import";
+        return view;
+    }
     if (set && set->action == EditorSetAction::ImportTaiko) {
         view.taiko=set->taiko;
         view.expanded=set->tuning.expanded && set->taiko.style!=core::TaikoStyle::Classic;

@@ -12,7 +12,6 @@
 #include "core/chart_editor.h"
 #include "core/utf8.h"
 #include "core/osu_taiko.h"
-#include "app/osu_set_import.h"
 
 #include <algorithm>
 #include <cmath>
@@ -54,15 +53,6 @@ std::string FieldValue(const EditorSetView& view, EditorSetField field) {
     return "";
 }
 
-std::wstring ImportExtension(const fs::path& path) {
-    auto ext=path.extension().wstring();
-    for (auto& c:ext) if (c>=L'A' && c<=L'Z') c+=L'a'-L'A';
-    return ext;
-}
-bool IsOsuImport(const fs::path& path) {
-    const auto ext=ImportExtension(path);
-    return ext==L".osu" || ext==L".osz";
-}
 bool ReplacesDraft(EditorSetAction action) {
     // Opening a different document is checked separately by identity.
     return action == EditorSetAction::NewDifficulty ||
@@ -702,6 +692,7 @@ void EditorSetController::Request(EditorSetAction action) {
 
 void EditorSetController::Confirm(bool approve, bool cancel) {
     if (!pending_) return;
+    if (ImportBusy()) { if (cancel) import_.Cancel(); return; }
     if (cancel) {
         pending_.reset();
         Notice("ACTION CANCELED; YOUR CHART IS UNCHANGED");
@@ -715,7 +706,7 @@ void EditorSetController::Confirm(bool approve, bool cancel) {
 }
 
 void EditorSetController::EditTaiko(TaikoEdit edit) {
-    if (pending_ && pending_->action==EditorSetAction::ImportTaiko)
+    if (!ImportBusy() && pending_ && pending_->action==EditorSetAction::ImportTaiko)
         pending_->tuning.Apply(pending_->taiko,edit);
 }
 
@@ -893,71 +884,86 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
             return Execute(next);
         }
         case EditorSetAction::ImportTaiko: {
-            std::optional<core::TaikoAudio> packAudio;
-            const bool hadSet=song!=nullptr;
-            const auto targetAudio=hadSet?song->audioFile:fs::path{};
-            std::vector<fs::path> native;
-            LibraryImportBatch batch;
-            for (const auto& source:request.importPaths) {
-                const auto ext=ImportExtension(source);
-                if (!IsOsuImport(source)) { native.push_back(source); continue; }
-                LibraryImportResult item;
-                item.source=source;
-                item.package=ext==L".osz" || !hadSet;
-                if (item.package) {
-                    item.indexed=ctx_.library.ImportOsuSet(source,request.taiko,item.installed,item.error);
-                } else {
-                    core::TaikoBeatmap map;
-                    core::LoadedChart chart;
-                    if (ReadOsuTaikoFile(source,map,item.error)) {
-                        if (!packAudio) {
-                            packAudio.emplace();
-                            if (request.taiko.UsesAudio())
-                                *packAudio=AnalyzeInstalledTaikoAudio(targetAudio,kTaikoFullTrackMs);
-                        }
-                        if (core::ConvertOsuTaiko(map,request.taiko,chart,item.error,*packAudio))
-                            item.indexed=ctx_.library.CreateDifficulty(targetAudio,chart,item.installed,item.error,folder);
-                    }
-                }
-                batch.files.push_back(std::move(item));
+            ImportRequest input;
+            input.paths=request.importPaths;
+            input.taiko=request.taiko;
+            if (song) {
+                input.targetSet=folder;
+                input.targetSetId=song->id;
+                input.targetAudio=song->audioFile;
             }
-            if (!native.empty()) {
-                auto ordinary=ctx_.library.ImportFiles(native,hadSet?folder:fs::path{});
-                for (auto& item:ordinary.files) batch.files.push_back(std::move(item));
-            }
-            // Never discard a dirty workspace just to show an imported set.
-            if (!ctx_.files.AnyDirty()) {
-                for (const auto& item:batch.files) {
-                    if (!item.indexed || (hadSet && !(item.package && IsOsuImport(item.source)))) continue;
-                    auto candidate=item.installed;
-                    if (item.package) {
-                        const auto* set=FindSet(ctx_.library,item.installed);
-                        if (!set || set->charts.empty()) continue;
-                        candidate=set->charts.front().file;
-                    }
-                    if (ctx_.files.OpenFromLibrary(candidate.wstring(),error)) ctx_.ui.tab=EditorTab::Set;
-                    else { Notice(batch.Summary()+"; OPEN FAILED: "+error,true); return false; }
-                    break;
-                }
-            }
-            for (const auto& item:batch.files) {
-                if (!item.indexed) std::cerr<<"IMPORT: "<<item.source.u8string()<<": "<<item.error<<'\n';
-                if (item.indexed && !item.package && IsOsuImport(item.source) && hadSet) {
-                    int si=-1,di=-1;
-                    if (ctx_.library.FindChart(item.installed,si,di) &&
-                        ctx_.files.ActiveSetFolder()==folder) {
-                        ctx_.ui.setSelectedId=ctx_.library.Songs()[si].charts[di].metadata.difficultyId;
-                        ctx_.ui.setupDraftSelected=false;
-                    }
-                }
-            }
-            Notice(batch.Summary(),batch.ImportedCount()!=batch.files.size());
-            return batch.ImportedCount()!=0;
+            if (!import_.Start(ctx_.library,std::move(input),error)) break;
+            // Invalidate any scan launched before the disk worker.
+            ctx_.library.MarkDiskMutation();
+            pending_=request;
+            pending_->importRunning=true;
+            pending_->importStatus=import_.Status();
+            return true;
         }
         case EditorSetAction::None:
             return false;
     }
     Notice(error.empty() ? "OPERATION FAILED" : error, true);
+    return false;
+}
+
+void EditorSetController::CancelPending() noexcept {
+    if (ImportBusy()) import_.Cancel();
+    else pending_.reset();
+}
+
+bool EditorSetController::PollImport() {
+    if (!ImportBusy()) return false;
+    auto outcome=import_.Poll();
+    if (!outcome) {
+        if (pending_) pending_->importStatus=import_.Status();
+        return false;
+    }
+    pending_.reset();
+    // Only the main thread owns the live catalog. The modal excludes all
+    // other in-process writes; invalidate older background scans once more.
+    ctx_.library.MarkDiskMutation();
+    if (!outcome->catalogReady || !outcome->index ||
+        !ctx_.library.PublishScannedIndex(std::move(*outcome->index))) {
+        Notice(outcome->error.empty() ? "IMPORT CANCELLED OR INDEX UNAVAILABLE" : outcome->error,true);
+        return true;
+    }
+    auto& batch=outcome->batch;
+    const bool hadSet=!outcome->request.targetSetId.empty();
+    const auto& folder=outcome->request.targetSet;
+    std::string error;
+    // Never discard a dirty workspace just to show an imported set.
+    if (!ctx_.files.AnyDirty()) {
+        for (const auto& item:batch.files) {
+            if (!item.indexed || (hadSet && !(item.package && IsOsuImport(item.source)))) continue;
+            auto candidate=item.installed;
+            if (item.package) {
+        const auto* set=FindSet(ctx_.library,item.installed);
+        if (!set || set->charts.empty()) continue;
+        candidate=set->charts.front().file;
+            }
+            if (ctx_.files.OpenFromLibrary(candidate.wstring(),error)) ctx_.ui.tab=EditorTab::Set;
+            else { Notice(batch.Summary()+"; OPEN FAILED: "+error,true); return false; }
+            break;
+        }
+    }
+    for (const auto& item:batch.files) {
+        if (!item.indexed) std::cerr<<"IMPORT: "<<item.source.u8string()<<": "<<item.error<<'\n';
+        if (item.indexed && !item.package && IsOsuImport(item.source) && hadSet) {
+            int si=-1,di=-1;
+            if (ctx_.library.FindChart(item.installed,si,di) &&
+        ctx_.files.ActiveSetFolder()==folder) {
+        ctx_.ui.setSelectedId=ctx_.library.Songs()[si].charts[di].metadata.difficultyId;
+        ctx_.ui.setupDraftSelected=false;
+            }
+        }
+    }
+
+    auto summary=batch.Summary();
+    if (outcome->cancelled) summary+="; CANCELLED - COMPLETED FILES KEPT";
+    if (!outcome->error.empty()) summary+="; "+outcome->error;
+    Notice(summary,outcome->cancelled || !outcome->error.empty() ||
+        batch.ImportedCount()!=batch.files.size());
     return false;
 }
 

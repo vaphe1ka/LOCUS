@@ -450,6 +450,7 @@ int main(int argc, char** argv) try {
     };
 
     while (state.running) {
+        if (editorSet.PollImport()) libraryRefresh.Request(library,menuStatus);
         if(state.screen==Screen::Editor||editorPublication.Active())editorPublication.Tick(onlineAccount.get());
         if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled());
         if (state.screen==Screen::Home || state.screen==Screen::Profile)
@@ -490,7 +491,7 @@ int main(int argc, char** argv) try {
         // Publish the worker result only from the main thread. Any import or
         // editor Save that advanced the catalog revision while scanning
         // invalidates the worker snapshot and queues a fresh scan.
-        if (libraryRefresh.Busy()) {
+        if (libraryRefresh.Busy() && !editorSet.ImportBusy()) {
             // Selection bookmarks allocate strings/paths. Capturing one on
             // every gameplay frame when no scan is active is unnecessary;
             // the current selection is needed only at the publish boundary.
@@ -888,13 +889,15 @@ int main(int argc, char** argv) try {
         if (previousScreen == Screen::Editor && editorSet.HasPending() &&
             !wasQuitConfirmation) {
             if (input.closeRequested) {
-                // The native quit dialog takes priority over editor modals.
+                // Do not save/quit against a worker-owned disk transaction.
+                // First request cancellation; after it drains, normal quit is available.
+                if (editorSet.ImportBusy()) input=FrameInput{};
                 editorSet.CancelPending();
             } else {
                 const bool save = editorChoice == ConfirmationChoice::Save;
                 bool approve = editorChoice == ConfirmationChoice::Approve;
                 const bool cancel = editorChoice == ConfirmationChoice::Cancel;
-                const bool gridChoice = editorSet.Pending()->action ==
+                const bool gridChoice = !editorSet.ImportBusy() && editorSet.Pending()->action ==
                     locus::app::EditorSetAction::ImportTaiko;
                 if (gridChoice) {
                     using namespace locus::app;

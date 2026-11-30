@@ -127,12 +127,14 @@ public:
     // existing sets by identity and retaining unmentioned difficulties.
     // Convert a foreign osu! archive or loose map into a new managed set.
     bool ImportOsuSet(const std::filesystem::path& source, const core::TaikoOptions& options,
-                      std::filesystem::path& installedSet, std::string& error);
+                      std::filesystem::path& installedSet, std::string& error,
+                      const std::atomic<bool>* cancelled = nullptr);
     bool ImportPackage(const std::filesystem::path& archive,
                        std::filesystem::path& installedSet,
                        std::string& error);
     LibraryImportBatch ImportFiles(const std::vector<std::filesystem::path>& sources,
-                                   const std::filesystem::path& targetSet = {});
+                                   const std::filesystem::path& targetSet = {},
+                                   const std::atomic<bool>* cancelled = nullptr);
     bool ExportPackage(const std::filesystem::path& setFolder,
                        const std::filesystem::path& archive,
                        std::string& error);

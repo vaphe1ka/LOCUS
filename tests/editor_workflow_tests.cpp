@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <thread>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -783,6 +784,14 @@ int main() {
     sets.EditTaiko({app::TaikoEditKind::Expand});
     sets.EditTaiko({app::TaikoEditKind::Weight,static_cast<int>(core::TaikoWeight::Diagonals),0});
     sets.Confirm(true,false);
+    ok &= Check(sets.ImportBusy() && sets.HasPending() && library.ChartCount()==countBefore,
+                "import does not publish on the UI call");
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+    while (sets.ImportBusy() && std::chrono::steady_clock::now()<deadline) {
+        sets.PollImport();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ok &= Check(!sets.ImportBusy() && !sets.HasPending(),"import completion retires modal");
     bool importedSingles=false;
     for (const auto& set:library.Songs()) for (const auto& chart:set.charts) {
         core::LoadedChart payload;

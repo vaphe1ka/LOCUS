@@ -154,6 +154,9 @@ int main() {
     SongLibrary library(temp.path/"Songs");
     std::string error;
     fs::path installed;
+    std::atomic<bool> cancel{true};
+    Check(!library.ImportOsuSet(osz,{},installed,error,&cancel) && installed.empty() &&
+        library.ChartCount()==0,"cancelled OSZ does not publish");
     Check(library.ImportOsuSet(osz,{},installed,error),error);
     Check(library.Songs().size()==1 && library.ChartCount()==2,"all taiko maps");
     const auto& song=library.Songs().front();

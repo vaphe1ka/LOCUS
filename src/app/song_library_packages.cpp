@@ -270,11 +270,12 @@ std::string LibraryImportBatch::Summary() const {
 }
 
 LibraryImportBatch SongLibrary::ImportFiles(const std::vector<fs::path>& sources,
-                                           const fs::path& targetSet) {
+                                           const fs::path& targetSet,const std::atomic<bool>* cancelled) {
     LibraryImportBatch batch;
     batch.files.reserve(sources.size());
     std::vector<std::vector<std::string>> ids(sources.size());
     for (std::size_t i=0;i<sources.size();++i) {
+        if (cancelled && cancelled->load(std::memory_order_relaxed)) break;
         const auto& source=sources[i];
         auto ext=source.extension().wstring();
         for (auto& ch : ext) if (ch>=L'A' && ch<=L'Z') ch+=L'a'-L'A';

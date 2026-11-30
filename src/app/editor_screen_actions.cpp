@@ -52,6 +52,7 @@ void EditorScreenActions::BlurTextOnPointer(Vector2 mouse, double& now) {
 }
 
 bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
+    if (context_.sets.ImportBusy()) return false;
     if (input.editor.seekSongTimeMs) {
         context_.session.ApplyControls(input.editor,now);
         return false;

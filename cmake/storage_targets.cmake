@@ -37,6 +37,7 @@ add_library(locus_song_library STATIC
     src/app/song_library_scan.cpp
     src/app/song_library_metadata.cpp
     src/app/song_library_packages.cpp
+    src/app/editor_import_job.cpp
     src/app/osu_set_import.cpp
     src/app/taiko_audio.cpp
     src/app/song_library_install.cpp
@@ -44,7 +45,7 @@ add_library(locus_song_library STATIC
 )
 target_include_directories(locus_song_library SYSTEM PRIVATE "${raylib_SOURCE_DIR}/src/external")
 # Reuse raylib's Vorbis implementation for device-independent streaming analysis.
-target_link_libraries(locus_song_library PUBLIC locus_chart_storage PRIVATE miniz raylib)
+target_link_libraries(locus_song_library PUBLIC locus_chart_storage PRIVATE miniz raylib Threads::Threads)
 
 add_library(locus_library_selection STATIC
     src/app/library_selection.cpp

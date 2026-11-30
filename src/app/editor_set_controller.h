@@ -3,6 +3,7 @@
 #include "app/chart_editor_ui.h"
 #include "app/music_picker.h"
 #include "app/taiko_tuning.h"
+#include "app/editor_import_job.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -28,6 +29,8 @@ struct EditorSetRequest {
     std::vector<std::filesystem::path> importPaths;
     core::TaikoOptions taiko;
     TaikoTuningView tuning;
+    bool importRunning=false;
+    std::string importStatus;
 };
 bool EditorSetNeedsConfirmation(const EditorSetRequest& request) noexcept;
 // Parse a whole-millisecond Song Set preview position without touching the chart.
@@ -86,7 +89,10 @@ public:
     }
     void Confirm(bool approve, bool cancel);
     void EditTaiko(TaikoEdit edit);
-    void CancelPending() noexcept { pending_.reset(); }
+    void CancelPending() noexcept;
+    bool ImportBusy() const noexcept { return import_.Busy(); }
+    // Returns true if the live catalog needs a recovery scan.
+    bool PollImport();
 
 private:
     EditorSetView BuildView() const;
@@ -107,6 +113,7 @@ private:
     EditorSetPickers pickers_;
     std::optional<EditorSetRequest> pending_;
     core::TaikoOptions lastTaiko_;
+    EditorImportJob import_;
     PublishAction publishAction_;
     std::string publicationStatus_,publicationButton_="PUBLISH";
     bool publicationEnabled_=false;

@@ -122,6 +122,15 @@ tempo publication verifies the same bytes under its writer lock, so an
 external same-size/same-timestamp edit cannot silently reuse stale notes.
 Known-new or modified chart files are parsed and fingerprinted from the same bytes; unchanged candidates use a streaming fingerprint to avoid parsing and rating again. The published catalog retains compact metadata, ratings and fingerprints rather than note vectors, materializing verified payloads on selection. AsyncLibraryRefresh publishes complete revisions and cancels stale scans; Unicode search and tree projections are cached, and result history uses a separate cancellable worker. CI exercises 8,193 charts and a dense 786,432-note catalog.
 
+Editor imports run in an owned background job with a private compact catalog,
+immutable paths/settings and a cooperative cancellation token. The editor modal
+prevents concurrent in-process writes; the frame thread alone publishes the
+completed index and opens an imported chart only if drafts are clean. Older
+library scans are invalidated at start and finish. Cancellation is checked at
+file and OSZ difficulty/commit boundaries; a currently running decode or chart
+conversion may finish before cancellation takes effect. Committed earlier files
+are retained.
+
 Export enumerates the saved Song Set under writer locks and validates live chart files independently of the cached catalog. Multi-file import has independent outcomes and one final index refresh; failed index publication is distinguished from failed disk writes.
 
 Continue physical Windows fault testing for permissions, interrupted

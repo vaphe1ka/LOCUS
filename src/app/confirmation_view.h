@@ -14,8 +14,9 @@ struct ConfirmationView {
     std::string saveLabel = "S / SAVE", cancelLabel = "N / CANCEL";
     std::optional<core::TaikoOptions> taiko;
     bool expanded=false;
+    bool canApprove=true;
     bool operator==(const ConfirmationView& other) const noexcept {
-        return taiko==other.taiko && expanded==other.expanded && visible == other.visible && canSave == other.canSave &&
+        return canApprove==other.canApprove && taiko==other.taiko && expanded==other.expanded && visible == other.visible && canSave == other.canSave &&
             heading == other.heading && message == other.message && notice == other.notice &&
             styleLabel==other.styleLabel && gridLabel==other.gridLabel && repeatLabel==other.repeatLabel &&
             approveLabel == other.approveLabel && saveLabel == other.saveLabel && cancelLabel == other.cancelLabel;
@@ -28,7 +29,7 @@ inline ConfirmationChoice ChooseConfirmation(const ConfirmationView& view,
     if (!view.visible) return ConfirmationChoice::None;
     if (cancel) return ConfirmationChoice::Cancel;
     if (save && view.canSave) return ConfirmationChoice::Save;
-    return approve ? ConfirmationChoice::Approve : ConfirmationChoice::None;
+    return approve && view.canApprove ? ConfirmationChoice::Approve : ConfirmationChoice::None;
 }
 // Global lifecycle prompts share the editor's presentation contract.
 // The caller retains ownership of save operations and screen transitions.
