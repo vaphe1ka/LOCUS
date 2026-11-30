@@ -82,12 +82,12 @@ make an otherwise valid chart disappear. Folders without a current Song Set mani
 
 The files on disk are authoritative. The library index is rebuilt at startup
 or on explicit rescan (also after imports/deletion). Unchanged chart files,
-identified by last-write time, size and content fingerprint, reuse compact metadata and difficulty results. Full note vectors are materialized on demand and verified against the indexed fingerprint. Asynchronous scans publish complete revisions. Changing the Song Set's BPM or offset refreshes
+identified by last-write time, size and content fingerprint, reuse compact metadata and difficulty results. Full note vectors are materialized on demand and verified against the indexed fingerprint. Asynchronous scans publish complete revisions with reverse lookup indices. The optional `Songs/.locus-index` stores derived summaries, not authored notes; it can be deleted without losing any Song Set. Cold reuse still checks the current files and manifest, and an invalid cache is rebuilt. Changing the Song Set's BPM or offset refreshes
 musical-grid projections but does not change difficulty for unchanged note timestamps; timestamp
 changes in an individual chart invalidate only that chart. A shared timing
 edit refuses to publish if difficulty files were externally changed or added
 after the last scan: refresh first. Export is different: it enumerates and validates the saved files under the writer locks and does not require a fresh catalog. Within each Song Set, difficulties are displayed in
-ascending calculated V4 rating (easiest first), using title and filename only
+ascending calculated V5 rating (easiest first), using title and filename only
 to break ties. A Song Set's technical ID stays independent of its
 visible title.
 

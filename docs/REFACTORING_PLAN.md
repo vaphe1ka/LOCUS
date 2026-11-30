@@ -46,7 +46,7 @@
 
 ### T04. Контракт часов и скоростей воспроизведения
 
-**Состояние.** Единое преобразование монотонного времени нажатия в song time, snapshot raw/visual, silent preroll/tail, rate/pause/seek; SoundTouch и один retained PCM-буфер.
+**Состояние.** Единое преобразование монотонного времени нажатия в song time, snapshot raw/visual, silent preroll/tail, rate/pause/seek; SoundTouch и один retained PCM-буфер. Локальный PLAY с HT/DT готовит PCM на worker до старта; NC/DC пропускают декодирование PCM.
 
 **Приёмка / оставшееся.** Loopback или внешняя запись на 100/50/125% в PLAY и 10% в редакторе: startup, нота на 0, intro skip, pause/resume, rate change на паузе, seek, конец аудио, отсутствие устройства. Указать устройство, буфер, sample rate, median/P95/max ошибки, задержку первой декомпрессии и peak RSS. SoundTouch rate clock не считать подтверждённым hardware cursor.
 
@@ -86,7 +86,7 @@
 
 ### T08. Библиотека больших коллекций и поиск
 
-**Состояние.** Компактный индекс без резидентных note vectors, проверка size/mtime/fingerprint, lazy payload, отменяемые scans/history, Unicode search и виртуальные списки. Тестовые каталоги 8193 charts и плотные 786432 notes.
+**Состояние.** Компактный индекс без резидентных note vectors, проверка size/mtime/fingerprint, lazy payload, отменяемые scans/history, Unicode search и виртуальные списки. Персистентный кеш холодного скана и обратные индексы path/set ID/difficulty ID не заменяют проверку файлов. Тестовые каталоги 8193 charts и плотные 786432 notes.
 
 **Приёмка / оставшееся.** Cold/warm scan на 100/1000/8193+ файлов, p95 поиска и смены выбора, пик памяти, прочитанные байты, количество живых DOM nodes. Same-size/same-mtime внешняя правка, повреждённый set, rename/delete, быстрый поиск «Ёлка»/«ёлка»; каталог полон, старый worker не перезаписывает новый.
 
@@ -96,7 +96,7 @@
 
 ### T09. Главный цикл, переходы и модальные действия
 
-**Состояние.** Screen flow/session transition, editor/play actions, menu controllers и presentation разделены; main координирует ресурсы и порядок кадра.
+**Состояние.** Screen flow/session transition, editor/play actions, menu controllers и presentation разделены; main координирует ресурсы и порядок кадра. Подготовка локального PLAY отменяется при смене выбора, ревизии каталога или disk mutation epoch; финальный commit выполняется в owner thread.
 
 **Приёмка / оставшееся.** Пройти T02, быстрые переходы во время fade, единственную команду на жест, возврат фокуса и playback при отмене. Сужать зависимости только при реальном конфликте владельцев или новом требовании; не дробить main ради числа строк.
 
@@ -148,7 +148,7 @@
 
 **Состояние.** CPU route/mesh и editor benchmarks, reusable PathRibbonWorkspace, batched paste, TempoProjection, cached editor SET/COMPARE; Difficulty V5 — независимая нагрузка четырёх клавиш.
 
-**Приёмка / оставшееся.** На одной машине/build сравнить p50/p95/p99 полного кадра, CPU/GPU отдельно, allocation/peak RSS, decode/startup, cold/warm scan, открытие/seek/paste/undo на 65k событий/256 BPM, смену artwork. Сохранять checksum и exact timestamp. Для V4 калибровать реальные попытки на jack/trill/roll/chord, rhythm и rests, не геометрии. Оптимизировать только доказанный bottleneck.
+**Приёмка / оставшееся.** На одной машине/build сравнить p50/p95/p99 полного кадра, CPU/GPU отдельно, allocation/peak RSS, decode/startup, cold/warm scan, открытие/seek/paste/undo на 65k событий/256 BPM, смену artwork. Сохранять checksum и exact timestamp. Для V5 калибровать реальные попытки на jack/trill/roll/chord, rhythm и rests, не геометрии. Оптимизировать только доказанный bottleneck.
 
 [Benchmarks](../benchmarks/route_preview_bench.cpp), [editor bench](../benchmarks/editor_bench.cpp), [difficulty](CHART_DIFFICULTY.md).
 

@@ -123,9 +123,11 @@ centering. No build-time experimental switch is needed.
 **and a full-file noncryptographic content fingerprint** match. Song Set
 tempo publication verifies the same bytes under its writer lock, so an
 external same-size/same-timestamp edit cannot silently reuse stale notes.
-Known-new or modified chart files are parsed and fingerprinted from the same bytes; unchanged candidates use a streaming fingerprint to avoid parsing and rating again. The published catalog retains compact metadata, ratings and fingerprints rather than note vectors, materializing verified payloads on selection. AsyncLibraryRefresh publishes complete revisions and cancels stale scans; Unicode search and tree projections are cached, and result history uses a separate cancellable worker. CI exercises 8,193 charts and a dense 786,432-note catalog.
+Known-new or modified chart files are parsed and fingerprinted from the same bytes; unchanged candidates use a streaming fingerprint to avoid parsing and rating again. The published catalog retains compact metadata, ratings and fingerprints rather than note vectors, materializing verified payloads on selection. AsyncLibraryRefresh publishes complete revisions together with reverse path and stable-ID indices and cancels stale scans. Its optional persistent `.locus-index` cache seeds cold scans without skipping current fingerprints or manifest validation; Unicode search and tree projections are cached, and result history uses a separate cancellable worker. CI exercises 8,193 charts and a dense 786,432-note catalog.
 
 The editor is the single entry point for importing local maps; the Play browser has no import command or duplicate file picker.
+Local library PLAY stages verified chart payloads, encoded audio and (for preserved-pitch HT/DT) PCM in a cancellable `AsyncLibraryPlay` job. Only the matching selection and disk epoch can commit; the audio device and final session adoption remain owner-thread operations. Replay and online launches still use synchronous preparation.
+
 Editor imports run in an owned background job with a private compact catalog,
 immutable paths/settings and a cooperative cancellation token. The editor modal
 prevents concurrent in-process writes; the frame thread alone publishes the
@@ -171,7 +173,7 @@ The `LOCUS_BUILD_APP=OFF` build supplies the portable chart/judge/replay/difficu
 
 ## Difficulty and remaining architecture work
 
-V4 maintains independent histories of the four keys, short/slow decay states,
+V5 maintains independent histories of the four keys, short/slow decay states,
 rhythm history and sorted section peaks. The editor caches ratings by route
 revision; the catalog caches verified summaries. See [formulas](CHART_DIFFICULTY.md).
 READ is purely diagnostic. The renderer reuses PathRibbonWorkspace across

@@ -58,7 +58,7 @@ Private rank policy: published deliverable current-rule revisions are explicitly
 
 ### Library refresh and preview ownership
 
-The main loop captures the selection bookmark only after the scan future is ready. It does not allocate path/ID snapshots while a scan is running. Superseded menu audio candidates are released immediately, and retiring the preview or switching to the built-in demo releases its encoded file bytes and stream. Replacing a pending preview does not restart the ongoing fade. Actual file loading/decoder creation for a new preview is still synchronous; measure that path separately before claiming an end-to-end nonblocking browser.
+The main loop captures the selection bookmark only after the scan future is ready. It does not allocate path/ID snapshots while a scan is running. Superseded menu audio candidates are released immediately, and retiring the preview or switching to the built-in demo releases its encoded file bytes and stream. Replacing a pending preview does not restart the ongoing fade. Decoder creation for a new preview still runs on the owner thread; measure it separately before claiming an end-to-end nonblocking browser.
 
 Menu music now separates cancellable encoded-file reads from owner-thread decoder adoption. Rapid navigation waits for a 60 ms dwell before starting a single in-flight read, drops obsolete results, and retains the current music until the new selection is ready. File reading does not block the frame loop; device/decoder creation still runs on the owner thread to preserve raylib ownership. A superseded fade restores its current gain continuously, and leaving the menu cancels pending reads.
 
