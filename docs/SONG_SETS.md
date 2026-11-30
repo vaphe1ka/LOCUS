@@ -194,7 +194,9 @@ press **S** (style), **G** (grid), **R** (motif repeats), then **Y** to import.
   retrigger, chord coordination and hand workload have continuous costs;
   input impulses share the V4 difficulty primitives. Reading combines
   invisible turns (same heading), reversals, diagonal transitions, and
-  local geometric clutter. Corner contacts are less costly than extended
+  local geometric clutter. For cardinal notes an invisible turn costs more
+  than a reversal at equal timing; diagonal weights are unchanged.
+  Corner contacts are less costly than extended
   overlapping segments; the contribution of older segments fades smoothly.
   The geometry term is bounded, and actual repeated heading/rhythm cycles
   receive a partial reading discount. Closing a shape is not forbidden.

@@ -19,8 +19,8 @@ inline double ReadingTransition(unsigned previous,unsigned current,double gap) n
     const unsigned opposite=((previous<<2)|(previous>>2))&15u;
     const double urgency=.125/(gap+.025);
     const bool diagonal=input_strain::Bits(current)==2;
-    if (previous==current) return urgency*(diagonal ? 2.8 : 1.4);
-    if (opposite==current) return urgency*(diagonal ? 2.6 : 2.0);
+    if (previous==current) return urgency*(diagonal ? 2.8 : 2.0);
+    if (opposite==current) return urgency*(diagonal ? 2.6 : 1.4);
     // Other turns have a smaller perceptual cost; changing chord state
     // or sharing a key can still matter to the input model independently.
     return urgency*((diagonal || input_strain::Bits(previous)==2) ? .35 : .12);

@@ -35,6 +35,7 @@ void Playability() {
     Check(ReadingTransition(1,2,.1)<ReadingTransition(1,1,.1));
     Check(ReadingTransition(3,3,.1)>ReadingTransition(1,1,.1));
     Check(ReadingTransition(1,4,.1)>ReadingTransition(1,2,.1));
+    Check(ReadingTransition(1,1,.1)>ReadingTransition(1,4,.1));
     Check(ReadingTransition(1,1,.05)>ReadingTransition(1,1,.25));
     Check(ReadingTransition(1,4,.05)>ReadingTransition(1,4,.25));
     Check(ChordContext(.05,.25)>ChordContext(.25,.25));
