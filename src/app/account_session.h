@@ -263,6 +263,8 @@ public:
     ReplayQueueView ReplayQueueSnapshot() const;
     bool BeginQueueAction(ReplayQueueAction action,std::string_view requestId,std::uint64_t revision);
 private:
+    static bool Busy(MapFetchPhase phase) noexcept;
+    static std::chrono::steady_clock::time_point RefreshAt(const Session& session);
     void Run();
     bool QueueMapLocked(std::string_view id);
     void ClearContentLocked();
@@ -282,10 +284,10 @@ private:
     bool ScoreEligibleLocked() const;
     void PollScoreLocked(std::unique_lock<std::mutex>& lock,const Session& session);
     void ClearScoreLocked();
+    void ClearReplaySessionLocked();
     void Publish(SessionPhase phase, std::optional<Player> player = {},
                  SignInStatus error = SignInStatus::Success, bool unconfirmed = false);
     std::unique_ptr<SessionBackend> backend_;
-    bool outboxSupported_=false;
     mutable std::mutex mutex_;
     std::condition_variable wake_;
     SessionView view_;
@@ -310,16 +312,21 @@ private:
     std::unique_ptr<OnlineLaunch> ready_, retired_;
     const OnlineLaunch* outstanding_=nullptr;
     std::chrono::steady_clock::time_point readyUntil_{};
-    std::optional<SaveJob> saveJob_;
-    ReplaySaveView saveView_;
-    ReplayQueueView queueView_;
-    std::chrono::steady_clock::time_point saveAfter_{},queueAfter_{};
-    std::string queueCursor_;
-    std::optional<ReplayQueueAction> queueAction_;
-    OnlineScoreView scoreView_;
-    std::optional<online::AttemptReceipt> scoreAttempt_;
-    std::size_t scoreKeys_=0;
-    std::chrono::steady_clock::time_point scoreAfter_{};
+    // All replay delivery state shares the account mutex and worker. The
+    // pending save survives logout; queue and score views are login-scoped.
+    struct ReplayState {
+        bool supported=false;
+        std::optional<SaveJob> saveJob;
+        ReplaySaveView saveView;
+        ReplayQueueView queueView;
+        std::chrono::steady_clock::time_point saveAfter{},queueAfter{};
+        std::string queueCursor;
+        std::optional<ReplayQueueAction> queueAction;
+        OnlineScoreView scoreView;
+        std::optional<online::AttemptReceipt> scoreAttempt;
+        std::size_t scoreKeys=0;
+        std::chrono::steady_clock::time_point scoreAfter{};
+    } replay_;
     std::atomic_bool catalogCancel_{false};
     std::atomic_bool mapCancel_{false};
     bool shutdown_ = false;
