@@ -9,6 +9,7 @@
 
 namespace locus::app {
 class PitchPreservingStream;
+enum class MusicRateMode { PreservePitch, FollowPitch };
 
 // Device and decoder boundary: tests provide in-memory sound output while
 // application controllers continue using the real LocalMusic API.
@@ -64,7 +65,8 @@ public:
     void Resume(double monotonicSeconds);
     void Stop();
     void Update(double monotonicSeconds);
-    void SetSpeed(double fraction, double monotonicSeconds);
+    void SetSpeed(double fraction,double monotonicSeconds,
+                  MusicRateMode mode=MusicRateMode::PreservePitch);
     void SetVolume(float level);
     void Shutdown();
 
@@ -73,6 +75,7 @@ public:
     bool Paused() const noexcept { return paused_; }
     bool Finished() const noexcept { return finished_; }
     double Speed() const noexcept { return speed_; }
+    MusicRateMode RateMode() const noexcept { return rateMode_; }
     float Volume() const noexcept { return volume_; }
     // Commit a fully decoded and validated replacement without losing the old
     // song on failure. Stop playback before swapping.
@@ -102,6 +105,7 @@ private:
     double durationSeconds_ = 0.0;
     double startPositionSeconds_ = 0.0;
     double speed_ = 1.0;
+    MusicRateMode rateMode_=MusicRateMode::PreservePitch;
     float volume_ = 0.7f;
     bool ready_ = false;
     bool playing_ = false;

@@ -13,8 +13,11 @@ constexpr RateMod RateModFor(int percent) noexcept {
 constexpr const char* RateModCode(RateMod mod) noexcept {
     return mod == RateMod::HalfTime ? "HT" : mod == RateMod::DoubleTime ? "DT" : "NM";
 }
-inline std::string FormatRateMod(int percent) {
-    return std::string(RateModCode(RateModFor(percent))) + " " + std::to_string(percent) + "%";
+inline std::string FormatRateMod(int percent,bool pitchWithRate=false) {
+    const auto mod=RateModFor(percent);
+    const char* code=pitchWithRate && mod!=RateMod::None
+        ? (mod==RateMod::HalfTime ? "DC" : "NC") : RateModCode(mod);
+    return std::string(code)+" "+std::to_string(percent)+"%";
 }
 // Stable persisted modifier bits. Never reuse a bit for a different rule.
 enum class PlayMod : std::uint32_t { Easy=1, HardRock=2, Hidden=4, Flashlight=8, Mirror=16, Random=32, Autoplay=64, SuddenDeath=128, Perfect=256 };
@@ -57,8 +60,8 @@ inline Chart TransformModChart(const Chart& source, ModFlags flags, std::uint32_
 constexpr double WindowScale(ModFlags flags) noexcept {
     return HasMod(flags,PlayMod::Easy) ? 1.5 : HasMod(flags,PlayMod::HardRock) ? 0.7 : 1.0;
 }
-inline std::string FormatMods(int rate, ModFlags flags) {
-    std::string out = rate == 100 ? "" : FormatRateMod(rate);
+inline std::string FormatMods(int rate, ModFlags flags,bool pitchWithRate=false) {
+    std::string out = rate == 100 ? "" : FormatRateMod(rate,pitchWithRate);
     const auto add = [&](PlayMod mod,const char* code) {
         if (HasMod(flags,mod)) { if (!out.empty()) out += " "; out += code; }
     };
@@ -72,6 +75,11 @@ struct PlayMods {
     std::uint32_t randomSeed=0;
     int halfTimePercent = 75;
     int doubleTimePercent = 125;
+    // Audio-only variants: do not change attempt identity, judgement or rating.
+    bool daycore=false, nightcore=false;
+    bool PitchFollowsRate(int percent) const noexcept {
+        return percent<100 ? daycore : percent>100 && nightcore;
+    }
     int RatePercent() const noexcept {
         return rateMod == RateMod::HalfTime ? std::clamp(halfTimePercent,50,99) :
                rateMod == RateMod::DoubleTime ? std::clamp(doubleTimePercent,101,150) : 100;

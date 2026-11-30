@@ -15,11 +15,12 @@ void ChartPlayback::Configure(
     ticksPerBeat_ = ticksPerBeat;
 }
 
-void ChartPlayback::SetSpeed(double fraction, double monotonicSeconds) {
+void ChartPlayback::SetSpeed(double fraction,double monotonicSeconds,MusicRateMode mode) {
     if (!std::isfinite(fraction) || fraction < 0.01 || fraction > 1.5) return;
     speed_ = fraction;
+    rateMode_=mode;
     clock_.SetRate(fraction, monotonicSeconds);
-    audio_.SetSpeed(fraction, monotonicSeconds);
+    audio_.SetSpeed(fraction,monotonicSeconds,mode);
 }
 
 void ChartPlayback::Start(double monotonicSeconds) {
@@ -32,7 +33,7 @@ bool ChartPlayback::StartAtAudioSeconds(double audioSeconds, double monotonicSec
         audioSeconds >= audio_.DurationSeconds()) return false;
     Stop();
     visualCursor_.Reset();
-    audio_.SetSpeed(speed_, monotonicSeconds);
+    audio_.SetSpeed(speed_,monotonicSeconds,rateMode_);
     startAudioSeconds_ = audioSeconds;
     clock_.Start(monotonicSeconds);
     playing_ = true;

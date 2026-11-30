@@ -773,7 +773,11 @@ int main(int argc, char** argv) try {
                     localSong,loadedAudioPath,activeChart,chartTitle,chartPlayback,judge,gameSession,customChart};
                 if (!locus::app::ActivateOnlineDifficulty(candidate.Map(),playback,now,musicError))
                     return false;
-                gameSession.SetMods(candidate.Attempt().Mods());
+                auto mods=candidate.Attempt().Mods();
+                // Pitch is local presentation, never part of the issued score rules.
+                mods.daycore=libraryUi.mods.daycore;
+                mods.nightcore=libraryUi.mods.nightcore;
+                gameSession.SetMods(mods);
                 return true;
             });
             if (activation==locus::app::OnlineActivation::Activated) {

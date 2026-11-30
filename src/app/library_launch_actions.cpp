@@ -149,6 +149,7 @@ bool LaunchSavedReplay(const LibraryLaunchContext& ctx,
     // other transport only after successful validation and preparation.
     if (previousCustom != ctx.session.customChart)
         ctx.session.gameSession.Stop(previousCustom);
+    ctx.session.gameSession.SetMods(ctx.ui.mods); // Local audio preference only; replay owns scored rules.
     ctx.session.gameSession.SetReplay(std::move(trace));
     ctx.app.screen=Screen::Play;
     info=std::move(preparedInfo);

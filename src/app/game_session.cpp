@@ -12,6 +12,8 @@ namespace locus::app {
 
 void GameSession::SetMods(const core::PlayMods& mods) noexcept {
     SetRatePercent(mods.RatePercent());
+    daycore_=mods.daycore;
+    nightcore_=mods.nightcore;
     modFlags_ = core::ValidModFlags(mods.flags) ? mods.flags : 0;
     modSeed_ = core::HasMod(modFlags_,core::PlayMod::Random) ? mods.randomSeed : 0;
 }
@@ -28,7 +30,9 @@ void GameSession::Start(bool customChart, double now) {
     spectatorScoredThrough_=-std::numeric_limits<double>::infinity();
     const int percent = replay_ ? replay_->ratePercent : ratePercent_;
     if (!testOrigin_) {
-        if (customChart) local_.SetSpeed(percent / 100.0, now);
+        const bool pitched=percent<100 ? daycore_ : percent>100 && nightcore_;
+        if (customChart) local_.SetSpeed(percent/100.0,now,
+            pitched ? MusicRateMode::FollowPitch : MusicRateMode::PreservePitch);
         else demo_.SetSpeed(percent / 100.0, now);
     }
     if (replay_) {

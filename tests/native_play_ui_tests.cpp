@@ -94,6 +94,23 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         ok &= Check(start && play.playSelected && !play.editSelected,
                     "second click on selected chart emits Play command");
 
+        presenter.BeginFrame(library,selection,1.6f);
+        selection.modsOpen=true;
+        auto* nc=document->GetElementById("mod-nightcore");
+        auto* dc=document->GetElementById("mod-daycore");
+        if(nc) nc->Click();
+        ok &= Check(nc && selection.mods.RatePercent()==125 &&
+            selection.mods.PitchFollowsRate(125) && selection.mods.flags==0,
+            "NC activates DT with local pitch variant only");
+        if(dc) dc->Click();
+        ok &= Check(dc && selection.mods.RatePercent()==75 &&
+            selection.mods.PitchFollowsRate(75) && selection.mods.flags==0,
+            "DC activates HT with local pitch variant only");
+        selection.mods={};
+        selection.modsOpen=false;
+        presenter.Sync();
+        presenter.EndFrame();
+
         // Real pointer hit-testing of a saved result after layout, not
         // just a synthetic Click on a node with no usable geometry.
         RunResult saved;

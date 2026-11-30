@@ -80,6 +80,7 @@ void LocalMusic::SwapWith(LocalMusic& other) noexcept {
     swap(durationSeconds_, other.durationSeconds_);
     swap(startPositionSeconds_, other.startPositionSeconds_);
     swap(speed_, other.speed_);
+    swap(rateMode_,other.rateMode_);
     swap(volume_, other.volume_);
     swap(ready_, other.ready_);
     swap(playing_, other.playing_);
@@ -144,7 +145,8 @@ void LocalMusic::StartAt(double monotonicSeconds, double audioSeconds) {
     finished_ = false;
     startPositionSeconds_ = audioSeconds;
     activeStretch_ = false;
-    if (std::abs(speed_ - 1.0) > 0.001 && backend_->SupportsPitchPreserving()) {
+    if (rateMode_==MusicRateMode::PreservePitch &&
+        std::abs(speed_-1.0)>0.001 && backend_->SupportsPitchPreserving()) {
         if (!stretch_) stretch_ = std::make_unique<PitchPreservingStream>();
         if (!stretch_->Ready()) {
             std::string error;
@@ -199,15 +201,16 @@ void LocalMusic::SetVolume(float level) {
     if (stretch_ && stretch_->Ready()) stretch_->SetVolume(volume_);
 }
 
-void LocalMusic::SetSpeed(double fraction, double monotonicSeconds) {
+void LocalMusic::SetSpeed(double fraction,double monotonicSeconds,MusicRateMode mode) {
     if (!std::isfinite(fraction) || fraction < 0.01 || fraction > 1.5 ||
-        std::abs(fraction - speed_) < 0.000001) return;
+        (std::abs(fraction-speed_)<0.000001 && rateMode_==mode)) return;
     const bool wasPlaying = playing_, wasPaused = paused_;
     const double position = wasPlaying
         ? std::clamp(SongSeconds(monotonicSeconds), 0.0, durationSeconds_)
         : 0.0;
     if (wasPlaying) Stop();
     speed_ = fraction;
+    rateMode_=mode;
     clock_.SetRate(fraction, monotonicSeconds);
     if (wasPlaying && position < durationSeconds_) {
         StartAt(monotonicSeconds, position);

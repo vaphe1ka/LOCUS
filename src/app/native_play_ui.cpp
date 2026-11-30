@@ -159,8 +159,24 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
     else if (action == "mods-close") { currentUi_->modsOpen=false; document_->Focus(); }
     else if (action == "mods-reset") currentUi_->mods={};
     else if (currentUi_->modsOpen && action.rfind("mod-",0)!=0) return;
-    else if (action == "mod-ht") currentUi_->mods.Toggle(core::RateMod::HalfTime);
-    else if (action == "mod-dt") currentUi_->mods.Toggle(core::RateMod::DoubleTime);
+    else if (action=="mod-ht") {
+        if(currentUi_->mods.rateMod==core::RateMod::HalfTime && currentUi_->mods.daycore)
+            currentUi_->mods.daycore=false;
+        else currentUi_->mods.Toggle(core::RateMod::HalfTime);
+    } else if (action=="mod-dt") {
+        if(currentUi_->mods.rateMod==core::RateMod::DoubleTime && currentUi_->mods.nightcore)
+            currentUi_->mods.nightcore=false;
+        else currentUi_->mods.Toggle(core::RateMod::DoubleTime);
+    }
+    else if (action=="mod-daycore") {
+        currentUi_->mods.daycore=currentUi_->mods.rateMod!=core::RateMod::HalfTime ||
+            !currentUi_->mods.daycore;
+        currentUi_->mods.rateMod=core::RateMod::HalfTime;
+    } else if (action=="mod-nightcore") {
+        currentUi_->mods.nightcore=currentUi_->mods.rateMod!=core::RateMod::DoubleTime ||
+            !currentUi_->mods.nightcore;
+        currentUi_->mods.rateMod=core::RateMod::DoubleTime;
+    }
     else if (action.rfind("mod-",0)==0) {
         for (const auto& mod : core::kPlayModDefinitions)
             if (action == std::string("mod-")+mod.id) currentUi_->ToggleMod(mod.mod);
@@ -200,6 +216,10 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
     SetText("mod-dt-label", std::to_string(ui.mods.doubleTimePercent)+"%");
     for (const auto& item : {std::pair{"mod-ht",core::RateMod::HalfTime},std::pair{"mod-dt",core::RateMod::DoubleTime}})
         if (auto* button=document_->GetElementById(item.first)) button->SetClass("selected",ui.mods.rateMod==item.second);
+    if (auto* button=document_->GetElementById("mod-daycore"))
+        button->SetClass("selected",ui.mods.daycore && ui.mods.rateMod==core::RateMod::HalfTime);
+    if (auto* button=document_->GetElementById("mod-nightcore"))
+        button->SetClass("selected",ui.mods.nightcore && ui.mods.rateMod==core::RateMod::DoubleTime);
     for (const auto& mod : core::kPlayModDefinitions)
         if (auto* button=document_->GetElementById(std::string("mod-")+mod.id)) button->SetClass("selected",core::HasMod(ui.mods.flags,mod.mod));
     for (const auto& item : {std::pair{"ht-rate",ui.mods.halfTimePercent},std::pair{"dt-rate",ui.mods.doubleTimePercent}})
@@ -208,7 +228,7 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
             if (slider->GetValue()!=value) slider->SetValue(value);
         }
     const int percent=ui.mods.RatePercent();
-    const auto summary=core::FormatMods(percent,ui.mods.flags);
+    const auto summary=core::FormatMods(percent,ui.mods.flags,ui.mods.PitchFollowsRate(percent));
     SetText("mods-selection",summary);
     if (auto* button=document_->GetElementById("mods-button")) button->SetClass("selected",summary!="NM");
     if (auto* overlay=document_->GetElementById("mods-overlay")) overlay->SetProperty("display",ui.modsOpen?"flex":"none");
@@ -422,7 +442,7 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
     summary << library.Revision() << ':' << ui.selectedSong << ':'
             << ui.selectedChart << ':' << ui.notice << ':'
             << static_cast<int>(ui.mods.rateMod) << ':' << ui.mods.halfTimePercent
-            << ':' << ui.mods.doubleTimePercent << ':' << ui.mods.flags << ':' << ui.mods.randomSeed << ':' << ui.modsOpen;
+            << ':' << ui.mods.doubleTimePercent << ':' << ui.mods.daycore << ':' << ui.mods.nightcore << ':' << ui.mods.flags << ':' << ui.mods.randomSeed << ':' << ui.modsOpen;
     if (summary.str() != lastSummarySignature_) {
         UpdateSummary(library, ui);
         lastSummarySignature_ = summary.str();

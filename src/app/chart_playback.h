@@ -35,7 +35,8 @@ public:
     void Resume(double monotonicSeconds);
     void Stop();
     void Update(double monotonicSeconds);
-    void SetSpeed(double fraction, double monotonicSeconds);
+    void SetSpeed(double fraction,double monotonicSeconds,
+                  MusicRateMode mode=MusicRateMode::PreservePitch);
     double Speed() const noexcept { return speed_; }
     double OffsetSeconds() const noexcept { return offsetSeconds_; }
     double DurationSeconds() const noexcept { return audio_.DurationSeconds(); }
@@ -64,6 +65,7 @@ private:
     std::vector<core::TempoMarker> tempoMap_;
     int ticksPerBeat_ = 1;
     double speed_ = 1.0;
+    MusicRateMode rateMode_=MusicRateMode::PreservePitch;
     double offsetSeconds_ = 0.0;
     double startAudioSeconds_ = 0.0;
     bool audioStarted_ = false;

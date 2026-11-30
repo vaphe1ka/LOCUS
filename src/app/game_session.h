@@ -94,6 +94,7 @@ private:
     int globalOffsetMs_ = 0;
     bool variablePracticeRate_ = false;
     int ratePercent_ = 100;
+    bool daycore_=false, nightcore_=false;
     core::ModFlags modFlags_ = 0;
     std::uint32_t modSeed_ = 0;
     std::size_t autoIndex_ = 0;

@@ -25,12 +25,12 @@ using namespace locus;
 namespace {
 class FakeStream final : public app::MusicOutputStream {
 public:
-    explicit FakeStream(double duration):duration_(duration){}
+    FakeStream(double duration,float& pitch):duration_(duration),pitch_(pitch){}
     double DurationSeconds() const override { return duration_; }
     double PlayedSeconds() const override { return 0; }
     bool Playing() const override { return false; }
     void SetVolume(float) override {}
-    void SetPitch(float) override {}
+    void SetPitch(float pitch) override { pitch_=pitch; }
     void Play() override {}
     void Seek(float) override {}
     void Pause() override {}
@@ -39,15 +39,17 @@ public:
     void Update() override {}
 private:
     double duration_;
+    float& pitch_;
 };
 class FakeBackend final : public app::MusicOutputBackend {
 public:
     double duration=3;
     bool fail=false;
+    float pitch=1.0f;
     bool Ready() const override { return true; }
     std::unique_ptr<app::MusicOutputStream> Open(const char*,const std::uint8_t*,int) override {
         if(fail) return {};
-        return std::make_unique<FakeStream>(duration);
+        return std::make_unique<FakeStream>(duration,pitch);
     }
 };
 bool Check(bool condition, const char* message) {
@@ -233,6 +235,26 @@ int main() {
     const auto nextSource=onlineSong.EncodedSource();
     ok &= Check(nextSource && nextSource!=previousSource && !previousSource->bytes.empty(),
         "old source retained across successful swap");
+    core::PlayMods audioMods;
+    audioMods.rateMod=core::RateMod::DoubleTime;
+    audioMods.nightcore=true;
+    onlineSession.SetMods(audioMods);
+    onlineSession.Start(true,10.0);
+    // Scored preroll can postpone physical stream startup. Seek directly
+    // using the mode configured by the real GameSession.
+    onlinePlayback.StartAtAudioSeconds(0.0,10.5);
+    ok &= Check(onlineSong.RateMode()==app::MusicRateMode::FollowPitch &&
+        std::abs(backend.pitch-1.25f)<0.001f,
+        "NC uses resampling pitch at the unchanged fixed score rate");
+    onlineSession.Stop(true);
+    onlinePlayback.SetSpeed(.75,12.0,app::MusicRateMode::FollowPitch);
+    onlinePlayback.StartAtAudioSeconds(0.0,12.0);
+    ok &= Check(std::abs(backend.pitch-.75f)<.001f &&
+        onlinePlayback.Speed()==.75,"DC follows slower playback pitch");
+    onlinePlayback.Stop();
+    onlinePlayback.SetSpeed(.75,13.0);
+    ok &= Check(onlineSong.RateMode()==app::MusicRateMode::PreservePitch,
+        "ordinary preview resets pitch mode even at identical rate");
     onlineSong.Shutdown();lease.reset();
     ok &= Check(!onlineSong.EncodedSource() && nextSource && !nextSource->bytes.empty(),
         "worker snapshot survives transport shutdown");

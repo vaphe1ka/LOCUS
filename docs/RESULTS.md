@@ -88,3 +88,12 @@ These records are local history, not authenticated scores. The new random attemp
 ## Result rank
 
 The final rank is derived from unrounded accuracy: SS at exactly 100%, S at 95% or higher, A at 90%, B at 80%, C at 70%, D below 70%. No separate miss/combo constraint. Empty attempts have no rank. The rank is a presentation of existing accuracy, not a new stored score field or judgement revision. Results shows a large color-coded letter with RmlUi font glow; other attempts remain in PLAY history. Edit Chart is no longer a Results action button.
+
+### Audio-only rate variants
+
+Nightcore (NC) and Daycore (DC) use the selected DT/HT speed with resampling
+pitch instead of pitch preservation. The variant is local presentation, not a
+separate scored mod bit: replays, online attempts, rating and result identity
+retain the same fixed rate and scored flags. Replays use the current local
+pitch preference for their recorded speed. Ordinary editor/listen playback
+continues to preserve pitch.
