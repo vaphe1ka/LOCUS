@@ -9,6 +9,7 @@
 #include "app/atomic_move.h"
 #include "app/local_identity.h"
 #include "core/utf8.h"
+#include "core/taiko_guide_index.h"
 #include <miniz.h>
 #include <algorithm>
 #include <cmath>
@@ -229,21 +230,22 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& 
     bytes.clear();
     if (!EncodeSongSetManifest(manifest,bytes,error) ||
         !Write(stage.path/"set.locus.json",bytes,error)) return false;
-    // Retain the original metadata/timing authority above. Only the order
-    // of generating difficulties changes, so the sparsest chart can guide the set.
-    const auto easiest=std::min_element(maps.begin(),maps.end(),[](const auto& a,const auto& b) {
+    // Keep the original metadata/timing authority above. Generate sparse
+    // charts first; each contributes newly introduced hits to the family.
+    // Stable ordering retains the archive's deterministic tie breaking.
+    std::stable_sort(maps.begin(),maps.end(),[](const auto& a,const auto& b) {
         return a.notes.size()<b.notes.size();
     });
-    std::iter_swap(maps.begin(),easiest);
-    core::TaikoGuide guide;
+    const bool guideEnabled=maps.size()>1 && options.style!=core::TaikoStyle::Classic &&
+        options.weights.Percent(core::TaikoWeight::Guide)>0;
+    core::TaikoGuideIndex family;
     for (const auto& map:maps) {
         core::LoadedChart chart;
+        const auto guide=guideEnabled ? family.Match(map.notes) : core::TaikoGuide{};
         if (!core::ConvertOsuTaiko(map,options,chart,error,audio,guide)) return false;
-        if (&map==&maps.front() && maps.size()>1 && options.style!=core::TaikoStyle::Classic &&
-            options.weights.Percent(core::TaikoWeight::Guide)>0) {
-            guide.reserve(map.notes.size());
+        if (guideEnabled && &map!=&maps.back()) {
             for (std::size_t i=0;i<map.notes.size();++i)
-                guide.push_back({map.notes[i],chart.route.turns[i].direction});
+                family.Remember(map.notes[i],chart.route.turns[i].direction);
         }
         chart.difficultyId=NewLocalId();
         chart.audioPath=manifest.audioFile;

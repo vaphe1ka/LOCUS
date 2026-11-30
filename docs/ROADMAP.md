@@ -51,6 +51,12 @@ Keep exact input timestamps, authoritative route and grading independent of rend
   note placement, pattern transforms and pitch-preserving practice already exist.
 - [ ] Build a representative local chart collection and validate progression
   from approachable to demanding physical input patterns.
+- [x] Native osu!taiko/OSZ import, Musical/Flow/Classic conversion, adjustable
+  weights, repeated motif composition, and difficulty-family guidance.
+  See [Song Sets](SONG_SETS.md).
+- [ ] Taiko V1 acceptance: play representative real maps on Windows, verify
+  import/export, comfort and conversion performance. Freeze feature scope;
+  fix observed defects rather than expanding the generator vocabulary.
 
 ## 4. Release and community
 

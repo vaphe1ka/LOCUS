@@ -4,6 +4,7 @@
 #include "core/taiko_audio_context.h"
 #include "core/taiko_composition.h"
 #include "core/taiko_candidates.h"
+#include "core/taiko_guide_index.h"
 #include "core/taiko_playability.h"
 #include "core/input_strain_primitives.h"
 #include <algorithm>
@@ -85,6 +86,31 @@ void Playability() {
     const auto spaced=Convert(map);
     Check(chords(spaced)>chords(dense));
     Check(spaced==Convert(map));
+}
+
+void DifficultyFamilyGuide() {
+    TaikoGuideIndex family;
+    const std::vector<TaikoHit> sparse{{100,false,false},{500,true,false}};
+    const std::vector<TaikoHit> middle{{100,false,false},{200,true,true},
+                                      {300,false,false},{500,false,false}};
+    const std::vector<TaikoHit> dense{{100,false,false},{200,true,true},{300,false,false},
+                                     {400,true,false},{500,false,false},{600,true,true}};
+    Check(family.Match(sparse).empty());
+    family.Remember(sparse[0],H::Left);
+    family.Remember(sparse[1],H::Down);
+    const auto middleGuide=family.Match(middle);
+    Check(middleGuide.size()==1 && middleGuide.front().heading==H::Left);
+    family.Remember(middle[0],H::Right); // cannot replace the earlier reference
+    family.Remember(middle[1],H::UpRight);
+    family.Remember(middle[2],H::Up);
+    family.Remember(middle[3],H::Right);
+    const auto denseGuide=family.Match(dense);
+    Check(denseGuide.size()==4 && denseGuide[0].heading==H::Left &&
+          denseGuide[1].heading==H::UpRight && denseGuide[2].heading==H::Up &&
+          denseGuide[3].heading==H::Right);
+    Check(family.Match({{500,true,false}}).front().heading==H::Down);
+    Check(family.Match({{500,true,true}}).empty());
+    Check(family.Match({{500,false,true}}).empty());
 }
 
 void ConversionWeights() {
@@ -439,6 +465,7 @@ int main() {
     CandidateRetention();
     Playability();
     ConversionWeights();
+    DifficultyFamilyGuide();
     AccentRecovery();
     const std::string header="osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:鬼\n";
     const std::string map=header+
