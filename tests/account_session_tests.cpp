@@ -1,4 +1,5 @@
 #include "app/account_session.h"
+#include "app/online_screen_controller.h"
 #include "app/song_archive.h"
 #include "core/performance.h"
 #include <fstream>
@@ -302,6 +303,24 @@ void Wait(SessionManager& manager, SessionPhase phase) {
 }
 int main() {
     {
+        ReplaySaveView save; ReplayQueueView queue; OnlineScoreView score;
+        auto present=[&](bool failed=false,bool captureFailed=false) {
+            return app::PresentOnlineResult(failed,captureFailed,"player","attempt",save,queue,score);
+        };
+        Check(present(true).status=="ONLINE FAILED" && present(false,true).status=="REPLAY NOT CAPTURED","online failure presentation");
+        Check(present().status=="SAVING REPLAY","pending save");
+        save.phase=ReplaySavePhase::Failed;
+        Check(present().status=="SAVE FAILED / RETRYING","failed save");
+        save.phase=ReplaySavePhase::Saved;
+        score.playerId="player";score.requestId="other";score.status=online::ScoreStatus::Verified;
+        score.score=std::make_shared<const online::VerifiedScore>();
+        Check(!present().verifiedScore && present().status=="REPLAY SAVED / PENDING","foreign result rejected");
+        score.requestId="attempt";
+        Check(present().verifiedScore==score.score && present().status=="SERVER VERIFIED","matching verified score");
+        score.status=online::ScoreStatus::Rejected;
+        Check(!present().verifiedScore && present().status=="SERVER REJECTED","server rejection");
+    }
+    {
         Control c;
         SessionManager manager(std::make_unique<Backend>(c));
         Check(manager.BeginRestore(), "restore start");
@@ -464,6 +483,8 @@ int main() {
         SessionManager manager(std::make_unique<Backend>(c));
         Check(!manager.BeginHistory(),"anonymous history");
         Check(!manager.BeginCatalog(),"anonymous catalog");
+        app::OnlineScreenController screen;
+        Check(!screen.Enter(nullptr,true) && !screen.Enter(&manager,true),"online screen requires account");
         Check(manager.BeginSignIn(),"login");
         Wait(manager,SessionPhase::SignedIn);
         Check(!manager.BeginHistory(true),"history next without page");
@@ -473,13 +494,16 @@ int main() {
         Check(history.page&&history.playerId=="player-a"&&history.page->items.size()==1&&
             history.page->items[0].pp==12.0&&!manager.BeginHistory(true),"owner-bound history");
         Check(!manager.BeginCatalog(true),"next without page");
-        Check(manager.BeginCatalog(),"catalog");
+        Check(!screen.Enter(&manager,false),"online screen requires presenter");
+        Check(screen.Enter(&manager,true),"online screen enters catalog");
         Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"catalog page");
         const auto first=manager.CatalogSnapshot();
         Check(first.page&&first.playerId=="player-a"&&first.page->next==id,"first catalog snapshot");
-        Check(manager.BeginCatalogMapFetch(id,first.revision),"selected revision fetch");
+        app::CatalogCommand download; download.action=app::CatalogAction::Download;
+        download.revisionId=id; download.pageRevision=first.revision;
+        screen.Apply(manager,download);
         Until([&]{return manager.MapFetchSnapshot().phase==MapFetchPhase::Succeeded;},"selected map");
-        Check(manager.BeginCatalog(true),"next page");
+        screen.Apply(manager,{app::CatalogAction::Next});
         Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"next result");
         const auto last=manager.CatalogSnapshot();
         Check(last.page&&last.page->next.empty()&&last.page->items[0].revisionId!=id&&
@@ -487,6 +511,10 @@ int main() {
         Check(!manager.BeginCatalogMapFetch(id,first.revision)&&
             !manager.BeginCatalogMapFetch(id,last.revision),"stale selection");
         Check(first.page->items[0].revisionId==id,"immutable previous page");
+        download.action=app::CatalogAction::Play;
+        screen.Apply(manager,download);
+        Check(!screen.PlaybackError().empty(),"stale launch reports an error");
+        screen.Leave(&manager);
         manager.SignOut();
         Check(!manager.CatalogSnapshot().page&&!manager.HistorySnapshot().page,"logout clears catalog and history");
         Wait(manager,SessionPhase::SignedOut);

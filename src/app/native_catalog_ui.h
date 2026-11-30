@@ -1,19 +1,8 @@
 #pragma once
-#include "app/account_session.h"
+#include "app/online_screen_controller.h"
 #include <RmlUi/Core/ElementDocument.h>
 
 namespace locus::app {
-enum class CatalogAction { None, First, Next, CancelPage, Download, CancelMap, Play, RetryLaunch, CancelLaunch, QueueRefresh, QueueRetry, QueueDiscard, HistoryFirst, HistoryNext, HistoryCancel, Leaderboard, LeaderboardCancel, Profile, ProfileCancel, Ranking, RankingCancel };
-struct CatalogCommand {
-    CatalogAction action=CatalogAction::None;
-    std::string revisionId;
-    std::uint64_t pageRevision=0;
-    std::uint64_t launchRevision=0;
-    int ratePercent=100;
-    core::ModFlags modFlags=0;
-    std::uint64_t queueRevision=0;
-};
-
 // Native presenter owns DOM selection only; SessionManager owns requests,
 // account identity and storage. Commands carry the rendered generation.
 class NativeCatalogUi {

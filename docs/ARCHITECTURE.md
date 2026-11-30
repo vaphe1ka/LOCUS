@@ -20,6 +20,7 @@ pre-release; incompatible changes are allowed but must be called out.
 | `PlayPresentation` | Presentation-only camera lag, outro and adjustment notice | Authoritative song time or note results |
 | `path_mesh` / `route_renderer` / `gameplay_ui` | Project sampled route into a clipped square, draw ribbons, turn targets and marker | Loading files or changing gameplay state |
 | Screen controllers | Play, editor, library, skin and modal commands | Other screens' storage or render internals |
+| `OnlineScreenController` | Catalog command dispatch, signed-in entry, cancellation on exit, launch feedback and attempt-result presentation | Credentials, HTTP transport, RmlUi elements or gameplay activation |
 | `main.cpp` | Stable resource lifetime and cross-screen composition | Another all-purpose service layer |
 
 Play: physical input → `GameSession`/`TurnJudge` → read-only

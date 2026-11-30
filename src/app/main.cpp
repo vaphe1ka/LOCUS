@@ -1,6 +1,7 @@
 #include "app/async_player_summary.h"
 #include "app/player_profile.h"
 #include "app/account_session.h"
+#include "app/online_screen_controller.h"
 #include "app/editor_publication.h"
 #include "app/account_view.h"
 #include "core/route.h"
@@ -386,7 +387,7 @@ int main(int argc, char** argv) try {
     std::uint64_t onlineRevision = ~std::uint64_t(0);
     locus::app::account::SessionView onlineSession;
     std::unique_ptr<locus::app::account::OnlineLaunch> onlineRun;
-    std::string onlinePlaybackError;
+    locus::app::OnlineScreenController onlineScreen;
     bool onlineCaptureFailed=false;
 #ifdef _WIN32
     if (!smokeWindow && !debugScreens) {
@@ -448,32 +449,12 @@ int main(int argc, char** argv) try {
         if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled());
         if (state.screen==Screen::Home || state.screen==Screen::Profile)
             playerSummary.Update(homeUi.profile);
-        std::string onlineResultStatus;
-        std::shared_ptr<const locus::app::online::VerifiedScore> verifiedOnlineScore;
-        if(onlineRun&&onlineAccount&&state.screen==Screen::Results){
-            using P=locus::app::account::ReplaySavePhase;
-            using S=locus::app::online::SubmissionStatus;
-            const auto save=onlineAccount->ReplaySaveSnapshot();
-            const auto queue=onlineAccount->ReplayQueueSnapshot();
-            const auto verified=onlineAccount->ScoreSnapshot();
-            using V=locus::app::online::ScoreStatus;
-            const bool sameScore=verified.playerId==onlineRun->PlayerId()&&
-                verified.requestId==onlineRun->Attempt().request.requestId;
-            if(judge.Failed())onlineResultStatus="ONLINE FAILED";
-            else if(onlineCaptureFailed)onlineResultStatus="REPLAY NOT CAPTURED";
-            else if(save.phase==P::Failed)onlineResultStatus="SAVE FAILED / RETRYING";
-            else if(save.phase!=P::Saved)onlineResultStatus="SAVING REPLAY";
-            else if(sameScore&&verified.status==V::Verified&&verified.score){
-                verifiedOnlineScore=verified.score;onlineResultStatus="SERVER VERIFIED";
-            }else if(sameScore&&verified.status==V::Rejected)onlineResultStatus="SERVER REJECTED";
-            else if(sameScore&&verified.status==V::Failed)onlineResultStatus="SERVER FAILED";
-            else if(sameScore&&verified.status==V::Expired)onlineResultStatus="ATTEMPT EXPIRED";
-            else if(sameScore&&verified.accepted)onlineResultStatus=verified.status==V::Waiting?
-                "SERVER ACCEPTED / VERIFYING":"SERVER ACCEPTED / CHECKING STATUS";
-            else if(queue.playerId==onlineRun->PlayerId()&&queue.requestId==onlineRun->Attempt().request.requestId&&
-                    queue.status==S::Accepted&&!queue.submitting)onlineResultStatus="SERVER ACCEPTED / NOT VERIFIED";
-            else onlineResultStatus="REPLAY SAVED / PENDING";
-        }
+        locus::app::OnlineResultPresentation onlineResult;
+        if (onlineRun && onlineAccount && state.screen==Screen::Results)
+            onlineResult=locus::app::PresentOnlineResult(judge.Failed(),onlineCaptureFailed,
+                onlineRun->PlayerId(),onlineRun->Attempt().request.requestId,
+                onlineAccount->ReplaySaveSnapshot(),onlineAccount->ReplayQueueSnapshot(),
+                onlineAccount->ScoreSnapshot());
         if (onlineAccount && (state.screen==Screen::Home || state.screen==Screen::Online || onlineRun)) {
             onlineSession=onlineAccount->Snapshot();
             if (onlineRevision != onlineSession.revision) {
@@ -628,49 +609,9 @@ int main(int argc, char** argv) try {
             else if (state.screen == Screen::Online && nativeMenu.OnlineAvailable() && onlineAccount) {
                 const auto command=nativeMenu.UpdateOnline(input,onlineSession,
                     onlineAccount->CatalogSnapshot(),onlineAccount->MapFetchSnapshot(),
-                    onlineAccount->LaunchSnapshot(),onlinePlaybackError,onlineAccount->ReplayQueueSnapshot(),
+                    onlineAccount->LaunchSnapshot(),onlineScreen.PlaybackError(),onlineAccount->ReplayQueueSnapshot(),
                     onlineAccount->HistorySnapshot(),onlineAccount->LeaderboardSnapshot(),onlineAccount->ProfileSnapshot(),onlineAccount->RankingSnapshot());
-                using locus::app::CatalogAction;
-                switch(command.action) {
-                    case CatalogAction::First: onlineAccount->BeginCatalog(); break;
-                    case CatalogAction::Next: onlineAccount->BeginCatalog(true); break;
-                    case CatalogAction::CancelPage: onlineAccount->CancelCatalog(); break;
-                    case CatalogAction::HistoryFirst: onlineAccount->BeginHistory(); break;
-                    case CatalogAction::HistoryNext: onlineAccount->BeginHistory(true); break;
-                    case CatalogAction::HistoryCancel: onlineAccount->CancelHistory(); break;
-                    case CatalogAction::Leaderboard: onlineAccount->BeginLeaderboard(command.revisionId,command.pageRevision); break;
-                    case CatalogAction::LeaderboardCancel: onlineAccount->CancelLeaderboard(); break;
-                    case CatalogAction::Profile: onlineAccount->BeginProfile(command.revisionId); break;
-                    case CatalogAction::ProfileCancel: onlineAccount->CancelProfile(); break;
-                    case CatalogAction::Ranking: onlineAccount->BeginRanking(); break;
-                    case CatalogAction::RankingCancel: onlineAccount->CancelRanking(); break;
-                    case CatalogAction::Download:
-                        onlineAccount->BeginCatalogMapFetch(command.revisionId,command.pageRevision); break;
-                    case CatalogAction::CancelMap: onlineAccount->CancelMapFetch(); break;
-                    case CatalogAction::Play:
-                        onlinePlaybackError.clear();
-                        if(!onlineAccount->BeginOnlineLaunch(command.revisionId,command.pageRevision,command.ratePercent,command.modFlags)){
-                            const auto save=onlineAccount->ReplaySaveSnapshot();
-                            using P=locus::app::account::ReplaySavePhase;
-                            onlinePlaybackError=(save.phase==P::Failed||save.phase==P::Queued||save.phase==P::Saving)
-                                ?"PREVIOUS REPLAY NOT SAVED YET":"PLAY NOT AVAILABLE / TRY AGAIN";
-                        }
-                        break;
-                    case CatalogAction::RetryLaunch:
-                        onlinePlaybackError.clear();
-                        onlineAccount->RetryOnlineLaunch(command.launchRevision); break;
-                    case CatalogAction::CancelLaunch: onlineAccount->CancelOnlineLaunch(); break;
-                    case CatalogAction::QueueRefresh:
-                    case CatalogAction::QueueRetry:
-                    case CatalogAction::QueueDiscard: {
-                        using A=locus::app::account::ReplayQueueAction;
-                        onlineAccount->BeginQueueAction(command.action==CatalogAction::QueueRefresh?A::Refresh:
-                            command.action==CatalogAction::QueueRetry?A::Retry:A::Discard,
-                            command.revisionId,command.queueRevision);
-                        break;
-                    }
-                    default: break;
-                }
+                onlineScreen.Apply(*onlineAccount,command);
             }
             else if (state.screen == Screen::Profile && nativeMenu.ProfileAvailable())
                 nativeMenu.UpdateProfile(input,homeUi.profile);
@@ -684,9 +625,9 @@ int main(int argc, char** argv) try {
                     displayedResult ? displayedResult->grades : judge.Counts(),
                     displayedResult ? displayedResult->notesJudged :
                         static_cast<int>(judge.ScorableCount()),
-                    onlineRun ? chartTitle + " / " + onlineResultStatus :
+                    onlineRun ? chartTitle + " / " + onlineResult.status :
                     !displayedResult && judge.Failed() ? chartTitle + " / FAILED" :
-                    !displayedResult && locus::core::HasMod(judge.Mods(),locus::core::PlayMod::Autoplay) ? chartTitle + " / AUTOPLAY (NOT SAVED)" : chartTitle, historicalResult, libraryUi,verifiedOnlineScore.get());
+                    !displayedResult && locus::core::HasMod(judge.Mods(),locus::core::PlayMod::Autoplay) ? chartTitle + " / AUTOPLAY (NOT SAVED)" : chartTitle, historicalResult, libraryUi,onlineResult.verifiedScore.get());
             else if (state.screen == Screen::Editor && nativeMenu.EditorAvailable()) {
                 nativeMenu.UpdateEditor(editorUi, input, editor.Data().title,
                     editor.Dirty(), chartPlayback.Speed(),
@@ -1022,21 +963,11 @@ int main(int argc, char** argv) try {
             input.requestedScreen = Screen::Editor;
         UpdateState(state, input, smokeWindow);
 #ifdef LOCUS_WITH_RMLUI
-        if(state.screen==Screen::Online && previousScreen!=Screen::Online && !onlineRun) {
-            if(!onlineAccount || !nativeMenu.OnlineAvailable() ||
-                onlineAccount->Snapshot().phase!=locus::app::account::SessionPhase::SignedIn)
-                state.screen=Screen::Home;
-            else onlineAccount->BeginCatalog();
-        }
-        if(previousScreen==Screen::Online && state.screen!=Screen::Online && onlineAccount) {
-            onlineAccount->CancelCatalog();
-            onlineAccount->CancelHistory();
-            onlineAccount->CancelLeaderboard();
-            onlineAccount->CancelProfile();
-            onlineAccount->CancelRanking();
-            onlineAccount->CancelMapFetch();
-            onlineAccount->CancelOnlineLaunch();
-        }
+        if (state.screen==Screen::Online && previousScreen!=Screen::Online && !onlineRun &&
+            !onlineScreen.Enter(onlineAccount.get(),nativeMenu.OnlineAvailable()))
+            state.screen=Screen::Home;
+        if (previousScreen==Screen::Online && state.screen!=Screen::Online)
+            onlineScreen.Leave(onlineAccount.get());
 #endif
         // The metronome is owned by the settings overlay. Never let it
         // survive navigation, an OS quit confirmation or app shutdown.
@@ -1175,12 +1106,12 @@ int main(int argc, char** argv) try {
                         onlineCaptureFailed=false;
                         replaySource.reset();
                         loadedNewChart=true;
-                        onlinePlaybackError.clear();
+                        onlineScreen.ClearPlaybackError();
                         state.screen=Screen::Play;
                         now=MonotonicSeconds(); // Audio decode may have taken time.
                         input=FrameInput{};
                     } else {
-                        onlinePlaybackError="PLAY FAILED: "+musicError;
+                        onlineScreen.SetPlaybackError("PLAY FAILED: "+musicError);
                         onlineAccount->ReturnOnlineLaunch(candidate);
                     }
                 }
