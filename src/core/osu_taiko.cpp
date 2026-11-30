@@ -172,7 +172,9 @@ bool ParseOsuTaiko(std::string_view text, TaikoBeatmap& result, std::string& err
 }
 
 bool ConvertOsuTaiko(const TaikoBeatmap& source, const TaikoOptions& options,
-                     LoadedChart& result, std::string& error, const TaikoAudio& audio) {
+                     LoadedChart& result, std::string& error, const TaikoAudio& audio,
+                     const std::atomic<bool>* cancelled) {
+    if (TaikoCancelled(cancelled)) { error="Import cancelled."; return false; }
     if (source.timing.empty() || source.notes.empty()) {
         error="Taiko analysis is empty."; return false;
     }
@@ -194,8 +196,9 @@ bool ConvertOsuTaiko(const TaikoBeatmap& source, const TaikoOptions& options,
         }
     }
     if (options.style!=TaikoStyle::Classic) {
-        if (!GenerateTaikoPatterns(source,options,audio,chart.route)) {
-            error="No route found satisfying the requested pattern bans. Relax the distribution settings.";
+        if (!GenerateTaikoPatterns(source,options,audio,chart.route,cancelled)) {
+            error=TaikoCancelled(cancelled) ? "Import cancelled." :
+                "No route found satisfying the requested pattern bans. Relax the distribution settings.";
             return false;
         }
         result=std::move(chart);
@@ -203,6 +206,7 @@ bool ConvertOsuTaiko(const TaikoBeatmap& source, const TaikoOptions& options,
         return true;
     }
     for (const auto& hit:source.notes) {
+        if (TaikoCancelled(cancelled)) { error="Import cancelled."; return false; }
         const auto ms=hit.timeMs;
         while (section+1<source.timing.size() &&
                ms>=source.timing[section+1].startMs) ++section;

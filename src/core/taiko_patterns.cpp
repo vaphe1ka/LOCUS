@@ -677,11 +677,13 @@ void ConsiderComposition(const Phrase& p,const TaikoBeatmap& map,const TaikoAudi
 
 std::vector<Phrase> AnalyzePhrases(const TaikoBeatmap& map,const TaikoOptions& options,
                                   const TaikoAudio& audio,
-                                  std::map<std::vector<int>,Motif>& motifs) {
+                                  std::map<std::vector<int>,Motif>& motifs,
+                                  const std::atomic<bool>* cancelled) {
     std::vector<Phrase> phrases;
     std::size_t section=0, pulseEnd=0;
     double pulse=0;
     for (std::size_t start=0;start<map.notes.size();) {
+        if (TaikoCancelled(cancelled)) return {};
         while (section+1<map.timing.size() && map.notes[start].timeMs>=map.timing[section+1].startMs)
             ++section;
         const auto& timing=map.timing[section];
@@ -820,7 +822,8 @@ void SelectBeam(std::vector<BeamState>& candidates,std::vector<BeamState>& next,
 constexpr double prefixBalance=.65, finalBalance=2.0;
 
 void OptimizePlan(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
-                          TaikoStyle style,std::vector<PlannedPhrase>& plan) {
+                          TaikoStyle style,std::vector<PlannedPhrase>& plan,
+                          const std::atomic<bool>* cancelled) {
     if (plan.size()<2) return;
     constexpr double changeCost=1.25;
     // Musical prioritizes recognizable themes; Flow keeps its original objective.
@@ -835,6 +838,7 @@ void OptimizePlan(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
     BeamState baseline;
     baseline.hands.weights=beam.front().hands.weights=&phrases.front().weights;
     for (std::size_t i=0;i<plan.size();++i) {
+        if (TaikoCancelled(cancelled)) return;
         const auto& p=phrases[i];
         const auto& original=plan[i].played;
         // Retain the complete original solution as a fallback, scored by
@@ -900,7 +904,7 @@ void OptimizePlan(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
 // just the marked hits with the actual incoming hands and the following notes.
 // All phrase/shape priors are constant in this search.
 void RefineAccents(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
-                   std::vector<PlannedPhrase>& plan) {
+                   std::vector<PlannedPhrase>& plan,const std::atomic<bool>* cancelled) {
     const bool accented=std::any_of(phrases.begin(),phrases.end(),[](const Phrase& p) {
         return std::any_of(p.accent.begin(),p.accent.end(),[&](double a){return taiko::AllowsDiagonal(p.weights,a);});
     });
@@ -913,6 +917,7 @@ void RefineAccents(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
     BeamState original;
     original.hands.weights=beam.front().hands.weights=&phrases.front().weights;
     for (std::size_t i=0;i<phrases.size();++i) {
+        if (TaikoCancelled(cancelled)) return;
         const auto& p=phrases[i];
         for (std::size_t j=0;j<p.tokens.size();++j) {
             const auto note=p.begin+j;
@@ -952,7 +957,8 @@ void RefineAccents(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
 // single-key headings and eligible diagonals with the same note objective.
 // Never publish a route that violates a requested restriction.
 bool EnforcePatternBans(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
-                        TaikoStyle style,std::vector<PlannedPhrase>& plan) {
+                        TaikoStyle style,std::vector<PlannedPhrase>& plan,
+                        const std::atomic<bool>* cancelled) {
     const auto& weights=phrases.front().weights;
     const auto forbidden=weights.ForbiddenEvents();
     if (!forbidden) return true;
@@ -971,6 +977,7 @@ bool EnforcePatternBans(const TaikoBeatmap& map,const std::vector<Phrase>& phras
     constexpr std::array<H,8> headings{{H::Up,H::Right,H::Down,H::Left,
         H::UpRight,H::DownRight,H::DownLeft,H::UpLeft}};
     for (std::size_t i=0;i<phrases.size();++i) {
+        if (TaikoCancelled(cancelled)) return false;
         const auto& p=phrases[i];
         for (std::size_t j=0;j<p.tokens.size();++j) {
             const auto note=p.begin+j;
@@ -1012,7 +1019,7 @@ bool EnforcePatternBans(const TaikoBeatmap& map,const std::vector<Phrase>& phras
 } // namespace
 
 bool GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
-                           const TaikoAudio& audio,Chart& route) {
+                           const TaikoAudio& audio,Chart& route,const std::atomic<bool>* cancelled) {
     std::map<std::vector<int>,Motif> motifs;
     // Prefixes refer to stable std::map values. Store one representative to
     // preserve the common opening when a later phrase changes its ending.
@@ -1020,13 +1027,15 @@ bool GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
     TaikoMotifIndex motifIndex;
     taiko::AudioContextIndex audioIndex;
     std::vector<Motif*> references;
-    const auto phrases=AnalyzePhrases(map,options,audio,motifs);
+    const auto phrases=AnalyzePhrases(map,options,audio,motifs,cancelled);
+    if (TaikoCancelled(cancelled)) return false;
 
     Hands hands;
     hands.weights=&options.weights;
     std::vector<PlannedPhrase> plan;
     plan.reserve(phrases.size());
     for (const auto& p:phrases) {
+        if (TaikoCancelled(cancelled)) return false;
         const auto phraseIndex=plan.size();
         const double startMs=map.notes[p.begin].timeMs;
         const auto context=options.style==TaikoStyle::Musical && options.weights.Value(W::Texture)>0 ?
@@ -1144,10 +1153,11 @@ bool GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
         if (p.onsets.size()>=3) audioIndex.Remember(context,startMs,p.beatMs,phraseIndex);
     }
     if (options.variation==TaikoVariation::Transform)
-        OptimizePlan(map,phrases,options.style,plan);
-
-    if (options.style==TaikoStyle::Musical) RefineAccents(map,phrases,plan);
-    if (!EnforcePatternBans(map,phrases,options.style,plan)) return false;
+        OptimizePlan(map,phrases,options.style,plan,cancelled);
+    if (TaikoCancelled(cancelled)) return false;
+    if (options.style==TaikoStyle::Musical) RefineAccents(map,phrases,plan,cancelled);
+    if (TaikoCancelled(cancelled) || !EnforcePatternBans(map,phrases,options.style,plan,cancelled)) return false;
+    if (TaikoCancelled(cancelled)) return false;
 
     const TempoProjection projection(route,0);
     for (std::size_t i=0;i<phrases.size();++i)

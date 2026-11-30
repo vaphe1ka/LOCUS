@@ -510,6 +510,13 @@ int main() {
     std::string error;
     Check(ParseOsuTaiko(map,source,error));
     Check(source.title=="鬼" && source.notes.size()==10 && source.timing.size()==2);
+    std::atomic<bool> stop{true};
+    for (auto style:{TaikoStyle::Musical,TaikoStyle::Flow,TaikoStyle::Classic}) {
+        TaikoOptions options; options.style=style;
+        LoadedChart untouched; untouched.title="unchanged";
+        Check(!ConvertOsuTaiko(source,options,untouched,error,{},&stop));
+        Check(untouched.title=="unchanged" && untouched.route.turns.empty());
+    }
     // 100 and 200 are triplet positions; 250 and 400 establish 150 ms
     // only when both endpoints are binary. Here 250 and 400 are binary.
     Check(source.timing[0].eighthMs==150 && source.timing[1].eighthMs==100);

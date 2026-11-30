@@ -126,10 +126,9 @@ Editor imports run in an owned background job with a private compact catalog,
 immutable paths/settings and a cooperative cancellation token. The editor modal
 prevents concurrent in-process writes; the frame thread alone publishes the
 completed index and opens an imported chart only if drafts are clean. Older
-library scans are invalidated at start and finish. Cancellation is checked at
-file and OSZ difficulty/commit boundaries; a currently running decode or chart
-conversion may finish before cancellation takes effect. Committed earlier files
-are retained.
+library scans are invalidated at start and finish. Cancellation is checked at file, PCM block, phrase/search pass and OSZ
+commit boundaries. Atomic disk commits are not interrupted. Completed earlier
+files are retained.
 
 Export enumerates the saved Song Set under writer locks and validates live chart files independently of the cached catalog. Multi-file import has independent outcomes and one final index refresh; failed index publication is distinguished from failed disk writes.
 

@@ -139,6 +139,9 @@ int main() {
     std::string audio{std::istreambuf_iterator<char>(in),{}};
     // One attack on the first mapped hit in an otherwise silent 8 kHz WAV.
     for (int i=0;i<160;++i) audio[44+2*(4000+i)+1]=i%4<2 ? 85 : -85;
+    std::atomic<bool> cancelAudio{true};
+    Check(AnalyzeTaikoAudio(audio,MusicFileType::Wav,750,&cancelAudio).attacks.empty(),
+        "cancelled decode discards features");
     const auto envelope=AnalyzeTaikoAudio(audio,MusicFileType::Wav,750);
     Check(envelope.At(500).strength>80 && envelope.At(750).strength==0,"attack and silence");
     Check(envelope.attacks.size()<=80,"decoder stops after requested interval");

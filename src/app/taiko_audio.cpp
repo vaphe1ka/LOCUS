@@ -28,7 +28,7 @@
 namespace locus::app {
 namespace {
 template<class ReadFrames>
-core::TaikoAudio Analyze(unsigned rate,unsigned channels,std::int64_t throughMs,ReadFrames read) {
+core::TaikoAudio Analyze(unsigned rate,unsigned channels,std::int64_t throughMs,ReadFrames read,const std::atomic<bool>* cancelled) {
     core::TaikoAudio result;
     if (rate<100 || rate>384000 || !channels || channels>8 || throughMs<0) return result;
     const auto end=(static_cast<std::uint64_t>(std::min<std::int64_t>(throughMs,86400000))+40)*rate/1000;
@@ -58,6 +58,7 @@ core::TaikoAudio Analyze(unsigned rate,unsigned channels,std::int64_t throughMs,
     };
     std::uint64_t frame=0;
     while (frame<end) {
+        if (core::TaikoCancelled(cancelled)) return {};
         const auto count=read(std::min<std::uint64_t>(end-frame,pcm.size()/channels),pcm.data());
         if (!count) break;
         for (std::size_t i=0;i<count;++i,++frame) {
@@ -82,12 +83,13 @@ core::TaikoAudio Analyze(unsigned rate,unsigned channels,std::int64_t throughMs,
 }
 } // namespace
 
-core::TaikoAudio AnalyzeTaikoAudio(std::string_view bytes,core::MusicFileType format,std::int64_t throughMs) {
+core::TaikoAudio AnalyzeTaikoAudio(std::string_view bytes,core::MusicFileType format,std::int64_t throughMs,const std::atomic<bool>* cancelled) {
+    if (core::TaikoCancelled(cancelled)) return {};
     if (format==core::MusicFileType::Wav) {
         drwav wav{};
         if (!drwav_init_memory(&wav,bytes.data(),bytes.size(),nullptr)) return {};
         const auto read=[&](std::uint64_t n,float* out){ return drwav_read_pcm_frames_f32(&wav,n,out); };
-        auto result=Analyze(wav.sampleRate,wav.channels,throughMs,read);
+        auto result=Analyze(wav.sampleRate,wav.channels,throughMs,read,cancelled);
         drwav_uninit(&wav);
         return result;
     }
@@ -95,7 +97,7 @@ core::TaikoAudio AnalyzeTaikoAudio(std::string_view bytes,core::MusicFileType fo
         drmp3 mp3{};
         if (!drmp3_init_memory(&mp3,bytes.data(),bytes.size(),nullptr)) return {};
         const auto read=[&](std::uint64_t n,float* out){ return drmp3_read_pcm_frames_f32(&mp3,n,out); };
-        auto result=Analyze(mp3.sampleRate,mp3.channels,throughMs,read);
+        auto result=Analyze(mp3.sampleRate,mp3.channels,throughMs,read,cancelled);
         drmp3_uninit(&mp3);
         return result;
     }
@@ -111,7 +113,7 @@ core::TaikoAudio AnalyzeTaikoAudio(std::string_view bytes,core::MusicFileType fo
             return stb_vorbis_get_samples_float_interleaved(ogg.get(),info.channels,out,
                 static_cast<int>(n*info.channels));
         };
-        return Analyze(info.sample_rate,info.channels,throughMs,read);
+        return Analyze(info.sample_rate,info.channels,throughMs,read,cancelled);
     }
     return {};
 }

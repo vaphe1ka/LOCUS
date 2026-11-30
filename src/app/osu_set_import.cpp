@@ -118,11 +118,12 @@ bool ReadOsuTaikoFile(const fs::path& path,core::TaikoBeatmap& map,std::string& 
     return Read(path,core::kMaxTaikoFileBytes,bytes,error) && core::ParseOsuTaiko(bytes,map,error);
 }
 
-core::TaikoAudio AnalyzeInstalledTaikoAudio(const fs::path& path,std::int64_t throughMs) {
+core::TaikoAudio AnalyzeInstalledTaikoAudio(const fs::path& path,std::int64_t throughMs,const std::atomic<bool>* cancelled) {
     // A missing analysis must never prevent chart-only conversion.
+    if (core::TaikoCancelled(cancelled)) return {};
     std::string bytes,error;
     if (!Read(path,kMaxPackageAssetBytes,bytes,error)) return {};
-    return AnalyzeTaikoAudio(bytes,core::DetectMusicFileType(path.extension().wstring()),throughMs);
+    return AnalyzeTaikoAudio(bytes,core::DetectMusicFileType(path.extension().wstring()),throughMs,cancelled);
 }
 
 bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& options,
@@ -211,7 +212,7 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& 
     if (options.UsesAudio()) {
         // Track features must not depend on which difficulties were selected.
         audio=AnalyzeTaikoAudio(bytes,core::DetectMusicFileType(fs::u8path(manifest.audioFile).extension().wstring()),
-                                kTaikoFullTrackMs);
+                                kTaikoFullTrackMs,cancelled);
     }
     if (stopped()) return Fail(error,"Import cancelled.");
     bytes.clear();
@@ -238,7 +239,7 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& 
     for (const auto& map:maps) {
         if (stopped()) return Fail(error,"Import cancelled.");
         core::LoadedChart chart;
-        if (!core::ConvertOsuTaiko(map,options,chart,error,audio)) return false;
+        if (!core::ConvertOsuTaiko(map,options,chart,error,audio,cancelled)) return false;
         chart.difficultyId=NewLocalId();
         chart.audioPath=manifest.audioFile;
         if (!ApplySongTiming(chart,manifest.tempoMap,error) ||

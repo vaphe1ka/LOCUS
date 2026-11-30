@@ -3,6 +3,7 @@
 #include "core/chart_json.h"
 #include "core/taiko_weights.h"
 #include "core/taiko_spectrum.h"
+#include <atomic>
 
 namespace locus::core {
 
@@ -53,6 +54,9 @@ struct TaikoAudio {
     std::vector<TaikoSpectrumFrame> spectrum;
     TaikoTransient At(std::int64_t ms) const noexcept;
 };
+inline bool TaikoCancelled(const std::atomic<bool>* cancelled) noexcept {
+    return cancelled && cancelled->load(std::memory_order_relaxed);
+}
 constexpr std::size_t kMaxTaikoFileBytes = 16 * 1024 * 1024;
 
 // Accept native mode 1 only. Every hit object contributes its start time,
@@ -61,6 +65,7 @@ bool ParseOsuTaiko(std::string_view text, TaikoBeatmap& result, std::string& err
 // Produce one native difficulty independently of other charts, filesystem and UI.
 // The library reprojects its notes onto the destination Song Set timing.
 bool ConvertOsuTaiko(const TaikoBeatmap& source, const TaikoOptions& options,
-                     LoadedChart& result, std::string& error, const TaikoAudio& audio = {});
+                     LoadedChart& result, std::string& error, const TaikoAudio& audio = {},
+                     const std::atomic<bool>* cancelled = nullptr);
 
 } // namespace locus::core

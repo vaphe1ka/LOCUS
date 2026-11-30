@@ -93,9 +93,9 @@ ImportOutcome EditorImportJob::Run(std::unique_ptr<SongLibrary> index,ImportRequ
                     if (!packAudio) {
                         packAudio.emplace();
                         if (input.taiko.UsesAudio())
-                            *packAudio=AnalyzeInstalledTaikoAudio(input.targetAudio,kTaikoFullTrackMs);
+                            *packAudio=AnalyzeInstalledTaikoAudio(input.targetAudio,kTaikoFullTrackMs,&progress->cancel);
                     }
-                    if (!stopped() && core::ConvertOsuTaiko(map,input.taiko,chart,item.error,*packAudio) && !stopped())
+                    if (!stopped() && core::ConvertOsuTaiko(map,input.taiko,chart,item.error,*packAudio,&progress->cancel) && !stopped())
                         item.indexed=library.CreateDifficulty(input.targetAudio,chart,item.installed,item.error,input.targetSet);
                 }
             }
@@ -110,7 +110,6 @@ ImportOutcome EditorImportJob::Run(std::unique_ptr<SongLibrary> index,ImportRequ
         }
     } catch (const std::exception& e) { result.error=e.what(); }
     catch (...) { result.error="Unexpected import failure."; }
-    result.cancelled=stopped();
     // Even on cancellation/failure, earlier transactions may have committed.
     // Reconcile once, without the cancellation token, before publication.
     std::string notice;
@@ -119,6 +118,7 @@ ImportOutcome EditorImportJob::Run(std::unique_ptr<SongLibrary> index,ImportRequ
         if (!result.error.empty()) result.error+="; ";
         result.error+="Library refresh failed: "+notice;
     }
+    result.cancelled=stopped();
     return result;
 }
 } // namespace locus::app
