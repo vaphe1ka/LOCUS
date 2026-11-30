@@ -428,9 +428,9 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
                     DrawTextLabel(font,control.label,{300,307},18,text);
                     DrawUiButton(font,kTaikoPreviousButton,"<",style);
                     DrawUiButton(font,kTaikoNextButton,">",style);
-                    DrawUiButton(font,kTaikoDecreaseButton,"-5%",style);
-                    DrawUiButton(font,kTaikoIncreaseButton,"+5%",style);
-                    const auto value=std::to_string(options.weights.Percent(control.key))+"%";
+                    DrawUiButton(font,kTaikoDecreaseButton,"-0.05",style);
+                    DrawUiButton(font,kTaikoIncreaseButton,"+0.05",style);
+                    const auto value=FormatTaikoValue(options.weights.Value(control.key));
                     DrawTextLabel(font,value.c_str(),{452,350},19,text);
                 }
                 DrawUiButton(font,kTaikoImportButton,"Import",style);

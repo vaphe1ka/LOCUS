@@ -797,7 +797,7 @@ int main() {
     ok &= Check(sets.Pending() && sets.Pending()->taiko==core::TaikoOptions{},"reset pending import");
     sets.Confirm(false,true);
     sets.Request(app::EditorSetAction::Import);
-    ok &= Check(sets.Pending() && sets.Pending()->taiko.weights.Percent(core::TaikoWeight::Diagonals)==0 &&
+    ok &= Check(sets.Pending() && sets.Pending()->taiko.weights.Value(core::TaikoWeight::Diagonals)==0 &&
                 !sets.Pending()->tuning.expanded && library.ChartCount()==countBefore+1,
                 "cancelled reset keeps the previously accepted import settings");
     sets.Confirm(false,true);

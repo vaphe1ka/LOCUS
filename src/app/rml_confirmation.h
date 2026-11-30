@@ -85,7 +85,7 @@ public:
         const auto choice = ChooseConfirmation(view_,action=="save",action=="approve",action=="cancel");
         if (choice != ConfirmationChoice::None) choice_ = choice;
     }
-    void Change(Rml::Element* target,int value) {
+    void Change(Rml::Element* target,const std::string& value) {
         if (auto edit=tuning_.Change(target,value,view_)) edit_=edit;
     }
     std::optional<TaikoEdit> TakeTaikoEdit() { return std::exchange(edit_,std::nullopt); }

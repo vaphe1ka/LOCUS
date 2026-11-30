@@ -35,8 +35,8 @@ struct TaikoOptions {
     TaikoVariation variation = TaikoVariation::Transform;
     TaikoWeights weights{};
     bool UsesAudio() const {
-        return style==TaikoStyle::Musical && (weights.Percent(TaikoWeight::Texture)>0 ||
-            (weights.Percent(TaikoWeight::Diagonals)>0 && weights.Percent(TaikoWeight::AudioAttacks)>0));
+        return style==TaikoStyle::Musical && (weights.Value(TaikoWeight::Texture)>0 ||
+            (weights.Value(TaikoWeight::Diagonals)>0 && weights.Value(TaikoWeight::AudioAttacks)>0));
     }
     bool operator==(const TaikoOptions& o) const {
         return grid==o.grid && style==o.style && variation==o.variation && weights==o.weights;

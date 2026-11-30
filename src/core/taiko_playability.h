@@ -10,7 +10,7 @@ namespace locus::core::taiko {
 
 // Comfort preference relative to musical rewards and motif inheritance.
 // Applied to the complete input/reading cost in every search stage.
-inline constexpr double kPlayabilityWeight=1.20;
+inline constexpr double kPlayabilityWeight=TaikoWeights::Default(TaikoWeight::Comfort);
 
 // Musical evidence is a reward, not a compulsory chord or a timing gate.
 inline double AccentReward(bool strong,double attack,double median,bool flow) noexcept {
@@ -33,8 +33,8 @@ inline double ReadingTransition(unsigned previous,unsigned current,double gap,
     const unsigned opposite=((previous<<2)|(previous>>2))&15u;
     const double urgency=.125/(gap+.025);
     const bool diagonal=input_strain::Bits(current)==2;
-    if (previous==current) return w[TaikoWeight::Jacks]*urgency*(diagonal ? 2.8 : 2.0);
-    if (opposite==current) return w[TaikoWeight::Reversals]*urgency*(diagonal ? 2.6 : 1.4);
+    if (previous==current) return urgency*w.Value(diagonal ? TaikoWeight::DiagonalJacks : TaikoWeight::Jacks);
+    if (opposite==current) return urgency*w.Value(diagonal ? TaikoWeight::DiagonalReversals : TaikoWeight::Reversals);
     // Other turns have a smaller perceptual cost; changing chord state
     // or sharing a key can still matter to the input model independently.
     return urgency*((diagonal || input_strain::Bits(previous)==2) ? .35 : .12);

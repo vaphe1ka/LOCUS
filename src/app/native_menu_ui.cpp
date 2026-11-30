@@ -431,7 +431,7 @@ void NativeMenuUi::ProcessEvent(Rml::Event& event) {
     if (!target) return;
     if (ShowingConfirmation()) {
         if (event.GetType()=="click") confirmation_.Click(target);
-        if (event.GetType()=="change") confirmation_.Change(target,event.GetParameter<int>("value",100));
+        if (event.GetType()=="change") confirmation_.Change(target,event.GetParameter<Rml::String>("value",""));
         return;
     }
     if (visiblePage_ == Page::Home) {
@@ -1048,7 +1048,19 @@ ConfirmationChoice NativeMenuUi::UpdateConfirmation(const ConfirmationView& view
             confirmationContext_->GetFocusElement()->ScrollIntoView({Rml::ScrollAlignment::Nearest});
     } else if (IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER))
         ActivateRmlModalButton(panel,focus);
-    if (focus && focus->HasAttribute("data-weight")) {
+    const bool numberFocused=focus && focus->HasAttribute("data-weight-text");
+    if (numberFocused) {
+        for (const auto key:{KEY_LEFT,KEY_RIGHT,KEY_HOME,KEY_END,KEY_BACKSPACE,KEY_DELETE,KEY_A,KEY_C,KEY_V,KEY_X}) {
+            if (!IsKeyPressed(key) && !IsKeyPressedRepeat(key)) continue;
+            const auto code=ToRmlKey(key);
+            confirmationContext_->ProcessKeyDown(code,mods);
+            confirmationContext_->ProcessKeyUp(code,mods);
+        }
+        int cp=0;
+        while ((cp=GetCharPressed())!=0)
+            if ((cp>='0' && cp<='9') || cp=='.' || cp==',' || cp=='e' || cp=='E' || cp=='-' || cp=='+')
+                confirmationContext_->ProcessTextInput(Rml::String(1,static_cast<char>(cp)));
+    } else if (focus && focus->HasAttribute("data-weight")) {
         for (const auto key:{KEY_LEFT,KEY_RIGHT}) {
             if (!IsKeyPressed(key) && !IsKeyPressedRepeat(key)) continue;
             const auto code=key==KEY_LEFT ? Rml::Input::KI_LEFT : Rml::Input::KI_RIGHT;
@@ -1056,8 +1068,8 @@ ConfirmationChoice NativeMenuUi::UpdateConfirmation(const ConfirmationView& view
             confirmationContext_->ProcessKeyUp(code,mods);
         }
     }
-    const auto keyboard = ChooseConfirmation(view,IsKeyPressed(KEY_S),IsKeyPressed(KEY_Y),
-        IsKeyPressed(KEY_N)||IsKeyPressed(KEY_ESCAPE));
+    const auto keyboard = ChooseConfirmation(view,!numberFocused && IsKeyPressed(KEY_S),
+        !numberFocused && IsKeyPressed(KEY_Y),(!numberFocused && IsKeyPressed(KEY_N))||IsKeyPressed(KEY_ESCAPE));
     const auto pointer = confirmation_.TakeChoice();
     confirmationContext_->Update();
     return keyboard != ConfirmationChoice::None ? keyboard : pointer;

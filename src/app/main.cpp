@@ -912,9 +912,9 @@ int main(int argc, char** argv) try {
                             if (hit(kTaikoPreviousButton) || IsKeyPressed(KEY_UP)) editorSet.EditTaiko({TaikoEditKind::Previous});
                             if (hit(kTaikoNextButton) || IsKeyPressed(KEY_DOWN)) editorSet.EditTaiko({TaikoEditKind::Next});
                             const int i=request.tuning.selected;
-                            const int delta=(hit(kTaikoIncreaseButton) || IsKeyPressed(KEY_RIGHT)) ? 5 :
-                                (hit(kTaikoDecreaseButton) || IsKeyPressed(KEY_LEFT)) ? -5 : 0;
-                            if (delta) editorSet.EditTaiko({TaikoEditKind::Weight,i,request.taiko.weights.Percent(kTaikoControls[i].key)+delta});
+                            const double delta=(hit(kTaikoIncreaseButton) || IsKeyPressed(KEY_RIGHT)) ? .05 :
+                                (hit(kTaikoDecreaseButton) || IsKeyPressed(KEY_LEFT)) ? -.05 : 0.;
+                            if (delta) editorSet.EditTaiko({TaikoEditKind::Weight,i,request.taiko.weights.Value(kTaikoControls[i].key)+delta});
                         }
                     }
                 }

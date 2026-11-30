@@ -187,9 +187,13 @@ press **S** (style), **G** (grid), **R** (motif repeats), then **Y** to import.
 **N / Esc** cancels. The editor remembers the last accepted configuration for
 the next batch in the same session. Cancel discards edits to that configuration.
 
-**Adjust weights** opens the following Musical controls. Each slider ranges from
-0% to 200% in five-point steps. 100% gives the default influence. Gesture weights
-express preferences. A gesture can still win when it fits the rhythm especially
+**Adjust weights** opens the following Musical controls. Sliders cover zero to
+twice the default coefficient in 0.01 increments. Editable numeric fields accept
+finite values from 0 to 1000, including values outside the slider. The default
+appears in parentheses. Single-coefficient terms show their actual value (e.g.
+cardinal jack 2.00, diagonal jack 2.80, cardinal reversal 1.40, diagonal reversal
+2.60, overall comfort 1.20); composite terms use a relative multiplier (default
+1.00). Gesture weights express preferences. A gesture can still win when it fits the rhythm especially
 well. Zero diagonal accents gives a single-key chart. Zero mid-phrase gesture
 changes keeps each phrase on one gesture. Flow shows the controls it uses.
 Classic uses its fixed cycle and grouping pulse.
@@ -199,11 +203,11 @@ Classic uses its fixed cycle and grouping pulse.
 | Gesture preferences | Streams, pendulums, echoes and doublets, anchors, contours, gradual turns, two drum voices |
 | Accent sources | Diagonals, strong taiko hits, audio attacks, metrical accents, audio texture |
 | Hand comfort | Overall comfort, fast finger reuse, chord coordination, recovery, hand alternation, four-key balance |
-| Route readability | Repeated directions, immediate reversals, crossings and overlaps |
+| Route readability | Cardinal and diagonal jacks, cardinal and diagonal reversals, crossings and overlaps |
 | Phrase structure | Motif resemblance, mid-phrase gesture changes |
 
 **Reset to defaults** restores Musical, automatic grouping, rotation and reflection,
-and every weight to 100%. Tab or Shift+Tab selects controls. The left and right
+and every coefficient to its individual default. Tab or Shift+Tab selects controls. The left and right
 arrow keys adjust the focused slider. All configurations preserve source hit times.
 When Musical considers changing gestures inside a phrase, a gap that is long
 relative to both neighbouring intervals favours the transition. Cutting between

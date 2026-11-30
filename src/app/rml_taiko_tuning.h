@@ -45,30 +45,39 @@ public:
                 const bool sameStyle=previous.taiko && previous.taiko->style==options.style && previous.expanded;
                 for (const auto& control:kTaikoControls) {
                     const int i=static_cast<int>(control.key);
-                    if (sameStyle && previous.taiko->weights.Percent(control.key)==options.weights.Percent(control.key)) continue;
+                    if (sameStyle && previous.taiko->weights.Value(control.key)==options.weights.Value(control.key)) continue;
                     auto* row=weights->GetElementById("weight-"+std::to_string(i));
                     const bool visible=HasTaikoControl(options.style,i);
                     row->SetProperty("display",visible ? "flex" : "none");
                     if (!visible) continue;
                     auto* slider=row->GetChild(1);
-                    const int value=options.weights.Percent(control.key);
-                    if (slider->GetAttribute<int>("value",-1)!=value)
-                        slider->SetAttribute("value",value);
-                    UpdateRmlText(row->GetChild(2),std::to_string(value)+"%");
+                    const double value=options.weights.Value(control.key);
+                    const int position=static_cast<int>(std::lround(100*std::min(value,TaikoSliderMax(control.key)/100.)));
+                    if (slider->GetAttribute<int>("value",-1)!=position)
+                        slider->SetAttribute("value",position);
+                    auto* field=row->GetChild(2);
+                    if (document_->GetContext()->GetFocusElement()!=field)
+                        field->SetAttribute("value",FormatTaikoValue(value));
                 }
             }
         }
         syncing_=false;
     }
-    std::optional<TaikoEdit> Change(Rml::Element* target,int value,const ConfirmationView& view) const {
+    std::optional<TaikoEdit> Change(Rml::Element* target,const std::string& value,const ConfirmationView& view) const {
         if (syncing_ || !target || !view.taiko || !view.expanded) return {};
         const int i=target->GetAttribute<int>("data-weight",-1);
         if (!HasTaikoControl(view.taiko->style,i)) return {};
-        return TaikoEdit{TaikoEditKind::Weight,i,value};
+        // Slider positions are centi-units; parse the same numeric syntax,
+        // but do not apply the manual field's 1000-unit bound to raw ticks.
+        const auto parsed=ParseTaikoValue(value);
+        const bool manual=target->HasAttribute("data-weight-text");
+        target->SetClass("invalid",!parsed);
+        if (!parsed) return {};
+        return TaikoEdit{TaikoEditKind::Weight,i,manual ? *parsed : *parsed/100.};
     }
 private:
     void Build(Rml::Element* parent) {
-        std::string markup="<div class='meta weight-help'>100% is the default. Raise a gesture or accent to favour it. Raise a comfort or readability weight to avoid that strain.</div>";
+        std::string markup="<div class='meta weight-help'>Fields accept coefficients beyond the slider range (0 to 1000). Each label shows its default. Raise musical preferences to favour them; raise strain costs to avoid them.</div>";
         std::string_view group;
         for (const auto& control:kTaikoControls) {
             if (group!=control.group) {
@@ -77,8 +86,11 @@ private:
             }
             const std::string index=std::to_string(static_cast<int>(control.key));
             markup+="<div class='weight-row' id='weight-"+index+"'><label for='slider-"+index+"'>"+
-                control.label+"</label><input type='range' id='slider-"+index+"' data-weight='"+index+
-                "' min='0' max='200' step='5' value='100'/><span>100%</span></div>";
+                control.label+" ("+FormatTaikoValue(core::TaikoWeights::Default(control.key))+")</label><input type='range' id='slider-"+index+"' data-weight='"+index+
+                "' min='0' max='"+std::to_string(TaikoSliderMax(control.key))+"' step='1' value='"+
+                std::to_string(static_cast<int>(std::lround(100*core::TaikoWeights::Default(control.key))))+
+                "'/><input type='text' class='weight-number' id='number-"+index+"' data-weight='"+index+
+                "' data-weight-text='true' maxlength='24' value='"+FormatTaikoValue(core::TaikoWeights::Default(control.key))+"'/></div>";
         }
         parent->SetInnerRML(markup);
         built_=true;

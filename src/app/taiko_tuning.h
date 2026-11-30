@@ -1,5 +1,8 @@
 #pragma once
 #include "core/osu_taiko.h"
+#include <iomanip>
+#include <locale>
+#include <sstream>
 
 namespace locus::app {
 struct TaikoWeightControl {
@@ -27,9 +30,11 @@ inline constexpr TaikoWeightControl kTaikoControls[]={
     {core::TaikoWeight::Recovery,"Hand comfort","Recovery after chords",true},
     {core::TaikoWeight::HandAlternation,"Hand comfort","Hand alternation"},
     {core::TaikoWeight::Balance,"Hand comfort","Four-key balance"},
-    {core::TaikoWeight::Jacks,"Route readability","Repeated directions"},
-    {core::TaikoWeight::Reversals,"Route readability","Immediate reversals"},
+    {core::TaikoWeight::Jacks,"Route readability","Cardinal jacks"},
+    {core::TaikoWeight::Reversals,"Route readability","Cardinal reversals"},
     {core::TaikoWeight::Overlap,"Route readability","Crossings and overlaps"},
+    {core::TaikoWeight::DiagonalJacks,"Route readability","Diagonal jacks"},
+    {core::TaikoWeight::DiagonalReversals,"Route readability","Diagonal reversals"},
     {core::TaikoWeight::Motifs,"Phrase structure","Motif resemblance"},
     {core::TaikoWeight::Composition,"Phrase structure","Mid-phrase gesture changes",true}
 };
@@ -45,10 +50,39 @@ inline bool HasTaikoControl(core::TaikoStyle style,int index) {
         (style==core::TaikoStyle::Musical || !kTaikoControls[index].musicalOnly);
 }
 
+// Locale-independent numeric fields; show at least two decimals without
+// rounding small manually entered values to zero.
+inline std::string FormatTaikoValue(double value) {
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out<<std::setprecision(12)<<value;
+    auto text=out.str();
+    if (text.find_first_of("eE")==std::string::npos) {
+        const auto dot=text.find('.');
+        if (dot==std::string::npos) text+=".00";
+        else if (text.size()-dot==2) text+='0';
+    }
+    return text;
+}
+inline std::optional<double> ParseTaikoValue(std::string text) {
+    std::replace(text.begin(),text.end(),',','.');
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
+    double value=0;
+    in>>std::noskipws>>value;
+    if (!in || !in.eof() || !std::isfinite(value) || value<0 ||
+        value>core::TaikoWeights::maxValue) return {};
+    return value;
+}
+inline int TaikoSliderMax(core::TaikoWeight key) {
+    return static_cast<int>(std::lround(200*core::TaikoWeights::Default(key)));
+}
+
 enum class TaikoEditKind { Style, Grid, Repeat, Expand, Reset, Weight, Previous, Next };
 struct TaikoEdit {
     TaikoEditKind kind;
-    int index=0,percent=100;
+    int index=0;
+    double value=1.;
 };
 
 struct TaikoTuningView {
@@ -79,7 +113,7 @@ struct TaikoTuningView {
         if (!expanded) return;
         if (edit.kind==TaikoEditKind::Weight) {
             if (HasTaikoControl(options.style,edit.index))
-                options.weights.Set(kTaikoControls[edit.index].key,edit.percent);
+                options.weights.Set(kTaikoControls[edit.index].key,edit.value);
             return;
         }
         const int count=core::TaikoWeights::count;

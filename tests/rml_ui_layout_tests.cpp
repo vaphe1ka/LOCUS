@@ -1064,7 +1064,7 @@ int main(int argc, char** argv) {
             RmlConfirmation& host;
             explicit RangeListener(RmlConfirmation& h):host(h) {}
             void ProcessEvent(Rml::Event& e) override {
-                host.Change(e.GetTargetElement(),e.GetParameter<int>("value",0));
+                host.Change(e.GetTargetElement(),e.GetParameter<Rml::String>("value",""));
             }
         } listener(global);
         globalDoc->AddEventListener("change",&listener);
@@ -1074,11 +1074,11 @@ int main(int argc, char** argv) {
         context->ProcessKeyUp(Rml::Input::KI_RIGHT,0);
         edit=global.TakeTaikoEdit();
         ok &= Check(edit && edit->kind==TaikoEditKind::Weight && edit->index==0 &&
-            edit->percent==105,"focused range emits a five-point adjustment");
+            edit->value==1.01,"focused range emits a centi-unit adjustment");
         if (edit) tuning.Apply(*importView.taiko,*edit);
         global.Sync(importView);
         ok &= Check(slider==element("slider-0") && context->GetFocusElement()==slider &&
-            importView.taiko->weights.Percent(TaikoWeight::Stream)==105,"editing keeps focus and slider identity");
+            importView.taiko->weights.Value(TaikoWeight::Stream)==1.01,"editing keeps focus and slider identity");
         slider->ScrollIntoView({Rml::ScrollAlignment::Nearest});
         context->Update();
         context->ProcessMouseMove(static_cast<int>(slider->GetAbsoluteLeft()+.8f*slider->GetOffsetWidth()),
@@ -1086,9 +1086,20 @@ int main(int argc, char** argv) {
         context->ProcessMouseButtonDown(0,0);
         context->ProcessMouseButtonUp(0,0);
         edit=global.TakeTaikoEdit();
-        ok &= Check(edit && edit->index==0 && edit->percent>105,"pointer on the range track changes its weight");
+        ok &= Check(edit && edit->index==0 && edit->value>1.01,"pointer on the range track changes its weight");
         if (edit) tuning.Apply(*importView.taiko,*edit);
         global.Sync(importView);
+        auto* number=element("number-0");
+        number->Focus();
+        global.Change(number,"2.673");
+        edit=global.TakeTaikoEdit();
+        ok &= Check(edit && edit->value==2.673,"manual coefficient exceeds range");
+        if (edit) tuning.Apply(*importView.taiko,*edit);
+        global.Sync(importView);
+        ok &= Check(importView.taiko->weights.Value(TaikoWeight::Stream)==2.673,
+            "manual coefficient is not clamped to slider");
+        global.Change(number,"nan");
+        ok &= Check(!global.TakeTaikoEdit(),"nonfinite input rejected");
         importView.taiko->style=TaikoStyle::Flow;
         importView.taiko->variation=TaikoVariation::Literal;
         importView.taiko->grid=TaikoGrid::HalfSpeed;

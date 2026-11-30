@@ -156,7 +156,7 @@ Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
     p.begin=begin;
     p.beatMs=timing.beatMs;
     const auto& hits=map.notes;
-    if (style==TaikoStyle::Musical && weights.Percent(W::Texture)>0)
+    if (style==TaikoStyle::Musical && weights.Value(W::Texture)>0)
         p.texture=DescribeTaikoTexture(audio.spectrum,hits[begin].timeMs,hits[end-1].timeMs);
     if (begin) p.entryGap=Token({},hits[begin].timeMs-hits[begin-1].timeMs,timing.beatMs)/8;
     int rim=0, changes=0, pairedHits=0, run=0;
@@ -174,7 +174,7 @@ Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
     }
     // The mapper's colours take precedence. In a monochrome passage,
     // two recurring, distinct attack timbres can supply a second voice.
-    const bool useTimbre=style==TaikoStyle::Musical && weights.Percent(W::Texture)>0 && oneColour && dark>=2 && bright>=2;
+    const bool useTimbre=style==TaikoStyle::Musical && weights.Value(W::Texture)>0 && oneColour && dark>=2 && bright>=2;
     bool voice=hits[begin].rim;
     std::vector<float> attacks;
     for (auto i=begin;i<end;++i) {
@@ -604,7 +604,7 @@ void ConsiderComposition(const Phrase& p,const TaikoBeatmap& map,const TaikoAudi
     for (const auto cut:cuts) {
         if (!cut) continue;
         auto left=SlicePhrase(p,0,cut),right=SlicePhrase(p,cut,n);
-        if (p.weights.Percent(W::Texture)>0) {
+        if (p.weights.Value(W::Texture)>0) {
             left.texture=DescribeTaikoTexture(audio.spectrum,map.notes[left.begin].timeMs,
                                           map.notes[left.begin+cut-1].timeMs);
             right.texture=DescribeTaikoTexture(audio.spectrum,map.notes[right.begin].timeMs,
@@ -949,7 +949,7 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
     for (const auto& p:phrases) {
         const auto phraseIndex=plan.size();
         const double startMs=map.notes[p.begin].timeMs;
-        const auto context=options.style==TaikoStyle::Musical && options.weights.Percent(W::Texture)>0 ?
+        const auto context=options.style==TaikoStyle::Musical && options.weights.Value(W::Texture)>0 ?
             taiko::DescribeAudioContext(audio.spectrum,startMs,p.beatMs) :
             taiko::AudioContext{};
         auto& motif=motifs.at(p.tokens);
@@ -1037,7 +1037,7 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
                     OfferChoice(std::move(candidate),best,alternatives);
                 }
             }
-            if (options.style==TaikoStyle::Musical && options.weights.Percent(W::Composition)>0)
+            if (options.style==TaikoStyle::Musical && options.weights.Value(W::Composition)>0)
                 ConsiderComposition(p,map,audio,hands,motif,related,match ? &*match : nullptr,
                                     prefix.size(),inheritanceWeight,best,alternatives);
             motif.original=best.skeleton;
