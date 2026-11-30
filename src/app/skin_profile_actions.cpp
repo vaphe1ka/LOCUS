@@ -88,8 +88,6 @@ bool SkinProfileActions::RefreshProfiles() {
     }
     if (ui_.selectedProfile == -1 && !ui_.profiles.empty())
         ui_.selectedProfile = 0;
-    ui_.profileOffset = std::clamp(ui_.profileOffset, 0,
-        std::max(0, static_cast<int>(ui_.profiles.size()) - 5));
     return true;
 }
 
@@ -321,8 +319,6 @@ void SkinProfileActions::Apply(SkinCommand command) {
             for (std::size_t i=0; i<ui_.profiles.size(); ++i)
                 if (ui_.profiles[i].path == destination) {
                     ui_.selectedProfile = static_cast<int>(i);
-                    ui_.profileOffset = std::clamp(static_cast<int>(i)-2, 0,
-                        std::max(0, static_cast<int>(ui_.profiles.size())-5));
                     break;
                 }
             ui_.notice = "PERSONAL SKIN SAVED TO SKINS/PROFILES";

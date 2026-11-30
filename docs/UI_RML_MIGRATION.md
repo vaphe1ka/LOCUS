@@ -68,6 +68,8 @@ isolated native context. The editor character queue is never consumed by
 canvas input while a Taiko tuning prompt is open.
 Raylib retains gameplay, Listen and measured editor/skin canvases; legacy
 editor chrome and old geometry test fixtures remain for subsequent cleanup.
+SKINS no longer maintains legacy input buffers or fixed control hitboxes.
+The global quit guard checks the actual focused native field for unapplied edits.
 
 ## Validation and remaining work
 

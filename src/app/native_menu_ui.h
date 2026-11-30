@@ -55,6 +55,7 @@ public:
     bool EditorTextFocused() const noexcept;
     bool ShowingResults() const noexcept;
     bool ShowingSkin() const noexcept;
+    bool SkinTextEdited() const { return ShowingSkin() && skinPresenter_.HasPendingTextEdit(); }
     Rectangle SkinPreviewBounds() const noexcept;
     Rectangle SkinColorWheelBounds() const noexcept;
     Rectangle SkinColorWheelClipBounds() const noexcept;

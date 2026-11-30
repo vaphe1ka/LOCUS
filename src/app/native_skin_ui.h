@@ -19,6 +19,7 @@ public:
                     FrameInput& input, MenuEvents& events) noexcept;
     void ProcessEvent(Rml::Event& event);
     void FinishFocusedText(bool apply);
+    bool HasPendingTextEdit() const;
     void Sync();
     // Native pointer capture for the model-backed slider / HSV controls.
     void UpdatePointer(Rectangle wheelBounds);

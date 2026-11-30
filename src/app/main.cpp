@@ -532,7 +532,7 @@ int main(int argc, char** argv) try {
         const auto globalConfirmation = [&]() {
             if (!state.quitConfirmation && !state.levelExitConfirmation) return locus::app::ConfirmationView{};
             const bool dirtySkin = state.screen == Screen::Skin &&
-                (skinUi.dirty || skinUi.editingName || skinUi.editingNumberRow >= 0 || skinUi.editingHex);
+                (skinUi.dirty || nativeMenu.SkinTextEdited());
             return locus::app::GlobalConfirmationView(state.quitConfirmation,
                 state.levelExitConfirmation, editorFiles.AnyDirty(), dirtySkin,
                 state.screen == Screen::Editor && editorUi.EditingText(),editorStatus);
@@ -773,8 +773,7 @@ int main(int argc, char** argv) try {
         if (wasQuitConfirmation && editorFiles.AnyDirty() &&
             globalChoice == ConfirmationChoice::Save) {
             const bool skinHasEdits = state.screen == Screen::Skin &&
-                (skinUi.dirty || skinUi.editingName ||
-                 skinUi.editingNumberRow >= 0 || skinUi.editingHex);
+                (skinUi.dirty || nativeMenu.SkinTextEdited());
             if (skinHasEdits) {
                 // "Save charts and quit" must not erase an unrelated unsaved
                 // skin. Cancel the quit modal and save the skin explicitly.
@@ -847,11 +846,6 @@ int main(int argc, char** argv) try {
             // Back/Esc cancels all unsaved skin edits.
             draftSkin = activeSkin;
             skinUi.dirty = false;
-            skinUi.editingName = false;
-            skinUi.editingNumberRow = -1;
-            skinUi.numberBuffer.clear();
-            skinUi.hexBuffer.clear();
-            skinUi.editingHex = false;
             skinUi.draggingRow = -1;
             skinUi.draggingColor = 0;
         }

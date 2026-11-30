@@ -313,6 +313,16 @@ void NativeSkinUi::UpdatePointer(Rectangle wheelBounds) {
     }
 }
 
+bool NativeSkinUi::HasPendingTextEdit() const {
+    if (!document_) return false;
+    const auto* field=dynamic_cast<const Rml::ElementFormControlInput*>(
+        document_->GetContext()->GetFocusElement());
+    if (!field) return false;
+    const auto kind=field->GetAttribute<Rml::String>("data-kind","");
+    return (kind=="name" || kind=="hex" || kind=="number") &&
+        field->GetValue()!=initialText_;
+}
+
 void NativeSkinUi::FinishFocusedText(bool apply) {
     if (!document_ || !skin_ || !ui_) return;
     auto* element = dynamic_cast<Rml::ElementFormControlInput*>(

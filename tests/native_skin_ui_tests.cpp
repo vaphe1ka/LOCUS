@@ -93,9 +93,11 @@ bool TestNativeSkinTextEditing() {
             const std::string originalName = skin.name;
             const double originalNumber = GetSkinNumber(skin,0,0,ui.selectedColor);
             Type(*context,*name,"New Skin");
+            ok &= Check(presenter.HasPendingTextEdit(),"uncommitted name is visible to quit guard");
             ok &= Check(name->GetValue()=="New Skin" && skin.name==originalName && !ui.dirty,
                         "typing a name changes only the edit buffer");
             presenter.FinishFocusedText(false);
+            ok &= Check(!presenter.HasPendingTextEdit(),"cancel clears pending text edit");
             presenter.Sync();
             context->Update();
             ok &= Check(name->GetValue()==originalName && skin.name==originalName && !ui.dirty,
@@ -120,6 +122,7 @@ bool TestNativeSkinTextEditing() {
             }
             ok &= Check(CenteredInput(number),"PATH number line is centered");
             Type(*context,*number,"1200");
+            ok &= Check(presenter.HasPendingTextEdit(),"uncommitted numeric field is visible to quit guard");
             context->Update();
             ok &= Check(CenteredInput(number),"focus preserves vertical centering");
             ok &= Check(number->GetValue()=="1200" &&
