@@ -100,7 +100,7 @@ Show the same four judgement counts plus **final Accuracy** and resolved-note co
 ### 4.3 Menus and safe exit
 
 - Home provides **PLAY, EDIT, SKIN, SETTINGS, EXIT**. **Home → EDIT** always creates a clean draft, not the last-played song. Song Library EDIT opens its selected chart; **Results → E** opens the actual played chart; returning from Editor TEST keeps the unsaved editor document.
-- PLAY is the song-selection screen: selecting a song expands its indented difficulties in ascending Difficulty V4 order. The left panel shows metadata, physical key counts, rating components and saved results. A second click on the selected chart or Enter starts play when search is not focused. EDIT, MODS, IMPORT and RESCAN share the library footer; the MODS overlay does not occupy result-history space. Song Setup owns imports, deletion/restoration, artwork, audio, song-wide tempo table and exact manual preview start. A background is shared by all difficulties of its song.
+- PLAY is the song-selection screen: PACKS groups difficulties by song and CHARTS exposes individual chart rows. Sorting by difficulty orders all matching charts globally. The left panel shows metadata, physical key counts, rating components and saved results. A second click on the selected chart or Enter starts play when search is not focused. EDIT, MODS and RESCAN share the library footer; the MODS overlay does not occupy result-history space. Song Setup owns imports, deletion/restoration, artwork, audio, song-wide tempo table and exact manual preview start. A background is shared by all difficulties of its song.
 - **Esc goes Back** in the Editor and menus; in PLAY, Esc toggles Pause/Menu and leaving the level requires confirmation. After Editor TEST, leaving returns to the original unsaved draft. Native menus have no persistent title/back strip; Esc returns from Chart Editor to Song Setup. Unsaved changes require explicit confirmation.
 - **Esc on Home**, EXIT, window X and Alt+F4 open one confirmation. **Y quits; N/Esc stays**. An unsaved chart or skin triggers a warning. Active playback pauses while the confirmation is shown.
 
@@ -127,7 +127,7 @@ Show the same four judgement counts plus **final Accuracy** and resolved-note co
 
 ## 7. Difficulty
 
-Difficulty V4 is an uncapped estimate of physical execution: speed,
+Difficulty V5 is an uncapped estimate of physical execution: speed,
 individual finger retriggers, chord coordination, rhythm and stamina.
 It aggregates decaying strain in 400 ms sections. Reading is diagnostic
 only and never contributes to the overall rating. Ratings are computed in

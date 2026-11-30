@@ -220,7 +220,7 @@ public:
             auto& finger=fingers_[f];
             finger.strain*=Decay(dt,kFingerTau);
             if (note.mask&(1u<<f)) {
-                const double impulse=finger.seen?input_strain::SameFingerImpulse(
+                const double impulse=finger.seen?input_strain::RatingFingerImpulse(
                     (note.timeMs-finger.lastMs)/1000.0):0.0;
                 finger.strain+=0.10+impulse;
                 retrigger+=impulse;
@@ -232,7 +232,7 @@ public:
         }
         const double fingerLoad=0.80*hardest+0.20*std::sqrt(squares);
         coordination_=coordination_*Decay(dt,kCoordinationTau)+
-            input_strain::CoordinationImpulse(note.mask,prev?prev->mask:0,dt);
+            input_strain::RatingCoordinationImpulse(note.mask,prev?prev->mask:0,dt);
         double surprise=0.0;
         if (dt>1.5) gapCount_=0;
         else {

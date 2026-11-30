@@ -2,7 +2,7 @@
 
 Current gameplay, formats and ownership are described in [GDD](GDD.md),
 [architecture](ARCHITECTURE.md), [chart format](CHART_FORMAT.md) and
-[Difficulty V4](CHART_DIFFICULTY.md). The [engineering acceptance checklist](REFACTORING_PLAN.md)
+[Difficulty V5](CHART_DIFFICULTY.md). The [engineering acceptance checklist](REFACTORING_PLAN.md)
 tracks implementation and remaining validation separately. The game is pre-release.
 
 ## 1. Stabilize the existing foundation
@@ -41,7 +41,7 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 
 ## 3. Mapping and difficulty
 
-- [ ] Calibrate [Difficulty V4](CHART_DIFFICULTY.md) against matched-density
+- [ ] Calibrate [Difficulty V5](CHART_DIFFICULTY.md) against matched-density
   streams, jacks, alternating keys, diagonal transitions and real attempts.
   Reading remains a separate diagnostic, not a ranking factor.
 - [x] Display cached physical-strain timeline in the ROUTE chart editor overview only.
@@ -66,7 +66,7 @@ Keep exact input timestamps, authoritative route and grading independent of rend
   for matching revisions in native Results.
 - [x] Seekable replay and Autoplay playback with scoring reconstruction.
 - [ ] Validate spectator playback on physical Windows devices, including seek while paused, rate mods and end-of-song.
-- [x] Shared portable score contracts, cryptographic content identity and experimental [Performance V1](PERFORMANCE.md) with local per-attempt PP.
+- [x] Shared portable score contracts, cryptographic content identity and experimental [Performance V2](PERFORMANCE.md) with local per-attempt PP.
 - [x] Connect owner-wide history to the profile projection and build the local profile UI.
 - [ ] Calibrate PP and ranking policy.
 - [x] Private backend identity, native sign-in, isolated package preparation, durable content storage and operator-only transactional map publication.

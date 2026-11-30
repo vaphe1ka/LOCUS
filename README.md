@@ -56,7 +56,7 @@ Unmodified Perfect/Good/Bad timing windows are ±50/110/180 ms of song time. Acc
 
 ## Song selection and mapping
 
-HOME → PLAY opens a searchable song tree, with metadata and saved chart attempts on the left. Click the selected chart again or press Enter when a text field is not focused to play. EDIT, MODS, IMPORT and RESCAN share the library footer. IMPORT supports selecting several packs and chart files in one Windows dialog (Ctrl/Shift); individual failures do not stop the batch. MODS opens a separate panel with speed sliders and modifier toggles. Difficulty V4 ranks charts by physical speed, individual key strain, coordination, rhythm and stamina. Read* is diagnostic only. Ratings are computed on demand, never serialized.
+HOME → PLAY opens a searchable song tree, with metadata and saved chart attempts on the left. Click the selected chart again or press Enter when a text field is not focused to play. EDIT, MODS and RESCAN share the library footer. PACKS/CHARTS switches between grouped sets and individual chart rows; difficulty sorting is global. Chart rows show the best local grade beside stars. Import is handled by the editor's Song Setup. MODS opens a separate panel with speed sliders and modifier toggles. Difficulty V5 ranks charts by physical speed, individual key strain, coordination, rhythm and stamina. Read* is diagnostic only. Ratings are computed on demand, never serialized.
 
 HOME → EDIT opens a clean **Song Setup** draft. Attach WAV/MP3/OGG Vorbis and configure timing; select the draft and click it again or press Enter to open **Chart Editor**, installing the initial Song Set if necessary. Managed Song Sets expose title/artist/mapper/tags, shared tempo map, menu preview start, background and difficulty management in Song Setup. Esc returns to Song Setup without losing the draft.
 
@@ -114,7 +114,7 @@ There is a specific exception for community creators: **monetized videos, stream
 
 Your chart and media rights remain yours; any music, artwork or other third-party material still requires permission from its rights holder. External dependencies retain their own licenses.
 
-Local [Performance V1](docs/PERFORMANCE.md) is experimental; supported completed attempts show PP in native Results. A local profile and owner-scoped best scores are implemented; online rankings are not.
+Local [Performance V2](docs/PERFORMANCE.md) is experimental; supported completed attempts show PP in native Results. A local profile and owner-scoped best scores are implemented; private online rankings also use the current PP version.
 
 ## Private online playtest
 
@@ -156,7 +156,7 @@ When the service launches, its published Terms of Service and copyright policy s
 - [Game design](docs/GDD.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Architecture](docs/ARCHITECTURE.md)
-- [Difficulty V4](docs/CHART_DIFFICULTY.md)
+- [Difficulty V5](docs/CHART_DIFFICULTY.md)
 - [Input and audio timing](docs/TIMING_CONTRACT.md)
 - [Native UI architecture](docs/UI_RML_MIGRATION.md)
 - [Engineering acceptance checklist](docs/REFACTORING_PLAN.md)

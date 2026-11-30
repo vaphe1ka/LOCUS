@@ -146,7 +146,7 @@
 
 ### T14. Профилирование полного кадра, аудио и калькулятора
 
-**Состояние.** CPU route/mesh и editor benchmarks, reusable PathRibbonWorkspace, batched paste, TempoProjection, cached editor SET/COMPARE; Difficulty V4 — независимая нагрузка четырёх клавиш.
+**Состояние.** CPU route/mesh и editor benchmarks, reusable PathRibbonWorkspace, batched paste, TempoProjection, cached editor SET/COMPARE; Difficulty V5 — независимая нагрузка четырёх клавиш.
 
 **Приёмка / оставшееся.** На одной машине/build сравнить p50/p95/p99 полного кадра, CPU/GPU отдельно, allocation/peak RSS, decode/startup, cold/warm scan, открытие/seek/paste/undo на 65k событий/256 BPM, смену artwork. Сохранять checksum и exact timestamp. Для V4 калибровать реальные попытки на jack/trill/roll/chord, rhythm и rests, не геометрии. Оптимизировать только доказанный bottleneck.
 

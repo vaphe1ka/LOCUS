@@ -28,7 +28,7 @@ The portable core calculator accepts authoritative chart and score data.
 The desktop saves optional `performanceDifficulty` inputs (difficulty
 version, effective stars, physical key count) inside Results v3, captured
 once at completion, outside the per-frame judging path. PP is derived, not
-stored as a permanent score. Native Results displays local V1 PP when the
+stored as a permanent score. Native Results displays local V2 PP when the
 inputs are supported. Existing v3 files without this optional field remain
 readable but unrated. If difficulty versions change, recomputation requires
 the exact chart revision and timing; do not silently reinterpret old stars.

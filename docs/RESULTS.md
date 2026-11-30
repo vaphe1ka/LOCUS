@@ -41,7 +41,7 @@ v3 record fields:
 }
 ```
 
-The current `judgementVersion` is 1, independent of Difficulty V4. The `judgementVersion` is authored once next to the actual scoring windows and grade rules in `core/judgement.h`, not independently in the UI or results writer. Bumping that constant marks old records as earned under previous judging rules.
+The current `judgementVersion` is 1, independent of Difficulty V5. The `judgementVersion` is authored once next to the actual scoring windows and grade rules in `core/judgement.h`, not independently in the UI or results writer. Bumping that constant marks old records as earned under previous judging rules.
 
 The score uses the game's existing weighted accuracy formula: `(100*Perfect + 75*Good + 50*Bad) / notesJudged`. Timestamps are stored as UTC Unix milliseconds and rendered as UTC.
 
@@ -75,7 +75,7 @@ New timing summaries also include optional `statistics.hitErrorHistogram`: 36 no
 New eligible attempts may include optional `performanceDifficulty` with
 `difficultyVersion`, `stars` and `keyPresses`. Native Results derives
 experimental PP from this snapshot and the grades; the formula is versioned
-separately (see [Performance V1](PERFORMANCE.md)). No Results version change;
+separately (see [Performance V2](PERFORMANCE.md)). No Results version change;
 old v3 records without this field remain readable but unrated.
 
 ## Online boundary
