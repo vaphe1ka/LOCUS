@@ -85,3 +85,5 @@ Cold background library scans optionally persist compact chart summaries to `Son
 Catalog publication includes prebuilt reverse indices for canonical file paths, Song Set IDs and difficulty IDs. ChartCount, launch lookup, replay identity resolution and bookmark restoration no longer scan the entire library. Shared tempo edits update positions only within their re-sorted Song Set. Index construction happens before publication; background refresh swaps the catalog and its indices together.
 
 Launch cancellation also checks the disk mutation epoch, not just the published catalog revision. Decoder handoff prepares tempo metadata before swapping and stops the previous transport before adoption. Local/online transaction tests use independent contexts and the exact indexed audio path.
+
+The first-pass manifest cache records negative lookups too: even an unmanaged folder with thousands of chart-like JSON files triggers only one manifest read. A fully reused persistent cold cache is not rewritten. Incomplete rating summaries are not serialized into the cache.

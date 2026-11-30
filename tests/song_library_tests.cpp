@@ -324,11 +324,13 @@ int main(int argc,char** argv) {
     fs::create_directories(orphan, ec);
     Write(orphan / "song.wav", firstBytes);
     WriteChart(orphan / "orphan.locus.json", "Orphan");
+    WriteChart(orphan / "orphan2.locus.json", "Another orphan");
     ok &= Check(library.Refresh(note) && library.Songs().empty() &&
                 library.Revision() == 2 &&
                 library.LastRefreshStats().parsedCharts == 0 &&
-                library.LastRefreshStats().reusedCharts == 0,
-                "manifestless charts are ignored before expensive parsing");
+                library.LastRefreshStats().reusedCharts == 0 &&
+                library.LastRefreshStats().manifestReads == 1,
+                "manifestless charts share one failed manifest read before expensive parsing");
     fs::remove_all(orphan, ec);
 
     // Never move an external file to library Trash, including through a
@@ -1223,12 +1225,18 @@ int main(int argc,char** argv) {
         ok &= Check(firstProcess.Refresh(note,nullptr,true) &&
                     firstProcess.LastRefreshStats().parsedCharts==chartTotal,
                     "first persistent scan writes only validated summaries");
+        const auto cacheFile=library.Root()/L".locus-index";
+        const auto stamp=fs::last_write_time(cacheFile,ec)-std::chrono::seconds(10);
+        fs::last_write_time(cacheFile,stamp,ec);
+        const auto written=fs::last_write_time(cacheFile,ec);
         SongLibrary restarted(library.Root());
         const bool restored=restarted.Refresh(note,nullptr,true);
         ok &= Check(restored && restarted.LastRefreshStats().reusedCharts==chartTotal &&
                     restarted.LastRefreshStats().parsedCharts==0 &&
                     HasConsistentCatalogMetadata(restarted),
                     "cold process reuses verified persistent index without chart parsing");
+        ok &= Check(!ec && fs::last_write_time(cacheFile,ec)==written && !ec,
+                    "unchanged cold cache is not rewritten");
         if (restored && !restarted.Songs().empty()) {
             const auto selected=restarted.Songs()[0].charts[0];
             const auto original=Read(selected.file);

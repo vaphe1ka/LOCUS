@@ -89,6 +89,8 @@ struct LibraryRefreshStats {
     // OS canonicalization probes for shared audio during the chart walk.
     // Should scale with distinct audio files, not difficulty count.
     std::size_t resolvedAudioPaths = 0;
+    // First-pass manifest attempts, including missing/invalid sets.
+    std::size_t manifestReads = 0;
 };
 
 // One outcome per selected file, including committed-but-unindexed data.
@@ -104,8 +106,9 @@ struct LibraryImportBatch {
     std::string Summary() const;
 };
 
-// On-disk Songs folders are authoritative. The index is kept in RAM and
-// rescanned only at startup / import / explicit refresh, not every play.
+// On-disk Songs folders are authoritative. The RAM index can be seeded by
+// an optional derived persistent cache and is refreshed at startup/import,
+// or explicit rescan, never for every play.
 // Notes and audio are materialized only for the selected difficulty.
 class SongLibrary {
 public:

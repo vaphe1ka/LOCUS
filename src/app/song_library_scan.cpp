@@ -63,7 +63,7 @@ bool SongLibrary::Refresh(std::string& message,
         for (const auto& chart : song.charts)
             previous.emplace(chart.file,PriorChart{&chart,&song});
     LibraryRefreshStats stats;
-    std::unordered_map<fs::path, SongSetManifest> manifestCache;
+    std::unordered_map<fs::path,std::optional<SongSetManifest>> manifestCache;
     std::unordered_map<fs::path, fs::path> canonicalAudioCache;
     std::vector<LibrarySong> next;
     std::unordered_map<fs::path, std::size_t> byAudio;
@@ -112,28 +112,18 @@ bool SongLibrary::Refresh(std::string& message,
             continue;
         }
         const fs::path manifestPath = path.parent_path() / L"set.locus.json";
-        // Unsupported folders are not part of the active library.
-        // Check the manifest before expensive chart I/O or fingerprints.
-        // Check manifest existence only on the first chart in a set; the
-        // cached manifest is revalidated at the end of the full scan.
-        if (manifestCache.find(manifestPath) == manifestCache.end()) {
-            const bool managed = fs::exists(manifestPath, ec);
-            if (ec || !managed) { ++skipped; ec.clear(); continue; }
-        }
-        // One manifest per Song Set: borrow the parsed tempo map and tags
-        // rather than copying them for each difficulty in a large pack.
-        auto manifest = manifestCache.find(manifestPath);
-        if (manifest == manifestCache.end()) {
+        // Cache both valid manifests and missing/invalid ones for the
+        // duration of this scan. Never reopen an orphan folder per chart.
+        auto [manifest,inserted]=manifestCache.try_emplace(manifestPath);
+        if (inserted) {
+            ++stats.manifestReads;
             SongSetManifest parsed;
             std::string problem;
-            if (!LoadSongSetManifest(manifestPath, parsed, problem)) {
-                ++skipped;
-                continue;
-            }
-            manifest = manifestCache.emplace(
-                manifestPath, std::move(parsed)).first;
+            if (LoadSongSetManifest(manifestPath,parsed,problem))
+                manifest->second=std::move(parsed);
         }
-        const SongSetManifest& metadata = manifest->second;
+        if (!manifest->second) { ++skipped; continue; }
+        const SongSetManifest& metadata=*manifest->second;
         // Published metadata must identify exact bytes; failed probes
         // must not publish a playable but unverifiable difficulty.
         const auto timestamp = current.last_write_time(ec);
@@ -334,8 +324,13 @@ bool SongLibrary::Refresh(std::string& message,
         return false;
     }
     auto lookup=BuildLookup(next);
-    if (persistentCache && !(cancelled && cancelled->load(std::memory_order_relaxed)))
-        WriteLibraryCache(root,next);
+    if (persistentCache && !(cancelled && cancelled->load(std::memory_order_relaxed))) {
+        // A fully reused cold cache already represents these exact chart
+        // summaries. Avoid allocating JSON and flushing an unchanged file.
+        const bool coldCacheUnchanged=!cached.empty() && stats.parsedCharts==0 &&
+            knownChartCount==lookup.files.size();
+        if (!coldCacheUnchanged) WriteLibraryCache(root,next);
+    }
     if (cancelled && cancelled->load(std::memory_order_relaxed)) {
         message="Library scan cancelled.";
         return false;

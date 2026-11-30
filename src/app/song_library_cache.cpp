@@ -128,6 +128,9 @@ void WriteLibraryCache(const fs::path& root,const std::vector<LibrarySong>& song
             for (const auto& marker:song.tempoMap)
                 tempo.push_back({marker.timeMs,marker.bpm});
             for (const auto& chart:song.charts) {
+                if (!chart.HasPayload() || chart.difficulty.notes!=chart.metadata.noteCount ||
+                    chart.difficulty.keyPresses<chart.difficulty.notes ||
+                    chart.difficulty.keyPresses>2*chart.difficulty.notes) continue;
                 const auto file=chart.file.lexically_relative(root).generic_u8string();
                 const auto audio=chart.audioFile.lexically_relative(root).generic_u8string();
                 if (!core::ValidChartAudioPath(file) || !core::ValidChartAudioPath(audio)) continue;
