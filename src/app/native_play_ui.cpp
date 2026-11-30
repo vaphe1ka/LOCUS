@@ -83,7 +83,6 @@ void NativePlayUi::Attach(Rml::ElementDocument* document) noexcept {
     lastSummaryKey_.reset();
     lastNotice_.clear();
     lastFilter_.reset();
-    ratingWorker_.ResetView();
     focusSelectedRow_=false;
     ensureSelectionVisible_=false;
     treePointerCaptured_=treePointerDragged_=false;
@@ -368,9 +367,9 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
     }
 }
 
-std::string NativePlayUi::SelectedStarText() const {
-    const auto& rating=ratingWorker_.Rating();
-    return rating?StarText(rating->overall):ratingWorker_.Pending()?"★ …":"★ --";
+std::string NativePlayUi::ChartStarText(const SongLibrary& library,const SongSelectUi& ui,int song,int chart) const {
+    if (const auto* rating=ui.ratings.Find(library,song,chart)) return StarText(rating->overall);
+    return "★ --";
 }
 
 void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
@@ -400,8 +399,9 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
         : nullptr;
     const LibraryChart* chart = ui.Selected(library);
     const bool hasSelection=!LibraryTreeRows(library,ui).empty();
-    const auto rating=hasSelection?ratingWorker_.Rating():std::nullopt;
-    SetText("mods-rating",SelectedStarText());
+    const auto* rating=hasSelection?ui.ratings.Find(library,ui.selectedSong,ui.selectedChart):nullptr;
+    const auto stars=hasSelection?ChartStarText(library,ui,ui.selectedSong,ui.selectedChart):"★ --";
+    SetText("mods-rating",ui.modsOpen?"APPLY ON CLOSE":stars);
     if (auto* edit=document_->GetElementById("edit")) {
         if (hasSelection) edit->RemoveAttribute("disabled");
         else edit->SetAttribute("disabled",true);
@@ -411,7 +411,7 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
     const auto metric = [&](double core::ChartDifficulty::* field) {
         return rating ? Rating((*rating).*field) : std::string("--");
     };
-    SetText("difficulty-label", summary=="NM" ? "DIFFICULTY V4" : "DIFFICULTY / "+summary);
+    SetText("difficulty-label",ui.modsOpen?"DIFFICULTY / APPLY ON CLOSE":ui.ratings.pending?"BASE / CALCULATING MODS":summary=="NM"?"DIFFICULTY V4":"DIFFICULTY / "+summary);
     // Initial library-index telemetry is not a user-facing notification.
     SetText("notice", ui.notice.rfind("LIBRARY:", 0) == 0
         ? "" : ui.notice);
@@ -434,9 +434,9 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
     }
     SetText("song-tags", tags);
     SetText("chart-title", !hasSelection?"":chart?chart->metadata.title:"ORIGINAL");
-    SetText("rating",SelectedStarText());
+    SetText("rating",stars);
     SetText("chart-notes", rating ? std::to_string(rating->notes) + " EVENTS / " +
-        std::to_string(rating->keyPresses) + " KEYS" : ratingWorker_.Pending()?"CALCULATING DIFFICULTY...":hasSelection?"RATING UNAVAILABLE - RESCAN":"");
+        std::to_string(rating->keyPresses) + " KEYS" : ui.ratings.pending?"CALCULATING DIFFICULTY...":hasSelection?"RATING UNAVAILABLE - RESCAN":"");
     SetText("metric-speed", metric(&core::ChartDifficulty::speed));
     SetText("metric-rhythm", metric(&core::ChartDifficulty::rhythm));
     SetText("metric-coord", metric(&core::ChartDifficulty::coordination));
@@ -462,10 +462,8 @@ void NativePlayUi::RebuildRows(const SongLibrary& library, SongSelectUi& ui) {
         const bool isChart = item.chart >= 0;
         const bool active=isChart && item.song==ui.selectedSong && item.chart==ui.selectedChart;
         std::string name;
-        double difficulty = 0;
         if (item.song == 0) {
             name = isChart ? "ORIGINAL" : "BUILT-IN DEMO";
-            if (isChart) difficulty = DemoChartDifficulty().overall;
         } else {
             const auto& song = library.Songs()[
                 static_cast<std::size_t>(item.song - 1)];
@@ -474,7 +472,6 @@ void NativePlayUi::RebuildRows(const SongLibrary& library, SongSelectUi& ui) {
                 const auto& chart = song.charts[
                     static_cast<std::size_t>(item.chart)];
                 name = chart.metadata.title;
-                difficulty = chart.difficulty.overall;
             }
         }
         if (isChart && ui.filter.Flat()) {
@@ -493,7 +490,7 @@ void NativePlayUi::RebuildRows(const SongLibrary& library, SongSelectUi& ui) {
                   << "'></span>";
         html << "<span class='row-label'>" << EscapeRml(name) << "</span>";
         if (isChart) html << "<span class='row-rating'>"
-                          << (active?SelectedStarText():StarText(difficulty)) << "</span>";
+                          << ChartStarText(library,ui,item.song,item.chart) << "</span>";
         else {
             const std::size_t count=ui.treeCache.matchedCounts[static_cast<std::size_t>(item.song)];
             html << "<span class='row-count'>" << count << "</span>";
@@ -526,9 +523,7 @@ void NativePlayUi::SyncTreeSelection(const SongLibrary& library,const SongSelect
         const bool active=chart>=0 && song==ui.selectedSong && chart==ui.selectedChart;
         if (row->IsClassSet("active") != active) row->SetClass("active",active);
         if (song>=0 && chart>=0 && row->GetNumChildren()==3) {
-            const double base=song==0?DemoChartDifficulty().overall:
-                library.Songs()[static_cast<std::size_t>(song-1)].charts[static_cast<std::size_t>(chart)].difficulty.overall;
-            UpdateRmlText(row->GetChild(2),active?SelectedStarText():StarText(base));
+            UpdateRmlText(row->GetChild(2),ChartStarText(library,ui,song,chart));
         }
     }
 }
@@ -578,6 +573,11 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
     // Share the cached structural projection with keyboard navigation.
     // Moving between children only changes the active class and scroll.
     SyncFilterControls(ui);
+    const bool ratingChanged=ratingWorker_.Sync(library,ui);
+    if (ratingChanged || !lastSummaryKey_) {
+        SetText("library-rating-status",ui.ratings.pending?"CALCULATING ALL CHARTS — BASE RATINGS TEMPORARILY":
+            ui.ratings.failed?std::to_string(ui.ratings.failed)+" RATINGS UNAVAILABLE — RESCAN":ui.ratings.modified?"MODDED DIFFICULTY":"BASE DIFFICULTY");
+    }
     const bool hasSelection=ui.ReconcileFilteredSelection(library);
     const auto& entries = LibraryTreeRows(library,ui);
     const bool structureChanged = lastTreeCache_ != &ui.treeCache ||
@@ -618,7 +618,6 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
         ui.mods.rateMod, ui.mods.halfTimePercent, ui.mods.doubleTimePercent,
         ui.mods.daycore, ui.mods.nightcore, ui.mods.flags, ui.mods.randomSeed,
         ui.modsOpen,hasSelection};
-    const bool ratingChanged=ratingWorker_.Sync(library,ui,hasSelection);
     const bool summaryChanged=ratingChanged || !lastSummaryKey_ || *lastSummaryKey_!=summary || lastNotice_!=ui.notice;
     if (summaryChanged) {
         UpdateSummary(library,ui);

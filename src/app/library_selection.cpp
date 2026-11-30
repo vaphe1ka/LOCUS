@@ -17,6 +17,21 @@ void AppendSearchField(std::string& key, const std::string& field) {
 }
 } // namespace
 
+const core::ChartDifficulty* LibraryRatings::Find(const SongLibrary& library,int song,int chart) const {
+    if (song<0 || chart<0) return nullptr;
+    if (source==&library && catalogRevision==library.Revision() && modified && !pending) {
+        if (static_cast<std::size_t>(song)>=values.size() ||
+            static_cast<std::size_t>(chart)>=values[static_cast<std::size_t>(song)].size()) return nullptr;
+        const auto& value=values[static_cast<std::size_t>(song)][static_cast<std::size_t>(chart)];
+        return value?&*value:nullptr;
+    }
+    // Base values are explicitly provisional while a batch is pending.
+    if (song==0) return chart==0?&DemoChartDifficulty():nullptr;
+    if (static_cast<std::size_t>(song)>library.Songs().size()) return nullptr;
+    const auto& charts=library.Songs()[static_cast<std::size_t>(song-1)].charts;
+    return static_cast<std::size_t>(chart)<charts.size()?&charts[static_cast<std::size_t>(chart)].difficulty:nullptr;
+}
+
 void LibrarySearchCache::Refresh(const SongLibrary& library) {
     if (source == &library && sourceRevision == library.Revision()) return;
     index.clear();
@@ -55,20 +70,26 @@ const LibrarySearchMatch* LibrarySearchCache::Find(int song) const noexcept {
 }
 
 const std::vector<LibrarySearchMatch>& LibrarySearchCache::Match(
-        const SongLibrary& library,const std::string& text,const LibraryFilter& settings) {
+        const SongLibrary& library,const std::string& text,const LibraryFilter& settings,const LibraryRatings* ratings) {
     Refresh(library);
-    if (queryValid && query==text && filter==settings) return matches;
+    const auto revision=ratings?ratings->generation:0;
+    if (queryValid && query==text && filter==settings && ratingGeneration==revision) return matches;
     const auto needle=core::NormalizedSearchKey(text);
-    if (queryValid && normalizedQuery==needle && filter==settings) {
+    if (queryValid && normalizedQuery==needle && filter==settings && ratingGeneration==revision) {
         query=text;
         return matches;
     }
-    const auto inRange=[&](double rating) {
-        return (!settings.minimumDifficulty || rating>=*settings.minimumDifficulty) &&
-               (!settings.maximumDifficulty || rating<=*settings.maximumDifficulty);
+    const auto inRange=[&](const std::optional<double>& rating) {
+        if (!rating) return !settings.minimumDifficulty && !settings.maximumDifficulty;
+        return (!settings.minimumDifficulty || *rating>=*settings.minimumDifficulty) &&
+               (!settings.maximumDifficulty || *rating<=*settings.maximumDifficulty);
     };
     const auto& songs=library.Songs();
-    const auto rating=[&](int song,int chart) {
+    const auto rating=[&](int song,int chart)->std::optional<double> {
+        if (ratings) {
+            if (const auto* value=ratings->Find(library,song,chart)) return value->overall;
+            return std::nullopt;
+        }
         return song==0?DemoChartDifficulty().overall:
             songs[static_cast<std::size_t>(song-1)].charts[static_cast<std::size_t>(chart)].difficulty.overall;
     };
@@ -97,7 +118,7 @@ const std::vector<LibrarySearchMatch>& LibrarySearchCache::Match(
             if (!parentMatch &&
                 !((settings.field==LibrarySearchField::All || settings.field==LibrarySearchField::DifficultyName) &&
                   ContainsSearchKey(entry.chartTitles[chart],needle))) continue;
-            const double value=rating(match.song,static_cast<int>(chart));
+            const auto value=rating(match.song,static_cast<int>(chart));
             if (!inRange(value)) continue;
             match.charts.push_back(static_cast<int>(chart));
         }
@@ -138,7 +159,12 @@ const std::vector<LibrarySearchMatch>& LibrarySearchCache::Match(
             const auto& rightName=right.chartTitles[static_cast<std::size_t>(b.chart)];
             int order=0;
             switch(settings.sort) {
-            case LibrarySort::Difficulty: order=compare(rating(a.song,a.chart),rating(b.song,b.chart)); break;
+            case LibrarySort::Difficulty: {
+                const auto x=rating(a.song,a.chart),y=rating(b.song,b.chart);
+                if (x.has_value()!=y.has_value()) return x.has_value(); // unknown last in either direction
+                order=compare(x,y);
+                break;
+            }
             case LibrarySort::DifficultyName: order=compare(leftName,rightName); break;
             case LibrarySort::Artist: order=compare(left.artist,right.artist); break;
             case LibrarySort::Mapper: order=compare(left.mapper,right.mapper); break;
@@ -162,6 +188,7 @@ const std::vector<LibrarySearchMatch>& LibrarySearchCache::Match(
     query=text;
     normalizedQuery=needle;
     filter=settings;
+    ratingGeneration=revision;
     queryValid=true;
     ++matchGeneration;
     return matches;
@@ -181,7 +208,7 @@ std::size_t LibraryTreeCache::Find(int song,int chart) const noexcept {
 const std::vector<LibraryTreeEntry>& LibraryTreeRows(const SongLibrary& songs,
                                                      const SongSelectUi& ui) {
     auto& cache=ui.treeCache;
-    const auto& matches=ui.searchCache.Match(songs,ui.search,ui.filter);
+    const auto& matches=ui.searchCache.Match(songs,ui.search,ui.filter,&ui.ratings);
     if (cache.source==&songs && cache.sourceRevision==songs.Revision() &&
         (cache.flat || cache.expandedSong==ui.selectedSong) && cache.matchGeneration==ui.searchCache.matchGeneration)
         return cache.rows;
@@ -238,13 +265,13 @@ void SongSelectUi::ReplaceResults(RunKey key,
 void SongSelectUi::SelectSong(int index,const SongLibrary& songs) {
     selectedSong=std::clamp(index,0,static_cast<int>(songs.Songs().size()));
     selectedChart=0;
-    searchCache.Match(songs,search,filter);
+    searchCache.Match(songs,search,filter,&ratings);
     if (const auto* match=searchCache.Find(selectedSong))
         selectedChart=match->charts.front();
 }
 void SongSelectUi::MoveSong(int delta,const SongLibrary& songs) {
     if (!delta) return;
-    const auto& matches=searchCache.Match(songs,search,filter);
+    const auto& matches=searchCache.Match(songs,search,filter,&ratings);
     if (matches.empty()) return;
     const auto at=searchCache.Position(selectedSong);
     const auto next=at==matches.size()?(delta>0?0:static_cast<long long>(matches.size())-1):
@@ -260,7 +287,7 @@ void SongSelectUi::SelectChart(int index,const SongLibrary& songs) {
     selectedChart=std::clamp(index,0,std::max(0,count-1));
 }
 bool SongSelectUi::ReconcileFilteredSelection(const SongLibrary& songs) {
-    const auto& matches=searchCache.Match(songs,search,filter);
+    const auto& matches=searchCache.Match(songs,search,filter,&ratings);
     if (matches.empty()) return false;
     const auto* match=searchCache.Find(selectedSong);
     if (!match || (filter.Flat() && searchCache.ChartPosition(selectedSong,selectedChart)==searchCache.orderedCharts.size())) {
@@ -284,7 +311,7 @@ void SongSelectUi::MoveChart(int delta,const SongLibrary& songs) {
 }
 void SongSelectUi::MoveTree(int delta,const SongLibrary& songs) {
     if (!delta) return;
-    searchCache.Match(songs,search,filter);
+    searchCache.Match(songs,search,filter,&ratings);
     const auto& ordered=searchCache.orderedCharts;
     if (ordered.empty()) return;
     const auto at=searchCache.ChartPosition(selectedSong,selectedChart);
@@ -295,7 +322,7 @@ void SongSelectUi::MoveTree(int delta,const SongLibrary& songs) {
     selectedChart=target.chart;
 }
 bool SongSelectUi::HasFilteredSelection(const SongLibrary& songs) const {
-    searchCache.Match(songs,search,filter);
+    searchCache.Match(songs,search,filter,&ratings);
     const auto* match=searchCache.Find(selectedSong);
     return match && std::find(match->charts.begin(),match->charts.end(),selectedChart)!=match->charts.end();
 }

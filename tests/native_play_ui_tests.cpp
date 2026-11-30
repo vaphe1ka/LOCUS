@@ -151,6 +151,10 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         context->Update();
         auto* modRating=document->GetElementById("mods-rating");
         auto* summaryRating=document->GetElementById("rating");
+        ok &= Check(!selection.ratings.pending && !selection.ratings.modified,
+                    "modal changes defer the catalog batch until close");
+        click(close);
+        presenter.Sync(); context->Update();
         const auto expectedRating=selection.SelectedDifficulty(library);
         std::ostringstream expectedStars;
         if (expectedRating) expectedStars<<"★ "<<std::fixed<<std::setprecision(1)<<expectedRating->overall;
@@ -162,6 +166,12 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
             context->Update();
         }
         auto* moddedRow=ChartRow(tree,1,0);
+        const auto* otherRating=selection.ratings.Find(library,1,1);
+        auto* otherRow=ChartRow(tree,1,1);
+        std::ostringstream otherStars;
+        if (otherRating) otherStars<<"★ "<<std::fixed<<std::setprecision(1)<<otherRating->overall;
+        ok &= Check(otherRating && otherRow && otherRow->GetChild(2)->GetInnerRML()==otherStars.str(),
+                    "nonselected row shows modified catalog difficulty");
         ok &= Check(expectedRating && modRating && summaryRating && moddedRow &&
                     moddedRow->GetChild(2)->GetInnerRML()==expectedStars.str() &&
                     summaryRating->GetInnerRML()==expectedStars.str() &&
@@ -170,6 +180,8 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         ok &= Check(nc && selection.mods.RatePercent()==125 &&
             selection.mods.PitchFollowsRate(125) && selection.mods.flags==0,
             "NC activates DT with local pitch variant only");
+        if (auto* open=document->GetElementById("mods-button")) click(open);
+        presenter.Sync(); context->Update();
         click(dc);
         ok &= Check(dc && selection.mods.RatePercent()==75 &&
             selection.mods.PitchFollowsRate(75) && selection.mods.flags==0,

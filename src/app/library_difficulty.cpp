@@ -1,6 +1,7 @@
 #include "app/library_difficulty.h"
 
 #include <chrono>
+#include <cmath>
 #include <utility>
 
 namespace locus::app {
@@ -12,117 +13,102 @@ DifficultyModifiers DifficultyModifiers::From(const core::PlayMods& mods) noexce
 }
 
 namespace {
-std::optional<core::ChartDifficulty> BaseRating(const SongLibrary& library,const SongSelectUi& ui) {
-    if (const auto* chart=ui.Selected(library)) return chart->difficulty;
-    if (ui.selectedSong==0) return DemoChartDifficulty();
-    return std::nullopt;
-}
-}
-
-void LibraryDifficultyWorker::Evaluate(Cache& cache,const LibraryChart* selected,
-                                       bool demo,DifficultyModifiers modifiers) {
-    if (cache.attemptedLoad && cache.key.modifiers==modifiers) return;
-    cache.key.modifiers=modifiers;
-    cache.rating.reset();
-    if (!cache.attemptedLoad) {
-        cache.attemptedLoad=true;
-        core::LoadedChart payload;
-        if (demo) {
-            payload.route=core::MakeDemoChart();
-            cache.payload=std::move(payload);
-        } else if (selected) {
-            std::string error;
-            if (selected->CopyPayload(payload,error)) cache.payload=std::move(payload);
-        }
+std::optional<core::ChartDifficulty> Calculate(const LibraryChart* selected,bool demo,
+                                               DifficultyModifiers modifiers) {
+    core::LoadedChart payload;
+    if (demo) payload.route=core::MakeDemoChart();
+    else {
+        std::string error;
+        if (!selected || !selected->CopyPayload(payload,error)) return std::nullopt;
     }
-    if (!cache.payload) return;
-    const auto& payload=*cache.payload;
     const auto calculate=[&](const core::Chart& route) {
         return core::CalculateChartDifficulty(route,payload.offsetSeconds,nullptr,0.0,modifiers.rate/100.0);
     };
-    if (modifiers.transforms)
-        cache.rating=calculate(core::TransformModChart(payload.route,modifiers.transforms,modifiers.seed));
-    else cache.rating=calculate(payload.route);
+    auto rating=modifiers.transforms?
+        calculate(core::TransformModChart(payload.route,modifiers.transforms,modifiers.seed)):calculate(payload.route);
+    return std::isfinite(rating.overall)?std::optional<core::ChartDifficulty>(rating):std::nullopt;
+}
 }
 
 std::optional<core::ChartDifficulty> SongSelectUi::SelectedDifficulty(const SongLibrary& songs) const {
     const auto modifiers=DifficultyModifiers::From(mods);
-    if (modifiers.IsBase()) return BaseRating(songs,*this);
-    LibraryDifficultyWorker::Cache cache;
-    LibraryDifficultyWorker::Evaluate(cache,Selected(songs),selectedSong==0,modifiers);
-    return cache.rating;
-}
-
-void LibraryDifficultyWorker::ResetView() noexcept {
-    desired_.reset();
-    rating_.reset();
-    pending_=false;
-}
-
-bool LibraryDifficultyWorker::Sync(const SongLibrary& library,const SongSelectUi& ui,bool hasSelection) {
-    const auto modifiers=DifficultyModifiers::From(ui.mods);
-    std::optional<LibraryDifficultyKey> desired;
-    if (hasSelection)
-        desired=LibraryDifficultyKey{&library,library.Revision(),ui.selectedSong,ui.selectedChart,modifiers};
-    bool changed=desired!=desired_;
-    if (changed) {
-        desired_=desired;
-        rating_.reset();
-        pending_=false;
-    }
-    if (worker_.valid() &&
-        worker_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
-        try {
-            cache_=worker_.get();
-        } catch (...) {
-            cache_={};
-        }
-        completed_=running_;
-        running_.reset();
-    }
-    if (!desired) return changed;
     if (modifiers.IsBase()) {
-        if (changed) rating_=BaseRating(library,ui);
-        return changed;
+        if (const auto* chart=Selected(songs)) return chart->difficulty;
+        return selectedSong==0?std::optional<core::ChartDifficulty>(DemoChartDifficulty()):std::nullopt;
     }
-    if (completed_==desired) {
-        if (changed || pending_) {
-            rating_=cache_.rating;
-            pending_=false;
+    return Calculate(Selected(songs),selectedSong==0,modifiers);
+}
+
+bool LibraryDifficultyWorker::Sync(const SongLibrary& library,SongSelectUi& ui) {
+    if (ui.modsOpen) return false;
+    const auto modifiers=DifficultyModifiers::From(ui.mods);
+    const Key key{&library,library.Revision(),modifiers};
+    bool changed=desired_!=key || ui.ratings.source!=&library ||
+        ui.ratings.catalogRevision!=library.Revision();
+    if (changed) {
+        desired_=key;
+        if (cancel_) cancel_->store(true,std::memory_order_relaxed);
+        ui.ratings.source=&library;
+        ui.ratings.catalogRevision=library.Revision();
+        ui.ratings.modified=!modifiers.IsBase();
+        ui.ratings.pending=!modifiers.IsBase();
+        ui.ratings.values.clear();
+        ui.ratings.failed=0;
+        ++ui.ratings.generation;
+        published_.reset();
+    }
+    if (worker_.valid() && worker_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+        Outcome outcome;
+        try { outcome=worker_.get(); }
+        catch (...) { outcome.failed=library.ChartCount()+1; }
+        const bool valid=running_==desired_ && cancel_ && !cancel_->load(std::memory_order_relaxed);
+        running_.reset();
+        cancel_.reset();
+        if (valid && !modifiers.IsBase()) {
+            ui.ratings.values=std::move(outcome.values);
+            ui.ratings.failed=outcome.failed;
+            ui.ratings.pending=false;
+            published_=key;
+            ++ui.ratings.generation;
             return true;
         }
-        return false;
     }
-    if (!pending_) { pending_=true; changed=true; }
-    if (worker_.valid()) return changed;
-    if (!cache_.key.SameChart(*desired)) {
-        cache_={};
-        // Copy chart identity, not the requested modifiers: Evaluate owns
-        // the cached calculation key and invalidates it when rate changes.
-        cache_.key.source=desired->source;
-        cache_.key.revision=desired->revision;
-        cache_.key.song=desired->song;
-        cache_.key.chart=desired->chart;
-    }
+    if (modifiers.IsBase() || published_==key || worker_.valid()) return changed;
+    // Copy only compact catalog chart records. Payloads are loaded one by
+    // one on the worker; memory usage is independent of total note count.
     try {
-        std::optional<LibraryChart> compact;
-        if (!cache_.attemptedLoad)
-            if (const auto* chart=ui.Selected(library)) compact=*chart;
-        const bool demo=ui.selectedSong==0;
-        running_=desired;
-        completed_.reset();
-        worker_=std::async(std::launch::async,
-            [cache=std::move(cache_),compact=std::move(compact),demo,modifiers]() mutable {
-                Evaluate(cache,compact?&*compact:nullptr,demo,modifiers);
-                return std::move(cache);
-            });
-        cache_={};
+        std::vector<std::vector<LibraryChart>> records;
+        records.reserve(library.Songs().size());
+        for (const auto& song:library.Songs()) records.push_back(song.charts);
+        auto stop=std::make_shared<std::atomic<bool>>(false);
+        running_=key;
+        cancel_=stop;
+        worker_=std::async(std::launch::async,[records=std::move(records),stop,modifiers]() {
+            Outcome outcome;
+            outcome.values.resize(records.size()+1);
+            const auto add=[&](auto& values,const LibraryChart* chart,bool demo) {
+                try { values.push_back(Calculate(chart,demo,modifiers)); }
+                catch (...) { values.push_back(std::nullopt); }
+                if (!values.back()) ++outcome.failed;
+            };
+            add(outcome.values[0],nullptr,true);
+            for (std::size_t i=0;i<records.size();++i) {
+                auto& values=outcome.values[i+1];
+                values.reserve(records[i].size());
+                for (const auto& chart:records[i]) {
+                    if (stop->load(std::memory_order_relaxed)) return outcome;
+                    add(values,&chart,false);
+                }
+            }
+            return outcome;
+        });
     } catch (...) {
-        cache_={};
-        completed_=desired;
         running_.reset();
-        pending_=false;
-        rating_.reset();
+        cancel_.reset();
+        published_=key;
+        ui.ratings.pending=false;
+        ui.ratings.failed=library.ChartCount()+1;
+        ++ui.ratings.generation;
         return true;
     }
     return changed;

@@ -2,7 +2,9 @@
 
 #include "app/library_selection.h"
 
+#include <atomic>
 #include <future>
+#include <memory>
 #include <optional>
 
 namespace locus::app {
@@ -20,46 +22,30 @@ struct DifficultyModifiers {
     }
 };
 
-struct LibraryDifficultyKey {
-    const SongLibrary* source=nullptr; // identity only; never dereferenced by worker
-    std::uint64_t revision=0;
-    int song=-1,chart=-1;
-    DifficultyModifiers modifiers;
-    bool SameChart(const LibraryDifficultyKey& other) const noexcept {
-        return source==other.source && revision==other.revision &&
-               song==other.song && chart==other.chart;
-    }
-    bool operator==(const LibraryDifficultyKey& other) const noexcept {
-        return SameChart(other) && modifiers==other.modifiers;
-    }
-    bool operator!=(const LibraryDifficultyKey& other) const noexcept { return !(*this==other); }
-};
-
-// Headless, single-flight rating service. The caller drives Sync on its
-// owner thread. The worker borrows no model or UI state and retains at most
-// one chart payload. Obsolete results may seed a later job but never publish.
+// One background batch per committed modifier configuration. No work is
+// scheduled while MODS is open. Superseded jobs stop between charts; only
+// complete matching catalog/modifier results are published on the owner thread.
 class LibraryDifficultyWorker final {
 public:
-    bool Sync(const SongLibrary& library,const SongSelectUi& ui,bool hasSelection);
-    void ResetView() noexcept;
-    const std::optional<core::ChartDifficulty>& Rating() const noexcept { return rating_; }
-    bool Pending() const noexcept { return pending_; }
+    bool Sync(const SongLibrary& library,SongSelectUi& ui);
 
 private:
-    struct Cache {
-        LibraryDifficultyKey key;
-        bool attemptedLoad=false;
-        std::optional<core::LoadedChart> payload;
-        std::optional<core::ChartDifficulty> rating;
+    struct Key {
+        const SongLibrary* source=nullptr;
+        std::uint64_t revision=0;
+        DifficultyModifiers modifiers;
+        bool operator==(const Key& other) const noexcept {
+            return source==other.source && revision==other.revision && modifiers==other.modifiers;
+        }
+        bool operator!=(const Key& other) const noexcept { return !(*this==other); }
     };
-    static void Evaluate(Cache& cache,const LibraryChart* selected,bool demo,
-                         DifficultyModifiers modifiers);
-    friend struct SongSelectUi;
-    std::optional<LibraryDifficultyKey> desired_, completed_, running_;
-    std::optional<core::ChartDifficulty> rating_;
-    Cache cache_;
-    std::future<Cache> worker_;
-    bool pending_=false;
+    struct Outcome {
+        std::vector<std::vector<std::optional<core::ChartDifficulty>>> values;
+        std::size_t failed=0;
+    };
+    std::optional<Key> desired_,running_,published_;
+    std::shared_ptr<std::atomic<bool>> cancel_;
+    std::future<Outcome> worker_;
 };
 
 } // namespace locus::app

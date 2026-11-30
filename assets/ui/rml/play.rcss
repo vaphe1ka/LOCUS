@@ -138,3 +138,5 @@
 input.range slidertrack, input[type="range"] slidertrack { background-color:#40465f; height:5dp; }
 input.range sliderbar, input[type="range"] sliderbar { background-color:#b5a4f3; width:12dp; height:20dp; }
 
+
+#library-rating-status { display:block; font-size:10dp; color:#a2d8ee; margin:0 12dp 4dp; flex-shrink:0; }

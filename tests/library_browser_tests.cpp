@@ -108,39 +108,6 @@ int main() {
     ui.mods.Toggle(locus::core::RateMod::DoubleTime);
     ok &= Check(ui.SelectedDifficulty(library)->overall == demoNormal->overall,
                 "disabling mods restores the native catalog difficulty");
-    {
-        SongSelectUi selected;
-        LibraryDifficultyWorker worker;
-        const auto awaitRating=[&]() {
-            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(3);
-            do {
-                worker.Sync(library,selected,true);
-                if (!worker.Pending()) return worker.Rating().has_value();
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            } while (std::chrono::steady_clock::now()<deadline);
-            return false;
-        };
-        worker.Sync(library,selected,true);
-        ok &= Check(worker.Rating() && worker.Rating()->overall==demoNormal->overall,
-                    "headless rating service publishes base difficulty immediately");
-        selected.mods.SetRatePercent(150);
-        worker.Sync(library,selected,true);
-        selected.mods.SetRatePercent(50);
-        worker.Sync(library,selected,true);
-        ok &= Check(!worker.Rating() && worker.Pending(),
-                    "superseded modified rating is not shown");
-        const auto slow=selected.SelectedDifficulty(library);
-        ok &= Check(awaitRating() && slow && worker.Rating()->overall==slow->overall,
-                    "worker publishes only the latest requested rate");
-        selected.mods.SetRatePercent(100);
-        worker.Sync(library,selected,true);
-        ok &= Check(!worker.Pending() && worker.Rating() &&
-                    worker.Rating()->overall==demoNormal->overall,
-                    "normal rate restores immediate rating without waiting for worker");
-        worker.Sync(library,selected,false);
-        ok &= Check(!worker.Pending() && !worker.Rating(),
-                    "empty search retires the displayed difficulty");
-    }
 
     ok &= Check(ImportLibraryChart(library, ui, easy, menuStatus) &&
                 library.Songs().size() == 1 && library.ChartCount() == 1 &&
@@ -152,6 +119,61 @@ int main() {
                 ui.selectedChart == 1 && ui.Selected(library) &&
                 ui.Selected(library)->metadata.title == "Hard",
                 "second import selects a different difficulty in same song");
+    {
+        SongSelectUi selected;
+        LibraryDifficultyWorker worker;
+        const auto awaitRating=[&]() {
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+            do {
+                worker.Sync(library,selected);
+                if (!selected.ratings.pending) return true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            } while (std::chrono::steady_clock::now()<deadline);
+            return false;
+        };
+        worker.Sync(library,selected);
+        selected.modsOpen=true;
+        selected.mods.SetRatePercent(150);
+        worker.Sync(library,selected);
+        ok &= Check(!selected.ratings.pending && !selected.ratings.modified,
+                    "editing mods does not launch a catalog job");
+        selected.modsOpen=false;
+        worker.Sync(library,selected);
+        selected.mods.SetRatePercent(50);
+        worker.Sync(library,selected);
+        ok &= Check(selected.ratings.pending,"superseded catalog batch remains pending");
+        ok &= Check(awaitRating() && selected.ratings.modified && selected.ratings.failed==0 &&
+                    selected.ratings.values.size()==2 && selected.ratings.values[1].size()==2,
+                    "closing mods calculates demo and every installed chart");
+        for (int song=0;song<=1;++song) {
+            selected.SelectSong(song,library);
+            for (int chart=0;chart<(song==0?1:2);++chart) {
+                selected.SelectChart(chart,library);
+                const auto expected=selected.SelectedDifficulty(library);
+                const auto* actual=selected.ratings.Find(library,song,chart);
+                ok &= Check(expected && actual && expected->overall==actual->overall,
+                            "all batch ratings equal exact calculations at latest rate");
+            }
+        }
+        selected.filter.sort=LibrarySort::Difficulty;
+        const auto& rows=LibraryTreeRows(library,selected);
+        const auto value=[&](const auto& row){return selected.ratings.Find(library,row.song,row.chart)->overall;};
+        ok &= Check(rows.size()==3 && std::is_sorted(rows.begin(),rows.end(),
+                    [&](const auto& a,const auto& b){return value(a)<value(b);}),
+                    "global sorting uses modified difficulty publication");
+        const auto bound=value(rows.back());
+        selected.filter.minimumDifficulty=bound;
+        selected.filter.maximumDifficulty=bound;
+        const auto& filtered=LibraryTreeRows(library,selected);
+        ok &= Check(!filtered.empty() && std::all_of(filtered.begin(),filtered.end(),
+                    [&](const auto& row){return value(row)==bound;}),
+                    "difficulty bounds use modified values");
+        selected.mods.SetRatePercent(100);
+        worker.Sync(library,selected);
+        ok &= Check(!selected.ratings.pending && !selected.ratings.modified &&
+                    selected.ratings.Find(library,0,0)->overall==demoNormal->overall,
+                    "base ratings restore immediately");
+    }
 #ifdef LOCUS_TEST_NATIVE_PLAY
     ok &= TestNativePlayPresenter(library);
     ok &= TestNativeResultsVirtualHistory();

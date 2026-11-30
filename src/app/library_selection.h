@@ -45,6 +45,17 @@ struct LibrarySearchMatch {
     std::vector<int> charts;
 };
 
+// A complete, immutable-by-convention rating publication. Only the owner
+// thread replaces it; the worker produces an independent result matrix.
+struct LibraryRatings {
+    const SongLibrary* source=nullptr;
+    std::uint64_t catalogRevision=0, generation=0;
+    bool modified=false, pending=false;
+    std::size_t failed=0;
+    std::vector<std::vector<std::optional<core::ChartDifficulty>>> values;
+    const core::ChartDifficulty* Find(const SongLibrary& library,int song,int chart) const;
+};
+
 struct LibrarySearchCache {
     const SongLibrary* source = nullptr;
     std::uint64_t sourceRevision = std::numeric_limits<std::uint64_t>::max();
@@ -69,10 +80,11 @@ struct LibrarySearchCache {
     bool queryValid = false;
     LibraryFilter filter;
     std::uint64_t matchGeneration = 0;
+    std::uint64_t ratingGeneration = 0;
     void Refresh(const SongLibrary& library);
     const std::vector<LibrarySearchMatch>& Match(
         const SongLibrary& library, const std::string& text,
-        const LibraryFilter& settings = {});
+        const LibraryFilter& settings = {}, const LibraryRatings* ratings=nullptr);
 };
 
 // Flattened rows are a projection of catalog revision, query and expanded
@@ -99,6 +111,7 @@ struct SongSelectUi {
     int selectedChart = 0;
     std::string search;
     LibraryFilter filter;
+    LibraryRatings ratings;
     mutable LibrarySearchCache searchCache;
     mutable LibraryTreeCache treeCache;
     RunKey resultKey;

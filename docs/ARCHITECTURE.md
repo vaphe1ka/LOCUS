@@ -194,4 +194,4 @@ audio snapshot into display seconds and local chart ticks. Native input-time
 presentation and the post-update render pass use the same policy; a render
 frame shares its result across all comparison panes and the ruler.
 
-The headless library selection module owns the exact modified-difficulty service. `LibraryDifficultyWorker` coalesces requests and retains one validated payload, with no RmlUi or raylib dependency. The presenter only reads the current rating/pending state; synchronous reference calculations do not retain another payload in selection state.
+The headless library selection module owns the exact modified-difficulty service. `LibraryDifficultyWorker` calculates a complete modifier-keyed catalog snapshot after MODS closes, cancelling superseded batches between charts, with no RmlUi or raylib dependency. Only one chart payload is loaded at a time. The presenter only reads the current rating/pending state; synchronous reference calculations do not retain another payload in selection state.

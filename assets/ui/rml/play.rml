@@ -60,12 +60,13 @@
         <div class="filter-row">
           <button id="library-sort" data-action="library-sort" class="quiet" title="Sort by title, artist, mapper, difficulty, BPM or chart name; difficulty and chart name use all charts"><span class="button-label">TITLE</span></button>
           <button id="library-sort-direction" data-action="library-sort-direction" class="quiet" title="Reverse sort order"><span class="button-label">ASC</span></button>
-          <span class="filter-range-label" title="Unmodified difficulty range">BASE ★</span>
-          <input id="library-min" type="text" class="ui-input ui-input-compact filter-bound" maxlength="9" placeholder="Min" title="Minimum base difficulty"/>
-          <input id="library-max" type="text" class="ui-input ui-input-compact filter-bound" maxlength="9" placeholder="Max" title="Maximum base difficulty"/>
+          <span class="filter-range-label" title="Current difficulty range">★</span>
+          <input id="library-min" type="text" class="ui-input ui-input-compact filter-bound" maxlength="9" placeholder="Min" title="Minimum current difficulty"/>
+          <input id="library-max" type="text" class="ui-input ui-input-compact filter-bound" maxlength="9" placeholder="Max" title="Maximum current difficulty"/>
           <button id="library-reset" data-action="library-reset" class="quiet" title="Reset search, sorting and difficulty bounds"><span class="button-label">RESET</span></button>
         </div>
       </div>
+      <div id="library-rating-status">BASE DIFFICULTY</div>
       <div id="tree-scroll"><div id="tree"></div></div>
       <div id="library-footer">
         <button id="edit" data-action="edit" class="quiet"><span class="button-label">EDIT</span></button>

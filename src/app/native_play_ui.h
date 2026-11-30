@@ -38,7 +38,7 @@ private:
     void RebuildRows(const SongLibrary& library, SongSelectUi& ui);
     void SyncTreeSelection(const SongLibrary& library,const SongSelectUi& ui);
     void SyncFilterControls(const SongSelectUi& ui);
-    std::string SelectedStarText() const;
+    std::string ChartStarText(const SongLibrary& library,const SongSelectUi& ui,int song,int chart) const;
     void RebuildResults(SongSelectUi& ui,bool historyMatches);
     void SetText(const char* id, const std::string& value);
     bool IsFilterInputFocused() const;
