@@ -9,6 +9,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace locus::app {
@@ -23,26 +24,41 @@ struct LibraryTreeEntry {
 // Cached Unicode-normalized fields for the currently published catalog.
 // The index is refreshed by generation, not rebuilt on every search keypress
 // or drawing frame. It never owns a copy of the heavy chart note vectors.
+enum class LibrarySort { Title, Artist, Mapper, Difficulty, Bpm };
+enum class LibrarySearchField { All, Title, Artist, Mapper, Tags, DifficultyName };
+struct LibraryFilter {
+    LibrarySort sort = LibrarySort::Title;
+    LibrarySearchField field = LibrarySearchField::All;
+    bool descending = false;
+    std::optional<double> minimumDifficulty, maximumDifficulty;
+    bool operator==(const LibraryFilter& other) const noexcept {
+        return std::tie(sort,field,descending,minimumDifficulty,maximumDifficulty) ==
+            std::tie(other.sort,other.field,other.descending,other.minimumDifficulty,other.maximumDifficulty);
+    }
+};
 struct LibrarySearchMatch {
     int song = 0;
-    bool allCharts = false; // metadata (or demo) matched, not just a child title
+    std::vector<int> charts;
+    double highestDifficulty = 0.0;
 };
 
 struct LibrarySearchCache {
     const SongLibrary* source = nullptr;
     std::uint64_t sourceRevision = std::numeric_limits<std::uint64_t>::max();
-    std::vector<std::string> metadata;
+    std::vector<std::string> metadata, titles, artists, mappers, tags;
     std::vector<std::vector<std::string>> chartTitles;
-    // Query projection is independent of the expanded Song Set. Only
-    // matching parents are retained; child titles remain in the index.
+    // Query, filter and ordering are independent of the expanded Song Set.
+    // Retain compact matching difficulty indices, never note payloads.
     std::vector<LibrarySearchMatch> matches;
     std::string query;
     std::string normalizedQuery;
     bool queryValid = false;
+    LibraryFilter filter;
     std::uint64_t matchGeneration = 0;
     void Refresh(const SongLibrary& library);
     const std::vector<LibrarySearchMatch>& Match(
-        const SongLibrary& library, const std::string& text);
+        const SongLibrary& library, const std::string& text,
+        const LibraryFilter& settings = {});
 };
 
 // Flattened rows are a projection of catalog revision, query and expanded
@@ -52,8 +68,10 @@ struct LibraryTreeCache {
     std::uint64_t sourceRevision = 0;
     std::uint64_t generation = 0;
     int expandedSong = -1;
-    std::string query;
+    std::uint64_t matchGeneration = 0;
     std::vector<LibraryTreeEntry> rows;
+    std::vector<std::size_t> parents, children;
+    std::size_t Find(int song, int chart) const noexcept;
 };
 
 // Only the selected difficulty is materialized for modified ratings. The
@@ -77,8 +95,9 @@ struct SongSelectUi {
     // 0 = the built-in demo, 1..N = permanent user Songs.
     int selectedSong = 0;
     int selectedChart = 0;
-    bool treeChartFocused = false;
+    bool treeChartFocused = true;
     std::string search;
+    LibraryFilter filter;
     mutable LibrarySearchCache searchCache;
     mutable LibraryTreeCache treeCache;
     RunKey resultKey;
@@ -99,6 +118,8 @@ struct SongSelectUi {
     void SelectChart(int index, const SongLibrary& songs);
     void MoveChart(int delta, const SongLibrary& songs);
     void MoveTree(int delta, const SongLibrary& songs);
+    // Retain a visible selection, or choose the first matching difficulty.
+    bool ReconcileFilteredSelection(const SongLibrary& songs);
     const LibraryChart* Selected(const SongLibrary& songs) const;
     std::optional<core::ChartDifficulty> SelectedDifficulty(const SongLibrary& songs) const;
     mutable SelectedRateDifficultyCache rateDifficulty;

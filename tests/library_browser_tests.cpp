@@ -357,8 +357,8 @@ int main() {
         filtered.search = "Hard";
         filtered.MoveTree(1,library);
         ok &= Check(filtered.selectedSong==1 && filtered.selectedChart==1 &&
-                    !filtered.treeChartFocused,
-                    "navigation from hidden selection enters first matching parent/difficulty");
+                    filtered.treeChartFocused,
+                    "navigation from hidden selection enters first matching difficulty");
         filtered.MoveChart(-1,library);
         ok &= Check(filtered.selectedChart==1 && filtered.treeChartFocused,
                     "horizontal navigation cannot select filtered-out sibling");
@@ -386,6 +386,30 @@ int main() {
                     filtered.searchCache.matches.front().song==1,
                     "new normalized query refreshes matching parents");
     }
+    {
+        SongSelectUi filtered;
+        filtered.filter.field=LibrarySearchField::DifficultyName;
+        filtered.search="Hard";
+        ok &= Check(filtered.ReconcileFilteredSelection(library) &&
+                    filtered.selectedSong==1 && filtered.selectedChart==1,
+                    "field-specific filter selects first visible difficulty");
+        filtered.search.clear();
+        const auto rating=library.Songs()[0].charts[1].difficulty.overall;
+        filtered.filter.minimumDifficulty=rating;
+        filtered.filter.maximumDifficulty=rating;
+        ok &= Check(filtered.ReconcileFilteredSelection(library) &&
+                    filtered.SelectedDifficulty(library)->overall==rating,
+                    "inclusive native difficulty bounds preserve a matching chart");
+        filtered.filter.minimumDifficulty=rating+1;
+        ok &= Check(!filtered.ReconcileFilteredSelection(library),
+                    "inverted range yields no selectable chart");
+        filtered.filter={};
+        filtered.filter.descending=true;
+        const auto& ordered=LibraryTreeRows(library,filtered);
+        ok &= Check(!ordered.empty() && ordered.front().song==1 &&
+                    filtered.treeCache.Find(0,-1)<ordered.size(),
+                    "descending title order retains constant-time row lookup");
+    }
     ui.search = "ZZ-SONG";
     const auto songFiltered = LibraryTreeRows(library, ui);
     ok &= Check(songFiltered.size() == 3 &&
@@ -402,8 +426,9 @@ int main() {
                 ui.treeChartFocused,
                 "tree keyboard selection moves between child difficulties");
     ui.MoveTree(-1, library);
-    ok &= Check(ui.selectedSong == 1 && !ui.treeChartFocused,
-                "tree keyboard selection returns from chart to parent song");
+    ok &= Check(ui.selectedSong == 0 && ui.selectedChart==0 && ui.treeChartFocused,
+                "tree keyboard navigation skips parent rows and selects previous difficulty");
+    ui.SelectSong(1,library);
     ui.SelectChart(1, library);
     // Pure selection policy: no raylib window, file picker or audio device.
     {

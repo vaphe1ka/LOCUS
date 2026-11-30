@@ -17,111 +17,163 @@ void AppendSearchField(std::string& key, const std::string& field) {
 } // namespace
 
 void LibrarySearchCache::Refresh(const SongLibrary& library) {
-    if (source == &library && sourceRevision == library.Revision())
-        return;
-    // Build from the new authoritative snapshot before publishing its keys.
-    // No gameplay/score data is copied; only normalized display/search fields.
-    std::vector<std::string> nextMetadata;
-    std::vector<std::vector<std::string>> nextTitles;
-    nextMetadata.reserve(library.Songs().size());
-    nextTitles.reserve(library.Songs().size());
+    if (source == &library && sourceRevision == library.Revision()) return;
+    metadata.clear(); titles.clear(); artists.clear(); mappers.clear(); tags.clear();
+    chartTitles.clear();
+    const auto count=library.Songs().size();
+    metadata.reserve(count); titles.reserve(count); artists.reserve(count);
+    mappers.reserve(count); tags.reserve(count); chartTitles.reserve(count);
     for (const auto& song : library.Songs()) {
-        std::string key;
-        AppendSearchField(key, song.title);
-        AppendSearchField(key, song.artist);
-        AppendSearchField(key, song.mapper);
-        for (const auto& tag : song.tags) AppendSearchField(key, tag);
-        nextMetadata.push_back(std::move(key));
-        auto& titles = nextTitles.emplace_back();
-        titles.reserve(song.charts.size());
+        titles.push_back(core::NormalizedSearchKey(song.title));
+        artists.push_back(core::NormalizedSearchKey(song.artist));
+        mappers.push_back(core::NormalizedSearchKey(song.mapper));
+        std::string tagKey;
+        for (const auto& tag : song.tags) AppendSearchField(tagKey,tag);
+        tags.push_back(std::move(tagKey));
+        std::string key=titles.back();
+        AppendSearchField(key,song.artist);
+        AppendSearchField(key,song.mapper);
+        for (const auto& tag : song.tags) AppendSearchField(key,tag);
+        metadata.push_back(std::move(key));
+        auto& names=chartTitles.emplace_back();
+        names.reserve(song.charts.size());
         for (const auto& chart : song.charts)
-            titles.push_back(core::NormalizedSearchKey(chart.metadata.title));
+            names.push_back(core::NormalizedSearchKey(chart.metadata.title));
     }
-    metadata.swap(nextMetadata);
-    chartTitles.swap(nextTitles);
-    source = &library;
-    sourceRevision = library.Revision();
-    queryValid = false;
+    source=&library;
+    sourceRevision=library.Revision();
+    queryValid=false;
 }
 
 const std::vector<LibrarySearchMatch>& LibrarySearchCache::Match(
-        const SongLibrary& library,const std::string& text) {
+        const SongLibrary& library,const std::string& text,const LibraryFilter& settings) {
     Refresh(library);
-    if (queryValid && query == text) return matches;
-    const auto needle = core::NormalizedSearchKey(text);
-    // A case-only or canonically equivalent query has the same matches.
-    if (queryValid && normalizedQuery == needle) {
-        query = text;
+    if (queryValid && query==text && filter==settings) return matches;
+    const auto needle=core::NormalizedSearchKey(text);
+    if (queryValid && normalizedQuery==needle && filter==settings) {
+        query=text;
         return matches;
     }
+    const auto inRange=[&](double rating) {
+        return (!settings.minimumDifficulty || rating>=*settings.minimumDifficulty) &&
+               (!settings.maximumDifficulty || rating<=*settings.maximumDifficulty);
+    };
+    const auto& songs=library.Songs();
     std::vector<LibrarySearchMatch> next;
-    static const std::string demoKey =
-        core::NormalizedSearchKey("BUILT-IN DEMO ORIGINAL");
-    if (ContainsSearchKey(demoKey,needle)) next.push_back({0,true});
-    for (std::size_t i=0; i<metadata.size(); ++i) {
-        const bool all = ContainsSearchKey(metadata[i],needle);
-        if (all || std::any_of(chartTitles[i].begin(),chartTitles[i].end(),
-                [&](const std::string& title) { return ContainsSearchKey(title,needle); }))
-            next.push_back({static_cast<int>(i)+1,all});
-    }
+    next.reserve(songs.size()+1);
+    const auto add=[&](int song, bool parentMatch, const auto& names, const auto& rating) {
+        LibrarySearchMatch match;
+        match.song=song;
+        for (std::size_t i=0;i<names.size();++i) {
+            const double value=rating(i);
+            if ((parentMatch ||
+                 ((settings.field==LibrarySearchField::All || settings.field==LibrarySearchField::DifficultyName) &&
+                  ContainsSearchKey(names[i],needle))) && inRange(value)) {
+                match.charts.push_back(static_cast<int>(i));
+                match.highestDifficulty=std::max(match.highestDifficulty,value);
+            }
+        }
+        if (!match.charts.empty()) next.push_back(std::move(match));
+    };
+    static const std::vector<std::string> demoNames{core::NormalizedSearchKey("ORIGINAL")};
+    const auto fieldMatch=[&](std::size_t i) {
+        if (needle.empty()) return true;
+        switch (settings.field) {
+        case LibrarySearchField::Title: return ContainsSearchKey(titles[i],needle);
+        case LibrarySearchField::Artist: return ContainsSearchKey(artists[i],needle);
+        case LibrarySearchField::Mapper: return ContainsSearchKey(mappers[i],needle);
+        case LibrarySearchField::Tags: return ContainsSearchKey(tags[i],needle);
+        case LibrarySearchField::DifficultyName: return false;
+        default: return ContainsSearchKey(metadata[i],needle);
+        }
+    };
+    const bool demoMatch=needle.empty() ||
+        ((settings.field==LibrarySearchField::All || settings.field==LibrarySearchField::Title) &&
+         ContainsSearchKey("built-in demo",needle)) ||
+        ((settings.field==LibrarySearchField::All || settings.field==LibrarySearchField::Artist) &&
+         ContainsSearchKey("locus",needle));
+    add(0,demoMatch,demoNames,[](std::size_t){return DemoChartDifficulty().overall;});
+    for (std::size_t i=0;i<songs.size();++i)
+        add(static_cast<int>(i)+1,fieldMatch(i),chartTitles[i],
+            [&](std::size_t chart){return songs[i].charts[chart].difficulty.overall;});
+    const auto titleKey=[&](int song)->const std::string& {
+        static const std::string demo="built-in demo";
+        return song==0?demo:titles[static_cast<std::size_t>(song-1)];
+    };
+    const auto textKey=[&](int song,const std::vector<std::string>& keys)->const std::string& {
+        static const std::string empty;
+        return song==0?empty:keys[static_cast<std::size_t>(song-1)];
+    };
+    const auto bpm=[&](int song){return song==0?120.0:songs[static_cast<std::size_t>(song-1)].bpm;};
+    std::sort(next.begin(),next.end(),[&](const auto& a,const auto& b) {
+        int order=0;
+        const auto compare=[](const auto& x,const auto& y){return x<y?-1:y<x?1:0;};
+        switch(settings.sort) {
+        case LibrarySort::Artist: order=compare(textKey(a.song,artists),textKey(b.song,artists)); break;
+        case LibrarySort::Mapper: order=compare(textKey(a.song,mappers),textKey(b.song,mappers)); break;
+        case LibrarySort::Difficulty: order=compare(a.highestDifficulty,b.highestDifficulty); break;
+        case LibrarySort::Bpm: order=compare(bpm(a.song),bpm(b.song)); break;
+        default: order=compare(titleKey(a.song),titleKey(b.song)); break;
+        }
+        if (order) return settings.descending?order>0:order<0;
+        if (const int tie=compare(titleKey(a.song),titleKey(b.song));tie) return tie<0;
+        return a.song<b.song;
+    });
     matches.swap(next);
-    query = text;
-    normalizedQuery = needle;
-    queryValid = true;
+    query=text;
+    normalizedQuery=needle;
+    filter=settings;
+    queryValid=true;
     ++matchGeneration;
     return matches;
 }
 
+std::size_t LibraryTreeCache::Find(int song,int chart) const noexcept {
+    if (song<0 || static_cast<std::size_t>(song)>=parents.size()) return rows.size();
+    if (chart<0) return parents[static_cast<std::size_t>(song)];
+    if (song!=expandedSong || static_cast<std::size_t>(chart)>=children.size()) return rows.size();
+    return children[static_cast<std::size_t>(chart)];
+}
+
 const std::vector<LibraryTreeEntry>& LibraryTreeRows(const SongLibrary& songs,
                                                      const SongSelectUi& ui) {
-    auto& cache = ui.treeCache;
-    if (cache.source == &songs && cache.sourceRevision == songs.Revision() &&
-        cache.expandedSong == ui.selectedSong && cache.query == ui.search)
+    auto& cache=ui.treeCache;
+    const auto& matches=ui.searchCache.Match(songs,ui.search,ui.filter);
+    if (cache.source==&songs && cache.sourceRevision==songs.Revision() &&
+        cache.expandedSong==ui.selectedSong && cache.matchGeneration==ui.searchCache.matchGeneration)
         return cache.rows;
     std::vector<LibraryTreeEntry> entries;
-    // Flatten only matched parents. Expanding another set no longer
-    // performs a catalog-wide text search or renormalizes the query.
-    const auto append = [&](int song,bool allCharts) {
-        entries.push_back({song,-1});
-        if (song != ui.selectedSong) return;
-        const int difficulties = song == 0 ? 1
-            : static_cast<int>(songs.Songs()[
-                static_cast<std::size_t>(song-1)].charts.size());
-        for (int chart=0; chart<difficulties; ++chart) {
-            if (allCharts || ContainsSearchKey(
-                    ui.searchCache.chartTitles[static_cast<std::size_t>(song-1)]
-                                              [static_cast<std::size_t>(chart)],
-                    ui.searchCache.normalizedQuery))
-                entries.push_back({song,chart});
-        }
-    };
-    if (ui.search.empty()) {
-        const int count = static_cast<int>(songs.Songs().size())+1;
-        entries.reserve(static_cast<std::size_t>(count)+20);
-        for (int song=0; song<count; ++song) append(song,true);
-    } else {
-        const auto& matches = ui.searchCache.Match(songs,ui.search);
-        entries.reserve(matches.size()+20);
-        for (const auto& match : matches) append(match.song,match.allCharts);
+    entries.reserve(matches.size()+20);
+    for (const auto& match : matches) {
+        entries.push_back({match.song,-1});
+        if (match.song==ui.selectedSong)
+            for (const int chart : match.charts) entries.push_back({match.song,chart});
     }
     cache.rows.swap(entries);
-    cache.source = &songs;
-    cache.sourceRevision = songs.Revision();
-    cache.expandedSong = ui.selectedSong;
-    cache.query = ui.search;
+    cache.parents.assign(songs.Songs().size()+1,cache.rows.size());
+    const auto count=ui.selectedSong==0?std::size_t{1}:
+        ui.selectedSong>0 && static_cast<std::size_t>(ui.selectedSong)<=songs.Songs().size()
+            ? songs.Songs()[static_cast<std::size_t>(ui.selectedSong-1)].charts.size():std::size_t{0};
+    cache.children.assign(count,cache.rows.size());
+    for (std::size_t i=0;i<cache.rows.size();++i) {
+        const auto& row=cache.rows[i];
+        if (row.chart<0) cache.parents[static_cast<std::size_t>(row.song)]=i;
+        else cache.children[static_cast<std::size_t>(row.chart)]=i;
+    }
+    cache.source=&songs;
+    cache.sourceRevision=songs.Revision();
+    cache.expandedSong=ui.selectedSong;
+    cache.matchGeneration=ui.searchCache.matchGeneration;
     ++cache.generation;
     return cache.rows;
 }
 
 std::size_t FindLibraryTreeRow(const std::vector<LibraryTreeEntry>& rows,
-                               int song, int chart) noexcept {
-    const auto found = std::lower_bound(rows.begin(),rows.end(),
-        LibraryTreeEntry{song,chart},[](const auto& lhs,const auto& rhs) {
-            return lhs.song < rhs.song ||
-                (lhs.song == rhs.song && lhs.chart < rhs.chart);
-        });
-    return found != rows.end() && found->song == song && found->chart == chart
-        ? static_cast<std::size_t>(found-rows.begin()) : rows.size();
+                               int song,int chart) noexcept {
+    const auto found=std::find_if(rows.begin(),rows.end(),[&](const auto& row){
+        return row.song==song && row.chart==chart;
+    });
+    return static_cast<std::size_t>(found-rows.begin());
 }
 
 void SongSelectUi::ReplaceResults(RunKey key,
@@ -133,64 +185,72 @@ void SongSelectUi::ReplaceResults(RunKey key,
     ++resultsRevision;
 }
 
-void SongSelectUi::SelectSong(int index, const SongLibrary& songs) {
-    selectedSong = std::clamp(index, 0,
-                             static_cast<int>(songs.Songs().size()));
-    selectedChart = 0;
-    treeChartFocused = false;
-    // A difficulty-title search must not silently select a hidden sibling.
-    if (!search.empty()) {
-        const auto& rows = LibraryTreeRows(songs,*this);
-        const auto parent = FindLibraryTreeRow(rows,selectedSong,-1);
-        if (parent < rows.size() && parent+1 < rows.size() &&
-            rows[parent+1].song == selectedSong)
-            selectedChart = rows[parent+1].chart;
-    }
+void SongSelectUi::SelectSong(int index,const SongLibrary& songs) {
+    selectedSong=std::clamp(index,0,static_cast<int>(songs.Songs().size()));
+    selectedChart=0;
+    treeChartFocused=true;
+    const auto& rows=LibraryTreeRows(songs,*this);
+    const auto parent=treeCache.Find(selectedSong,-1);
+    if (parent<rows.size() && parent+1<rows.size() && rows[parent+1].song==selectedSong)
+        selectedChart=rows[parent+1].chart;
 }
-void SongSelectUi::MoveSong(int delta, const SongLibrary& songs) {
-    SelectSong(selectedSong + delta, songs);
-}
-void SongSelectUi::SelectChart(int index, const SongLibrary& songs) {
-    const auto* song = selectedSong > 0 &&
-                       selectedSong <= static_cast<int>(songs.Songs().size())
-        ? &songs.Songs()[static_cast<std::size_t>(selectedSong - 1)] : nullptr;
-    const int count = song ? static_cast<int>(song->charts.size()) : 1;
-    selectedChart = std::clamp(index, 0, std::max(0, count - 1));
-    treeChartFocused = true;
-}
-void SongSelectUi::MoveChart(int delta, const SongLibrary& songs) {
+void SongSelectUi::MoveSong(int delta,const SongLibrary& songs) {
     if (!delta) return;
-    if (search.empty()) {
-        SelectChart(selectedChart + delta,songs);
+    const auto& matches=searchCache.Match(songs,search,filter);
+    if (matches.empty()) return;
+    const auto at=std::find_if(matches.begin(),matches.end(),[&](const auto& match){
+        return match.song==selectedSong;
+    });
+    const auto next=at==matches.end()?(delta>0?0:static_cast<int>(matches.size())-1):
+        std::clamp(static_cast<int>(at-matches.begin())+delta,0,static_cast<int>(matches.size())-1);
+    SelectSong(matches[static_cast<std::size_t>(next)].song,songs);
+}
+void SongSelectUi::SelectChart(int index,const SongLibrary& songs) {
+    const auto* song=selectedSong>0 && selectedSong<=static_cast<int>(songs.Songs().size())
+        ? &songs.Songs()[static_cast<std::size_t>(selectedSong-1)]:nullptr;
+    const int count=song?static_cast<int>(song->charts.size()):1;
+    selectedChart=std::clamp(index,0,std::max(0,count-1));
+    treeChartFocused=true;
+}
+bool SongSelectUi::ReconcileFilteredSelection(const SongLibrary& songs) {
+    const auto& rows=LibraryTreeRows(songs,*this);
+    if (rows.empty()) return false;
+    if (treeCache.Find(selectedSong,selectedChart)>=rows.size()) {
+        const auto parent=treeCache.Find(selectedSong,-1);
+        SelectSong(parent<rows.size()?selectedSong:rows.front().song,songs);
+    }
+    treeChartFocused=true;
+    return true;
+}
+void SongSelectUi::MoveChart(int delta,const SongLibrary& songs) {
+    if (!delta || !ReconcileFilteredSelection(songs)) return;
+    const auto& rows=LibraryTreeRows(songs,*this);
+    const auto current=treeCache.Find(selectedSong,selectedChart);
+    const int next=std::clamp(static_cast<int>(current)+delta,0,static_cast<int>(rows.size())-1);
+    if (rows[static_cast<std::size_t>(next)].song==selectedSong &&
+        rows[static_cast<std::size_t>(next)].chart>=0)
+        SelectChart(rows[static_cast<std::size_t>(next)].chart,songs);
+}
+void SongSelectUi::MoveTree(int delta,const SongLibrary& songs) {
+    if (!delta) return;
+    const auto& initial=LibraryTreeRows(songs,*this);
+    if (initial.empty()) return;
+    if (treeCache.Find(selectedSong,selectedChart)>=initial.size()) {
+        SelectSong(delta>0?initial.front().song:initial.back().song,songs);
         return;
     }
-    const auto& rows = LibraryTreeRows(songs,*this);
-    const auto parent = FindLibraryTreeRow(rows,selectedSong,-1);
-    if (parent == rows.size() || parent+1 >= rows.size() ||
-        rows[parent+1].song != selectedSong) return;
-    const auto first = parent+1;
-    const auto end = std::upper_bound(rows.begin()+first,rows.end(),selectedSong,
-        [](int song,const LibraryTreeEntry& entry) { return song < entry.song; });
-    const auto last = static_cast<int>(end-rows.begin()-1);
-    const auto current = FindLibraryTreeRow(rows,selectedSong,selectedChart);
-    const int next = current == rows.size()
-        ? (delta > 0 ? static_cast<int>(first) : last)
-        : std::clamp(static_cast<int>(current)+delta,static_cast<int>(first),last);
-    SelectChart(rows[static_cast<std::size_t>(next)].chart,songs);
-}
-void SongSelectUi::MoveTree(int delta, const SongLibrary& songs) {
-    const auto& rows = LibraryTreeRows(songs, *this);
-    if (rows.empty() || !delta) return;
-    const auto position = FindLibraryTreeRow(rows,selectedSong,
-        treeChartFocused ? selectedChart : -1);
-    const int next = position == rows.size()
-        ? (delta > 0 ? 0 : static_cast<int>(rows.size())-1)
-        : std::clamp(static_cast<int>(position)+delta,0,static_cast<int>(rows.size())-1);
-    const auto target = rows[static_cast<std::size_t>(next)];
-    if (target.chart < 0) SelectSong(target.song, songs);
-    else {
-        if (selectedSong != target.song) SelectSong(target.song,songs);
-        SelectChart(target.chart,songs);
+    const int step=delta>0?1:-1;
+    for (int i=0;i!=delta;i+=step) {
+        const auto& rows=LibraryTreeRows(songs,*this);
+        const auto current=treeCache.Find(selectedSong,selectedChart);
+        int next=static_cast<int>(current)+step;
+        if (next>=0 && next<static_cast<int>(rows.size()) &&
+            rows[static_cast<std::size_t>(next)].song==selectedSong &&
+            rows[static_cast<std::size_t>(next)].chart<0) next+=step;
+        if (next<0 || next>=static_cast<int>(rows.size())) break;
+        const auto target=rows[static_cast<std::size_t>(next)];
+        if (target.song!=selectedSong) SelectSong(target.song,songs);
+        else if (target.chart>=0) SelectChart(target.chart,songs);
     }
 }
 const LibraryChart* SongSelectUi::Selected(const SongLibrary& songs) const {
