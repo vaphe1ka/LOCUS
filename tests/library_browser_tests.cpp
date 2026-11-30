@@ -183,6 +183,7 @@ int main() {
     // never published over the authoritative in-memory result.
     {
         AsyncLibraryRefresh worker;
+        ok &= Check(!worker.Ready(), "idle scanner has no completed outcome");
         std::string scanStatus;
         const auto initialGeneration = library.Revision();
         const auto retainedRevision = library.Songs()[0].charts[0].gameplayRevision;
@@ -209,7 +210,7 @@ int main() {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         ok &= Check(result == AsyncLibraryRefresh::PollState::Published &&
-                    library.ChartCount() == 2 && !worker.Busy(),
+                    library.ChartCount() == 2 && !worker.Busy() && !worker.Ready(),
                     "stale worker index is discarded and latest snapshot published");
         // The old *published* index was swapped out, not destroyed. A new
         // background worker can reuse all unchanged chart content, avoiding

@@ -430,10 +430,9 @@ int main(int argc, char** argv) try {
         // Publish the worker result only from the main thread. Any import or
         // editor Save that advanced the catalog revision while scanning
         // invalidates the worker snapshot and queues a fresh scan.
-        if (libraryRefresh.Busy() && !editorSet.ImportBusy()) {
-            // Selection bookmarks allocate strings/paths. Capturing one on
-            // every gameplay frame when no scan is active is unnecessary;
-            // the current selection is needed only at the publish boundary.
+        if (!editorSet.ImportBusy() && libraryRefresh.Ready()) {
+            // Capture the current selection only at the completed scan
+            // boundary, not on every frame while a worker is still running.
             const auto bookmark = locus::app::CaptureLibrarySelection(
                 library, libraryUi);
             std::string scanNotice;

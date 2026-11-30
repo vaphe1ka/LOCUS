@@ -62,11 +62,15 @@ bool AsyncLibraryRefresh::Request(const SongLibrary& current,
     return Start(current, status);
 }
 
+bool AsyncLibraryRefresh::Ready() const {
+    return worker_.valid() &&
+           worker_.wait_for(std::chrono::seconds(0))==std::future_status::ready;
+}
+
 AsyncLibraryRefresh::PollState AsyncLibraryRefresh::Poll(
     SongLibrary& current, std::string& status) {
     if (!worker_.valid()) return PollState::Idle;
-    if (worker_.wait_for(std::chrono::seconds(0)) !=
-        std::future_status::ready) return PollState::Pending;
+    if (!Ready()) return PollState::Pending;
 
     Outcome result;
     try {

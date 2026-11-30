@@ -41,7 +41,11 @@ bool MenuMusicPreview::Select(const LibrarySong* selected,
             return false;
         }
         staged_.SwapWith(candidate);
+    } else {
+        // A demo or the currently loaded path supersedes staged bytes.
+        staged_.Shutdown();
     }
+    const bool wasSwitching=switching_;
     pending_ = desired;
     pendingPath_ = path;
     pendingStartMs_ = startMs;
@@ -51,7 +55,7 @@ bool MenuMusicPreview::Select(const LibrarySong* selected,
     if (active_ == Source::None) {
         ActivatePending(now);
         envelope_.FadeIn(now, kAudioFadeOutSeconds);
-    } else envelope_.FadeOut(now);
+    } else if (!wasSwitching) envelope_.FadeOut(now);
     return true;
 }
 
@@ -64,6 +68,7 @@ void MenuMusicPreview::StopActive() {
 void MenuMusicPreview::ActivatePending(double now) {
     StopActive();
     if (pending_ == Source::None) {
+        song_.Shutdown(); // The preview no longer owns any encoded song bytes.
         loadedPath_.clear();
         staged_.Shutdown();
         switching_ = false;
@@ -71,6 +76,8 @@ void MenuMusicPreview::ActivatePending(double now) {
         return;
     }
     if (pending_ == Source::Demo) {
+        song_.Shutdown();
+        staged_.Shutdown();
         demo_.SetVolume(0.0f);
         demo_.Start(now);
         active_ = Source::Demo;
@@ -78,8 +85,8 @@ void MenuMusicPreview::ActivatePending(double now) {
     } else {
         if (pendingPath_ != loadedPath_ || !song_.Ready()) {
             song_.SwapWith(staged_);
-            staged_.Shutdown(); // releases old decoder after stop
         }
+        staged_.Shutdown(); // Retire the displaced or superseded decoder.
         loadedPath_ = pendingPath_;
         song_.SetSpeed(1.0, now);
         song_.SetVolume(0.0f);
@@ -103,11 +110,13 @@ void MenuMusicPreview::FadeOut(double now) {
     // the same fade every frame and keep the old song audible forever.
     if ((switching_ && pending_==Source::None) ||
         (!switching_ && active_==Source::None)) return;
+    const bool wasSwitching=switching_;
     pending_ = Source::None;
     pendingPath_.clear();
+    staged_.Shutdown();
     switching_ = true;
-    if (active_ != Source::None) envelope_.FadeOut(now);
-    else ActivatePending(now);
+    if (active_ == Source::None) ActivatePending(now);
+    else if (!wasSwitching) envelope_.FadeOut(now);
 }
 
 void MenuMusicPreview::Update(double now, float masterVolume) {

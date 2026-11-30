@@ -25,6 +25,8 @@ public:
     bool Request(const SongLibrary& current, std::string& status);
     PollState Poll(SongLibrary& current, std::string& status);
     bool Busy() const noexcept { return worker_.valid(); }
+    // Owner-thread readiness check: no blocking and no consumption.
+    bool Ready() const;
     void CancelAndJoin() noexcept;
 
 private:
