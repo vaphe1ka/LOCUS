@@ -428,6 +428,26 @@ int main() {
     ui.MoveTree(-1, library);
     ok &= Check(ui.selectedSong == 0 && ui.selectedChart==0 && ui.treeChartFocused,
                 "tree keyboard navigation skips parent rows and selects previous difficulty");
+    {
+        SongSelectUi navigation;
+        navigation.SelectSong(0,library);
+        const auto generation=navigation.treeCache.generation;
+        navigation.MoveTree(2,library);
+        ok &= Check(navigation.selectedSong==1 && navigation.selectedChart==1 &&
+                    navigation.treeCache.generation==generation &&
+                    navigation.searchCache.matchedChartCount==3,
+                    "multi-step navigation does not materialize intermediate row projections");
+        navigation.MoveTree(-1,library);
+        navigation.MoveTree(-1,library);
+        navigation.MoveTree(2,library);
+        ok &= Check(navigation.selectedSong==1 && navigation.selectedChart==1,
+                    "forward and backward traversal preserve difficulty ordering");
+        navigation.filter.descending=true;
+        navigation.SelectSong(0,library);
+        navigation.MoveTree(-1,library);
+        ok &= Check(navigation.selectedSong==1 && navigation.selectedChart==1,
+                    "backward traversal enters previous pack at its last difficulty");
+    }
     ui.SelectSong(1,library);
     ui.SelectChart(1, library);
     // Pure selection policy: no raylib window, file picker or audio device.

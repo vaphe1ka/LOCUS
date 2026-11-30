@@ -651,9 +651,8 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
         ui.treeChartFocused != lastTreeChartFocused_;
     if (structureChanged) {
         treeOffsets_ = LibraryRowOffsets(entries);
-        std::size_t charts=0;
-        for (const auto& match : ui.searchCache.matches) charts+=match.charts.size();
-        SetText("set-count",std::to_string(ui.searchCache.matches.size())+" SETS / "+std::to_string(charts)+" CHARTS");
+        SetText("set-count",std::to_string(ui.searchCache.matches.size())+" SETS / "+
+            std::to_string(ui.searchCache.matchedChartCount)+" CHARTS");
         lastTreeCache_ = &ui.treeCache;
         lastTreeGeneration_ = ui.treeCache.generation;
         treeFirst_ = treeEnd_ = static_cast<std::size_t>(-1);

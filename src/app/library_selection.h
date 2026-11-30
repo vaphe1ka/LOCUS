@@ -45,11 +45,19 @@ struct LibrarySearchMatch {
 struct LibrarySearchCache {
     const SongLibrary* source = nullptr;
     std::uint64_t sourceRevision = std::numeric_limits<std::uint64_t>::max();
-    std::vector<std::string> metadata, titles, artists, mappers, tags;
-    std::vector<std::vector<std::string>> chartTitles;
+    struct SearchEntry {
+        std::string title, artist, mapper, tags;
+        std::vector<std::string> chartTitles;
+    };
+    // Index zero is the demo, just like the selection model.
+    std::vector<SearchEntry> index;
     // Query, filter and ordering are independent of the expanded Song Set.
     // Retain compact matching difficulty indices, never note payloads.
     std::vector<LibrarySearchMatch> matches;
+    std::vector<std::size_t> matchPositions;
+    std::size_t matchedChartCount = 0;
+    std::size_t Position(int song) const noexcept;
+    const LibrarySearchMatch* Find(int song) const noexcept;
     std::string query;
     std::string normalizedQuery;
     bool queryValid = false;

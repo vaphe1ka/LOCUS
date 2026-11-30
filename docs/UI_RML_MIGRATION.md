@@ -202,3 +202,10 @@ PLAY also supports left-button drag scrolling: a small motion remains a tap,
 a pan captures the gesture through release, and the real native scrollbar
 keeps its own input. Selection visibility is retried after layout when a
 new virtual list initially has stale scroll extents.
+
+The search index stores one normalized record per set (including the demo),
+without concatenating duplicated metadata or normalizing the same fields
+again. Reverse match positions and the aggregate chart count are computed
+on query changes only. Keyboard movement traverses cached matching charts,
+not the expanded DOM projection; multi-step movement never builds temporary
+trees, and moving backwards enters the previous set at its last difficulty.
