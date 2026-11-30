@@ -251,7 +251,6 @@ int main() {
 
     EditorUiState nativePicker;
     EditorControls typed;
-    typed.nativeChrome = true;
     typed.compareAction = ComparePickerAction::Toggle;
     HandleEditorComparisonControls(nativePicker,view,typed);
     ok &= Check(nativePicker.comparisonPickerOpen,"native compare command opens picker without coordinates");

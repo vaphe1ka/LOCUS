@@ -137,3 +137,8 @@ UTF-8 input polling, and field dispatcher are deleted. New difficulties request
 native title focus without copying text into the editor model. Navigation
 uses frame-local native keyboard ownership; global quit still checks actual
 uncommitted DOM values.
+
+Only ROUTE and SET remain as editor tabs. Deleted nativeChrome, the old
+coordinate-based toolrail/compass/snap/setup controls and synthetic file
+commands. Raw pointer input is reserved for the canvas; tests issue the
+same typed controls as the native presenter.

@@ -68,8 +68,8 @@ int main() {
     // starting a fake stream or moving the current editor timeline.
     app::EditorControls toggle;
     toggle.previewToggle = true;
-    const auto controls = session.ApplyControls(toggle, 1.0);
-    ok &= Check(!controls.chooseAudio && !playback.Playing() &&
+    session.ApplyControls(toggle,1.0);
+    ok &= Check(!playback.Playing() &&
                 status == "NO SONG - CLICK LOAD SONG / PRESS O" &&
                 previewOrigin == 0,
                 "preview without attached audio leaves timeline and decoder untouched");
@@ -141,7 +141,6 @@ int main() {
     ui.layout.timeline={1300,100,500,60};
     editor.SelectBeat(14);
     ui.focusSongSeconds=7.125;
-    rulerClick.nativeChrome=true;
     rulerClick.mouse={app::detail::PlayheadX(ui),110};
     session.ApplyControls(rulerClick,5.25);
     ok &= Check(editor.SelectedBeat()==14 && std::isnan(ui.focusSongSeconds),
@@ -164,30 +163,30 @@ int main() {
                 "out of range time does not move cursor");
     // Editor file actions have a pure priority policy, testable without UI.
     app::FrameInput command{};
-    app::EditorUiAction action{};
-    ok &= Check(app::ChooseEditorCommand(command, action) ==
+    ok &= Check(app::ChooseEditorCommand(command) ==
                     app::EditorFileCommand::None,
                 "idle editor frame performs no file operation");
-    action.chooseAudio = true;
-    ok &= Check(app::ChooseEditorCommand(command, action) ==
+    command.editor.attachAudio=true;
+    ok &= Check(app::ChooseEditorCommand(command) ==
                     app::EditorFileCommand::AttachAudio,
                 "LOAD SONG requests audio attachment");
-    action = {};
-    action.testPlay = true;
+    command={};
+    command.editorTest=true;
     command.editorSave = true;
-    ok &= Check(app::ChooseEditorCommand(command, action) ==
+    ok &= Check(app::ChooseEditorCommand(command) ==
                     app::EditorFileCommand::Save,
                 "save wins over simultaneous TEST button");
     command.editorSaveAs = true;
-    ok &= Check(app::ChooseEditorCommand(command, action) ==
+    ok &= Check(app::ChooseEditorCommand(command) ==
                     app::EditorFileCommand::SaveAs,
                 "Save As is a distinct operation");
     command.editorNew = true;
-    ok &= Check(app::ChooseEditorCommand(command, action) ==
+    ok &= Check(app::ChooseEditorCommand(command) ==
                     app::EditorFileCommand::NewDraft,
                 "New Draft takes precedence over competing shortcuts");
-    command = {};
-    ok &= Check(app::ChooseEditorCommand(command, action) ==
+    command={};
+    command.editorTest=true;
+    ok &= Check(app::ChooseEditorCommand(command) ==
                     app::EditorFileCommand::TestPlay,
                 "editor TEST command is dispatched independently");
     if (!ok) return 1;

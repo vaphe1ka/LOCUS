@@ -64,7 +64,6 @@ struct EditorControls {
     std::filesystem::path compareFile; // Stable file identity, never row index.
     // Typed Set editor operations. No synthetic raylib click coordinates.
     std::optional<EditorSetAction> setRequest;
-    int selectedDifficulty = -1;
     std::string selectedDifficultyId;
     bool selectDraft = false;
     bool enterChart = false;
@@ -77,14 +76,10 @@ struct EditorControls {
     std::optional<EditorSetField> metadataField;
     std::string metadataValue;
     std::string metadataSetId;
-    // True when the native RmlUi editor shell owns tabs and transport.
-    // Legacy raylib hitboxes are forbidden in that mode, but hotkeys and
-    // note/tempo editing retain their original semantics.
-    bool nativeChrome = false;
     int speedPercent = 0; // Numeric transport rate, 1..150; 0=no change.
 };
 
-enum class EditorTab { Route, Audio, Field, Set };
+enum class EditorTab { Route, Set };
 enum class EditorSetAction {
     None, Open, NewDifficulty, Duplicate, Import, Export,
     DeleteDifficulty, DeleteSongSet, Restore,
@@ -174,11 +169,9 @@ enum class EditorHistoryOperation { None, Undo, Redo };
 
 struct EditorUiAction {
     EditorHistoryOperation historyOperation = EditorHistoryOperation::None;
-    bool chooseAudio = false;
     bool previewToggle = false;
     bool previewRestart = false;
     bool previewStop = false;
-    bool testPlay = false;
     bool changedChart = false;
     // The pure editor returns clipboard text; the outer screen adapter
     // decides when to publish it to the native OS clipboard.

@@ -68,15 +68,13 @@ EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
     // must not modify the current chart while managing its difficulties.
     if (ui.tab == EditorTab::Set) {
         ui.draggingTimeline = false;
-        if (input.mouseClick && !input.nativeChrome && Hit(kSong,input.mouse))
-            action.chooseAudio=true;
         action.previewToggle |= input.previewToggle;
         action.previewRestart |= input.previewRestart;
         action.previewStop |= input.previewStop;
         return action;
     }
 
-    // The same command path is used by native and legacy direction pads.
+    // Direction commands are independent of pointer geometry.
     // Staging an exact time alone never authors a note.
     const auto placeHeading = [&](core::Heading heading) {
         if (ui.pendingExactPlacementTimeMs) {
@@ -109,85 +107,31 @@ EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
         return action;
     }
 
-    if ((ui.tab == EditorTab::Route || ui.tab == EditorTab::Field) &&
-        (input.snapMore || input.snapLess)) {
+    if (input.snapMore || input.snapLess) {
         editor_timeline::ChangeSnap(draft, ui, input.snapMore ? 1 : -1, action);
         return action;
     }
 
     editor_pattern::Commands commands;
-    commands.copy = input.copyRange && ui.tab == EditorTab::Route;
-    commands.cut = input.cutRange && ui.tab == EditorTab::Route;
-    commands.paste = input.pasteRange && ui.tab == EditorTab::Route;
-    commands.mirrorH = input.mirrorHorizontal && ui.tab == EditorTab::Route;
-    commands.mirrorV = input.mirrorVertical && ui.tab == EditorTab::Route;
-    commands.rotateCW = input.rotateClockwise && ui.tab == EditorTab::Route;
-    commands.rotateCCW = input.rotateCounterclockwise && ui.tab == EditorTab::Route;
-    commands.deleteTurns = input.removeTurn && ui.tab == EditorTab::Route;
+    commands.copy = input.copyRange;
+    commands.cut = input.cutRange;
+    commands.paste = input.pasteRange;
+    commands.mirrorH = input.mirrorHorizontal;
+    commands.mirrorV = input.mirrorVertical;
+    commands.rotateCW = input.rotateClockwise;
+    commands.rotateCCW = input.rotateCounterclockwise;
+    commands.deleteTurns = input.removeTurn;
 
     if (input.mouseClick) {
         ui.draggingTimeline = false;
         const Vector2 mouse = input.mouse;
-        const EditorTab nextTab = input.nativeChrome
-            ? ui.tab : ClickedTab(mouse, ui.tab);
-        if (nextTab != ui.tab) {
-            ui.pendingExactPlacementTimeMs.reset();
-            ui.comparisonPickerOpen = false;
-            ui.tab = nextTab;
-            return action;
-        }
-        if (ui.tab == EditorTab::Route && !input.nativeChrome && Hit(kSnapLess, mouse)) { editor_timeline::ChangeSnap(draft, ui, -1, action); return action; }
-        if (ui.tab == EditorTab::Route && !input.nativeChrome && Hit(kSnapMore, mouse)) { editor_timeline::ChangeSnap(draft, ui, 1, action); return action; }
-        if (ui.tab == EditorTab::Audio && Hit(kSong, mouse))
-            action.chooseAudio = true;
-        else if (ui.tab == EditorTab::Route && !input.nativeChrome && Hit(kRouteTest, mouse))
-            action.testPlay = true;
-        else if (ui.tab == EditorTab::Route && !input.nativeChrome && Hit(kZoomOut, mouse))
-            ui.timelineZoomIndex = std::max(0, ui.timelineZoomIndex - 1);
-        else if (ui.tab == EditorTab::Route && !input.nativeChrome && Hit(kZoomIn, mouse))
-            ui.timelineZoomIndex = std::min(kZoomMax, ui.timelineZoomIndex + 1);
-        else if (ui.tab == EditorTab::Route && !input.nativeChrome && Hit(kMirrorHorizontal, mouse))
-            commands.mirrorH = true;
-        else if (ui.tab == EditorTab::Route && !input.nativeChrome && Hit(kMirrorVertical, mouse))
-            commands.mirrorV = true;
-        else if (ui.tab == EditorTab::Route && !input.nativeChrome &&
-                  Hit(kRotateCounterclockwise, mouse))
-            commands.rotateCCW = true;
-        else if (ui.tab == EditorTab::Route && !input.nativeChrome && Hit(kRotateClockwise, mouse))
-            commands.rotateCW = true;
-        else if (ui.tab == EditorTab::Route && !input.nativeChrome && Hit(kStartHeadingPrev, mouse)) {
-            draft.RotateHeading45(-1);
-            action.changedChart = true;
-        } else if (ui.tab == EditorTab::Route && !input.nativeChrome &&
-                    (Hit(kStartHeadingValue, mouse) ||
-                    Hit(kStartHeadingNext, mouse))) {
-            draft.RotateHeading45(1);
-            action.changedChart = true;
-        } else if (ui.tab == EditorTab::Route && !input.nativeChrome &&
-                    mouse.x >= 748.0f && mouse.x <= 932.0f &&
-                   mouse.y >= 181.0f && mouse.y <= 356.0f) {
-            for (int row = 0; row < 3; ++row)
-                for (int col = 0; col < 3; ++col) {
-                    if (!Hit(DirectionPadBounds(row, col), mouse)) continue;
-                    const auto heading = DirectionPadHeading(row, col);
-                    if (heading) {
-                        const bool changed = placeHeading(*heading);
-                        action.changedChart |= changed;
-                        if (!changed) notice(
-                            "NO CHANGE - NOTE ALREADY EXISTS", true);
-                    } else {
-                        commands.deleteTurns = true;
-                    }
-                }
-        } else if (Hit(TimelineBounds(ui), mouse)) {
-            editor_timeline::BeginSelection(draft, ui, input);
-        }
+        if (Hit(TimelineBounds(ui),mouse))
+            editor_timeline::BeginSelection(draft,ui,input);
     }
 
     editor_timeline::UpdateNavigation(draft, ui, input);
 
-    if (ui.tab == EditorTab::Route)
-        editor_pattern::Apply(draft, ui, input, commands, action);
+    editor_pattern::Apply(draft,ui,input,commands,action);
     editor_timeline::ApplyWheel(draft, input.mouseWheel);
     action.previewToggle |= input.previewToggle;
     action.previewRestart |= input.previewRestart;

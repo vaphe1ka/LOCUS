@@ -49,11 +49,6 @@ int main() {
 #ifdef LOCUS_TEST_NATIVE_EDITOR
     ok &= TestNativeEditorVirtualLists();
 #endif
-    ok &= Check(detail::ClickedSetAction({120, 424}) ==
-                EditorSetAction::OpenFolder &&
-                detail::ClickedSetAction({260, 348}) ==
-                EditorSetAction::RemoveBackground,
-                "Set folder shortcut owns an isolated clickable hitbox");
     // A focused RmlUi text field must not accidentally change screens when
     // typing bound shortcuts such as S/E/P; native BACK may be preserved.
     FrameInput focusedInput;
@@ -110,7 +105,7 @@ int main() {
         {4, Heading::Left}, {5, Heading::DownRight},
         {6, Heading::DownRight}, {7, Heading::Down}
     };
-    const auto counters = detail::DirectionPressCounts(counterFixture);
+    const auto counters = locus::core::CountDirectionPresses(counterFixture);
     ok &= Check(counters == std::array<int, 8>{3, 4, 4, 2, 2, 2, 1, 0},
                 "direction pad counts cardinals plus diagonal components");
 
@@ -237,36 +232,7 @@ int main() {
     ApplyEditorControls(chart, ui, noModification);
     ok &= Check(chart.Data().title == titleBeforeSet && ui.tab == EditorTab::Set,
                 "SET tab does not mutate chart from editing shortcuts");
-    ok &= Check(detail::ClickedSetAction({700, 242}) ==
-                    EditorSetAction::NewDifficulty &&
-                detail::ClickedSetAction({700, 445}) ==
-                    EditorSetAction::DeleteDifficulty &&
-                detail::ClickedSetAction({260, 424}) ==
-                    EditorSetAction::Restore,
-                "Song Set action buttons have distinct hitboxes");
-    ok &= Check(detail::Hit(detail::kAudioPreviewMs,{480,224}) &&
-                detail::ClickedSetAction({480,224}) == EditorSetAction::None,
-                "song preview lives in AUDIO and has no increment buttons");
-    ok &= Check(detail::ClickedSetAction({120, 348}) ==
-                    EditorSetAction::AttachBackground &&
-                detail::ClickedSetAction({260, 348}) ==
-                    EditorSetAction::RemoveBackground,
-                "background actions remain in SET");
-    ok &= Check(detail::ClickedSetMetadataField({160, 170}) ==
-                    EditorSetField::Title &&
-                detail::ClickedSetMetadataField({150, 215}) ==
-                    EditorSetField::Artist &&
-                detail::ClickedSetMetadataField({150, 260}) ==
-                    EditorSetField::Mapper &&
-                detail::ClickedSetMetadataField({180, 305}) ==
-                    EditorSetField::Tags &&
-                detail::ClickedSetAction({180, 305}) ==
-                    EditorSetAction::None,
-                "SET metadata owns distinct text-field hitboxes");
     ChartEditor ruler;
-    ok &= Check(detail::RouteTimeMs(ruler,4.0)==2000 &&
-                detail::RouteTimeMs(ruler,4.5)==2250,
-                "bottom song time displays fractional-beat milliseconds");
     EditorUiState timeCopyUi;
     EditorControls timeCopyClick=Click(854,506);
     timeCopyClick.timelineViewBeat=4.5;
@@ -278,8 +244,11 @@ int main() {
     ok &= Check(ui.tab==EditorTab::Route,"Route tab has start heading");
     const auto oldGrid=chart.Data().route.gridWidth;
     const auto previousHeading=chart.Data().route.initialHeading;
-    const auto rotateForward=ApplyEditorControls(chart,ui,Click(913,384));
-    const auto rotateBackward=ApplyEditorControls(chart,ui,Click(834,384));
+    EditorControls rotateStart;
+    rotateStart.rotateStartHeading=1;
+    const auto rotateForward=ApplyEditorControls(chart,ui,rotateStart);
+    rotateStart.rotateStartHeading=-1;
+    const auto rotateBackward=ApplyEditorControls(chart,ui,rotateStart);
     ok &= Check(rotateForward.changedChart&&rotateBackward.changedChart&&
                 chart.Data().route.initialHeading==previousHeading&&
                 chart.Data().route.gridWidth==oldGrid,
@@ -399,15 +368,13 @@ int main() {
 
     // The audio attachment lives in AUDIO; bottom transport is shared.
     ui.tab=EditorTab::Set;
-    const auto audioAttach=ApplyEditorControls(chart,ui,Click(480,166));
     EditorControls playCommand,stopCommand;
     playCommand.previewToggle=true;
     stopCommand.previewStop=true;
     const auto play=ApplyEditorControls(chart,ui,playCommand);
     const auto restart=ApplyEditorControls(chart,ui,stopCommand);
-    ok &= Check(audioAttach.chooseAudio&&play.previewToggle&&
-                restart.previewStop,
-                "Audio attachment and shared footer transport work");
+    ok &= Check(play.previewToggle && restart.previewStop,
+                "SET shares typed preview transport commands");
     ui.tab = EditorTab::Route;
     ok &= Check(ui.tab==EditorTab::Route,"Route tab restores grid");
     // Former popup/transport rectangles cannot trigger editing actions.
@@ -422,17 +389,16 @@ int main() {
                     "retired rate popup cannot edit chart or transport");
     }
 
-    const auto test=ApplyEditorControls(chart,ui,Click(73,434));
-    ok &= Check(test.testPlay,"test command is in the vertical toolrail");
     // A modal comparison picker consumes clicks and editor shortcuts:
     // dismissing it must not place a note or execute hidden toolbar actions.
     ChartEditor popupChart;
     EditorUiState popupUi;
     popupUi.comparisonPickerOpen = true;
-    const auto blockedNote = ApplyEditorControls(
-        popupChart, popupUi, Click(770, 207));
-    const auto blockedPlay = ApplyEditorControls(
-        popupChart, popupUi, Click(195, 129));
+    EditorControls placeBlocked,playBlocked;
+    placeBlocked.placeHeading=Heading::UpLeft;
+    playBlocked.previewToggle=true;
+    const auto blockedNote=ApplyEditorControls(popupChart,popupUi,placeBlocked);
+    const auto blockedPlay=ApplyEditorControls(popupChart,popupUi,playBlocked);
     EditorControls blockedDelete;
     blockedDelete.removeTurn = true;
     const auto blockedEdit = ApplyEditorControls(
@@ -441,13 +407,6 @@ int main() {
                 !blockedPlay.previewToggle && !blockedEdit.changedChart &&
                 !popupChart.Dirty() && popupChart.Data().route.turns.empty(),
                 "open comparison picker blocks hidden editor actions");
-
-    const auto compactTest = ApplyEditorControls(chart, ui, Click(73, 433));
-    const auto unusedTransport = ApplyEditorControls(chart, ui, Click(590, 263));
-    ok &= Check(compactTest.testPlay &&
-                !unusedTransport.previewToggle &&
-                !unusedTransport.previewRestart,
-                "ROUTE has TEST but no obsolete PLAY/RESTART/SONG toolbar");
 
     for(int n=1;n<=3;++n){
         const auto firstPane=detail::ComparisonPreviewBounds(n,0);
@@ -467,18 +426,8 @@ int main() {
                         "comparison panes stay equal and above overview");
         }
     }
-    ok &= Check(detail::ComparisonPreviewBounds(4,3).width==0&&
-                detail::EditorSpeedControlDelta({868,421})==-1&&
-                detail::EditorSpeedControlDelta({908,421})==1&&
-                detail::EditorPathControlDelta({868,455})==-1&&
-                detail::EditorPathControlDelta({908,455})==1&&
-                detail::EditorPathControlDelta({868,421})==0&&
-                detail::kEditorSpeedMinus.y>
-                    detail::DirectionPadBounds(2,0).y+
-                    detail::DirectionPadBounds(2,0).height&&
-                detail::kEditorPathPlus.y+detail::kEditorPathPlus.height<
-                    detail::kSongOverview.y,
-                "editor speed/path controls do not overlap pad or overview");
+    ok &= Check(detail::ComparisonPreviewBounds(4,3).width==0,
+                "comparison layout rejects unsupported pane count");
 
     // The selected beat stays under the fixed playhead after ruler resizing.
     constexpr float cursor = detail::kPlayheadX;
@@ -493,7 +442,6 @@ int main() {
     chart.SelectBeat(15);
     ui.layout.timeline = {-140, -60, 1200, 47};
     auto resizedRuler = Click(detail::PlayheadX(ui) + 36, -37);
-    resizedRuler.nativeChrome = true;
     ApplyEditorControls(chart, ui, resizedRuler);
     ok &= Check(chart.SelectedBeat() == 16,
                 "resized native note ruler uses the measured playhead and hitbox");
@@ -514,7 +462,9 @@ int main() {
     ApplyEditorControls(chart, ui, Click(cursor + 52, 40));
     ok &= Check(chart.SelectedBeat() == 17,
                 "zoomed ruler maps clicks to nearby beat ticks");
-    ApplyEditorControls(chart, ui, Click(865, 54));
+    EditorControls zoomOutButton;
+    zoomOutButton.zoomOut=true;
+    ApplyEditorControls(chart,ui,zoomOutButton);
     ok &= Check(ui.timelineZoomIndex == 3,
                 "zoom-out button restores the original scale");
     EditorControls zoomOut;
@@ -683,12 +633,16 @@ int main() {
     ok &= Check(chart.Data().route.turns[2].direction == Heading::Right,
                 "Ctrl+Y redoes mirrored group");
     // Rotation buttons share the selected interval with FLIP H / FLIP V.
-    const auto rotateRight = ApplyEditorControls(chart, ui, Click(73, 338));
+    EditorControls clockwise;
+    clockwise.rotateClockwise=true;
+    const auto rotateRight=ApplyEditorControls(chart,ui,clockwise);
     ok &= Check(rotateRight.changedChart && ui.HasRange() &&
                 chart.Data().route.turns[2].direction == Heading::Down &&
                 chart.Data().route.turns[3].direction == Heading::Up,
                 "ROT +90 button rotates the selected pattern without shifting beats");
-    const auto rotateLeft = ApplyEditorControls(chart, ui, Click(73, 292));
+    EditorControls counterclockwise;
+    counterclockwise.rotateCounterclockwise=true;
+    const auto rotateLeft=ApplyEditorControls(chart,ui,counterclockwise);
     ok &= Check(rotateLeft.changedChart &&
                 chart.Data().route.turns[2].direction == Heading::Right &&
                 chart.Data().route.turns[3].direction == Heading::Left,
@@ -848,26 +802,31 @@ int main() {
     // Eight-way compass on ROUTE authors actual diagonal route notes.
     ChartEditor compassUi;
     EditorUiState diagonalUi;
-    auto chooseNE = ApplyEditorControls(compassUi, diagonalUi, Click(901, 208));
+    EditorControls direction;
+    direction.placeHeading=Heading::UpRight;
+    auto chooseNE=ApplyEditorControls(compassUi,diagonalUi,direction);
     ok &= Check(chooseNE.changedChart &&
                 compassUi.SelectedTurn() &&
                 compassUi.SelectedTurn()->direction == Heading::UpRight &&
                 SampleRouteStep(compassUi.Data().route, 0).heading == Heading::UpRight,
                 "compass NE button authors absolute up-right");
     compassUi.SelectBeat(1);
-    auto chooseEast = ApplyEditorControls(compassUi, diagonalUi, Click(901, 267));
+    direction.placeHeading=Heading::Right;
+    auto chooseEast=ApplyEditorControls(compassUi,diagonalUi,direction);
     ok &= Check(chooseEast.changedChart &&
                 compassUi.SelectedTurn() &&
                 compassUi.SelectedTurn()->direction == Heading::Right &&
                 SampleRouteStep(compassUi.Data().route, 1).heading == Heading::Right,
                 "compass cardinal button supports diagonal-to-cardinal transitions");
     compassUi.SelectBeat(2);
-    ApplyEditorControls(compassUi, diagonalUi, Click(770, 207));
+    direction.placeHeading=Heading::UpLeft;
+    ApplyEditorControls(compassUi,diagonalUi,direction);
     ok &= Check(compassUi.SelectedTurn() &&
                 compassUi.SelectedTurn()->direction == Heading::UpLeft,
                 "compass button authors an absolute up-left heading");
     ApplyEditorControls(compassUi, diagonalUi, Click(625, 89));
-    ApplyEditorControls(compassUi, diagonalUi, Click(913, 384));
+    rotateStart.rotateStartHeading=1;
+    ApplyEditorControls(compassUi,diagonalUi,rotateStart);
     ok &= Check(compassUi.Data().route.initialHeading == Heading::DownRight,
                 "initial heading rotates only with the ROUTE start control");
 
@@ -875,15 +834,15 @@ int main() {
     // note, whether clicked or pressed using the game direction binding.
     ChartEditor reverseUi;
     EditorUiState reverseState;
-    const auto clickBack = ApplyEditorControls(
-        reverseUi, reverseState, Click(770, 267)); // L from default Right.
+    direction.placeHeading=Heading::Left;
+    const auto clickBack=ApplyEditorControls(reverseUi,reverseState,direction);
     ok &= Check(clickBack.changedChart && reverseUi.SelectedTurn() &&
                 reverseUi.SelectedTurn()->direction == Heading::Left &&
                 SampleRouteStep(reverseUi.Data().route, 0).heading == Heading::Left,
                 "direction pad authors a normal 180-degree note");
     reverseUi.SelectBeat(1);
-    const auto keyReverse = ApplyEditorControls(
-        reverseUi, reverseState, Click(901, 267));
+    direction.placeHeading=Heading::Right;
+    const auto keyReverse=ApplyEditorControls(reverseUi,reverseState,direction);
     ok &= Check(keyReverse.changedChart && reverseUi.SelectedTurn() &&
                 reverseUi.SelectedTurn()->direction == Heading::Right &&
                 SampleRouteStep(reverseUi.Data().route, 1).heading == Heading::Right,
@@ -896,8 +855,10 @@ int main() {
     snapChart.SelectBeat(5);
     snapChart.PutTurn(Heading::Left);
     const auto originalTime = snapChart.Data().route.turns.front().timeMs;
-    const auto half = ApplyEditorControls(snapChart, snapUi, Click(905, 30));
-    const auto third = ApplyEditorControls(snapChart, snapUi, Click(905, 30));
+    EditorControls finer;
+    finer.snapMore=true;
+    const auto half=ApplyEditorControls(snapChart,snapUi,finer);
+    const auto third=ApplyEditorControls(snapChart,snapUi,finer);
     ok &= Check(half.changedChart && third.changedChart &&
                 snapChart.Data().route.snapDivision == 3 &&
                 snapChart.Data().route.ticksPerBeat == 6 &&
@@ -905,7 +866,9 @@ int main() {
                 snapChart.Data().route.turns.front().timeMs == originalTime &&
                 snapUi.timelineZoomIndex == 3,
                 "MORE grid button reaches triplets without changing BPM, notes or zoom");
-    const auto coarser = ApplyEditorControls(snapChart, snapUi, Click(865, 30));
+    EditorControls less;
+    less.snapLess=true;
+    const auto coarser=ApplyEditorControls(snapChart,snapUi,less);
     ok &= Check(coarser.changedChart &&
                 snapChart.Data().route.snapDivision == 2 &&
                 snapChart.Data().route.turns.front().timeMs == originalTime,
@@ -942,43 +905,37 @@ int main() {
                 !undoUi.HasRange(),
                 "Ctrl+Y and Ctrl+Z share one selection cleanup path");
 
-    // A native RmlUi shell owns the legacy editor header and transport
-    // rectangles. It must NOT own the actual note pad or chart keyboard.
+    // Old chrome coordinates are inert; only canvas regions accept raw input.
     ChartEditor nativeChart;
     EditorUiState nativeState;
     auto legacyTab = Click(625, 89); // Legacy ROUTE/AUDIO header region.
-    legacyTab.nativeChrome = true;
     ApplyEditorControls(nativeChart, nativeState, legacyTab);
     ok &= Check(nativeState.tab == EditorTab::Route,
-                "native chrome disables legacy editor tab hitboxes");
+                "retired legacy editor tab hitboxes");
     auto legacyRate = Click(751, 498);
-    legacyRate.nativeChrome = true;
     const auto rateAction = ApplyEditorControls(
         nativeChart, nativeState, legacyRate);
     ok &= Check(!rateAction.changedChart && !rateAction.previewToggle &&
                 !rateAction.previewStop,
-                "native chrome disables legacy rate dropdown hitbox");
+                "retired legacy rate dropdown hitbox");
     auto nativeCompass = Click(901, 207);
-    nativeCompass.nativeChrome = true;
     const auto placed = ApplyEditorControls(nativeChart, nativeState,
                                             nativeCompass);
     ok &= Check(!placed.changedChart &&
                 !nativeChart.SelectedTurn(),
-                "native chrome forbids raylib compass hitbox; RmlUi owns placement");
+                "retired compass coordinates cannot place notes");
 
     // Native RmlUi controls send semantic commands. They cannot depend on
     // stale raylib mouse geometry and must retain the same chart history.
     ChartEditor semanticChart;
     EditorUiState semanticUi;
     EditorControls nativePlace;
-    nativePlace.nativeChrome = true;
     nativePlace.placeHeading = Heading::UpLeft;
     auto nativeResult = ApplyEditorControls(semanticChart, semanticUi, nativePlace);
     ok &= Check(nativeResult.changedChart && semanticChart.SelectedTurn() &&
                 semanticChart.SelectedTurn()->direction == Heading::UpLeft,
                 "native direction pad authors note through one chart model");
     EditorControls nativeTurn;
-    nativeTurn.nativeChrome = true;
     nativeTurn.rotateStartHeading = -1;
     const auto beforeHeading = semanticChart.Data().route.initialHeading;
     const auto rotated = ApplyEditorControls(semanticChart, semanticUi, nativeTurn);
@@ -1165,7 +1122,6 @@ int main() {
         const bool stageOnly = !staged.changedChart &&
             unsnappedUi.pendingExactPlacementTimeMs.has_value();
         EditorControls pad;
-        pad.nativeChrome = true;
         pad.placeHeading = heading;
         const auto committed = ApplyEditorControls(
             unsnapped, unsnappedUi, pad);

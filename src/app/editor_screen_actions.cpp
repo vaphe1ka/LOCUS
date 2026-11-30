@@ -31,14 +31,7 @@ bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
     }
     if (input.editor.difficultyTitle)
         context_.sets.CommitDifficultyTitle(*input.editor.difficultyTitle, now);
-    if (input.editor.attachAudio) {
-        context_.files.AttachAudio(now);
-        return false;
-    }
-    if (input.editor.selectDraft ||
-        (context_.ui.tab == EditorTab::Set && !input.editor.nativeChrome &&
-         input.editor.mouseClick && context_.sets.View().newDifficultyDraft &&
-         detail::Hit(detail::kSetupEnter, input.editor.mouse))) {
+    if (input.editor.selectDraft) {
         context_.sets.ClickDraft(now);
         return false;
     }
@@ -47,14 +40,9 @@ bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
         context_.sets.EnterChart(now);
         return false;
     }
-    // RmlUi SET commands are typed events and take precedence over the
-    // legacy pointer path. They are validated by the same domain controller.
+    // Resolve selected difficulty by stable identity, not a visible row.
     if (!input.editor.selectedDifficultyId.empty()) {
         context_.sets.SelectDifficultyId(input.editor.selectedDifficultyId);
-        return false;
-    }
-    if (input.editor.selectedDifficulty >= 0) {
-        context_.sets.FocusDifficulty(input.editor.selectedDifficulty);
         return false;
     }
     if (input.editor.setRequest) {
@@ -100,11 +88,8 @@ bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
     if (mayChangeTempo && uiAction.changedChart &&
         context_.session.TempoMap() != beforeTempo)
         context_.sets.SyncSongTiming(uiAction.historyOperation);
-    // ROUTE owns comparison selection; SET owns library tools; AUDIO has
-    // the editable Song Set preview start. Selection never edits chart data.
-    if (context_.ui.tab == EditorTab::Route ||
-        context_.ui.tab == EditorTab::Set ||
-        context_.ui.tab == EditorTab::Audio) {
+    // ROUTE owns comparison selection; SET owns shared timing and metadata.
+    {
         const bool mayEditTempo=input.editor.tempoValue.has_value() || input.editor.tempoAdd ||
             input.editor.tempoRemove;
         const auto beforeTempo=mayEditTempo ? context_.session.TempoMap()
@@ -115,7 +100,7 @@ bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
         if (context_.clock) now = context_.clock();
     }
 
-    switch (ChooseEditorCommand(input, uiAction)) {
+    switch (ChooseEditorCommand(input)) {
         case EditorFileCommand::NewDraft:
             context_.files.NewDraft();
             break;

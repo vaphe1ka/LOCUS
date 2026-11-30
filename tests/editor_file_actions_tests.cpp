@@ -255,7 +255,6 @@ int main() {
                     "SET opens a standalone difficulty only after dirty-draft confirmation");
         managedSet.Confirm(false, true);
         app::EditorControls preview;
-        preview.nativeChrome=true;
         preview.previewMsValue="750";
         managedSet.HandleControls(preview);
         ok &= Check(managedLibrary.Songs()[0].previewStartMs==750,
@@ -275,7 +274,6 @@ int main() {
         ui.tab = app::EditorTab::Set;
         ok &= Check(editor.SetSongDuration(10.0), "tempo edit has audio duration");
         app::EditorControls nativeTempo;
-        nativeTempo.nativeChrome=true;
         nativeTempo.tempoRow=0;
         nativeTempo.tempoBpm=true;
         nativeTempo.tempoValue="170.5";
@@ -297,7 +295,6 @@ int main() {
         managedSet.HandleControls(nativeTempo);
         editor.SelectBeat(4);
         app::EditorControls addTempo;
-        addTempo.nativeChrome=true;
         addTempo.tempoAdd=true;
         managedSet.HandleControls(addTempo);
         const auto& twoTempo = managedLibrary.Songs()[0].tempoMap;
@@ -314,7 +311,6 @@ int main() {
 
         ui.tab = app::EditorTab::Route;
         app::EditorControls clickCompare;
-        clickCompare.nativeChrome=true;
         clickCompare.compareAction=app::ComparePickerAction::Toggle;
         managedSet.HandleControls(clickCompare);
         ok &= Check(ui.comparisonPickerOpen,

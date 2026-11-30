@@ -440,7 +440,7 @@ void EditorSetController::HandleControls(const EditorControls& input) {
         HandleEditorComparisonControls(ui,FrameView(),input);
         return;
     }
-    if (ui.tab != EditorTab::Set && ui.tab != EditorTab::Audio) return;
+    if (ui.tab != EditorTab::Set) return;
     if (input.previewMsValue) {
         int parsed = 0;
         if (!ParseSongPreviewMs(*input.previewMsValue, parsed)) {

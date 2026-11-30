@@ -547,7 +547,6 @@ void NativeMenuUi::UpdateEditor(EditorUiState& ui, FrameInput& input,
     Activate(Page::Editor);
     // The document now fills the actual context. No per-widget resize
     // arithmetic or virtual-canvas offsets are written into RCSS.
-    input.editor.nativeChrome = true;
     editorPresenter_.BeginFrame(ui, input);
     editorPresenter_.Sync(ui, title, dirty, rate, playing, songTimeMs,
                           &draft, &settings, &setView);
@@ -577,7 +576,6 @@ void NativeMenuUi::UpdateEditor(EditorUiState& ui, FrameInput& input,
         // the clicked control or the canvas on the same gesture.
         const auto pointer = input.editor;
         input.editor = EditorControls{};
-        input.editor.nativeChrome=true;
         input.editor.textOwnsKeyboard=true;
         input.editor.mouse=pointer.mouse;
         input.editor.mouseClick = pointer.mouseClick;

@@ -297,7 +297,6 @@ int main() {
                 "cached view invalidates for parked title edits without catalog refresh");
 
     app::EditorControls compare;
-    compare.nativeChrome = true;
     compare.compareAction = app::ComparePickerAction::Toggle;
     sets.HandleControls(compare);
     compare.compareAction = app::ComparePickerAction::Select;

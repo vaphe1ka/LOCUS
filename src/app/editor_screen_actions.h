@@ -14,15 +14,15 @@ enum class EditorFileCommand {
     None, NewDraft, OpenChart, AttachAudio, Save, SaveAs, TestPlay
 };
 inline EditorFileCommand ChooseEditorCommand(
-    const FrameInput& input, const EditorUiAction& uiAction) noexcept {
+    const FrameInput& input) noexcept {
     if (input.editorNew) return EditorFileCommand::NewDraft;
     if (input.editorOpen) return EditorFileCommand::OpenChart;
-    if (input.chooseMusicPressed || uiAction.chooseAudio)
+    if (input.chooseMusicPressed || input.editor.attachAudio)
         return EditorFileCommand::AttachAudio;
     if (input.editorSave || input.editorSaveAs)
         return input.editorSaveAs
             ? EditorFileCommand::SaveAs : EditorFileCommand::Save;
-    if (input.editorTest || uiAction.testPlay)
+    if (input.editorTest)
         return EditorFileCommand::TestPlay;
     return EditorFileCommand::None;
 }

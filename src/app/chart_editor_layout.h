@@ -38,10 +38,6 @@ constexpr float kDragEdgeZone = 48.0f;
 constexpr float kBarRepeatDelay = 0.23f;
 constexpr float kBarRepeatInterval = 0.075f;
 constexpr float kBarRepeatFastInterval = 0.04f;
-constexpr Rectangle kSnapLess{846, 18, 37, 22};
-constexpr Rectangle kSnapMore{888, 18, 37, 22};
-constexpr Rectangle kZoomOut{846, 43, 37, 22};
-constexpr Rectangle kZoomIn{888, 43, 37, 22};
 constexpr int kSnapDivisions[9] = {1, 2, 3, 4, 6, 8, 12, 16, 24};
 
 inline float PixelsPerBeat(const EditorUiState& ui) {
@@ -175,38 +171,6 @@ inline std::optional<std::int64_t> TimelineNoteTimeAtX(
     return found;
 }
 
-constexpr Rectangle kTabSet{433, 69, 127, 37};
-constexpr Rectangle kTabRoute{567, 69, 145, 37};
-constexpr Rectangle kTabAudio{719, 69, 145, 37};
-constexpr Rectangle kEditorBack{52, 69, 99, 37};
-constexpr Rectangle kSong{361, 151, 268, 30};
-constexpr Rectangle kTest{0, 0, 0, 0};
-// Eight directions around DEL (center); positioned above the timeline.
-constexpr Rectangle DirectionPadBounds(int row, int col) noexcept {
-    return {748.0f + col * 63.0f, 181.0f + row * 60.0f, 58.0f, 55.0f};
-}
-inline std::optional<core::Heading> DirectionPadHeading(int row, int col) noexcept {
-    constexpr core::Heading values[9] = {
-        core::Heading::UpLeft, core::Heading::Up, core::Heading::UpRight,
-        core::Heading::Left, core::Heading::Up, core::Heading::Right,
-        core::Heading::DownLeft, core::Heading::Down, core::Heading::DownRight
-    };
-    if (row < 0 || row > 2 || col < 0 || col > 2 ||
-        (row == 1 && col == 1)) return std::nullopt;
-    return values[row * 3 + col];
-}
-// Live counts of physical direction presses in the full chart.
-// A diagonal increments its own pad plus both cardinal components.
-inline std::array<int,8> DirectionPressCounts(const core::Chart& chart) noexcept {
-    return core::CountDirectionPresses(chart);
-}
-
-// Vertical icon rail: clipboard/undo/redo remain keyboard-only.
-constexpr Rectangle kMirrorHorizontal{52, 181, 42, 42};
-constexpr Rectangle kMirrorVertical{52, 227, 42, 42};
-constexpr Rectangle kRotateCounterclockwise{52, 273, 42, 42};
-constexpr Rectangle kRotateClockwise{52, 319, 42, 42};
-constexpr Rectangle kRouteTest{52, 411, 42, 42};
 // Fixed legacy bounds remain for deterministic headless input fixtures. The native path supplies a slot.
 constexpr float kPreviewLeft = 106.0f;
 constexpr float kPreviewRight = 733.0f;
@@ -224,109 +188,6 @@ inline Rectangle ComparisonPreviewBounds(const EditorUiState& ui, int count, int
 inline Rectangle ComparisonPreviewBounds(int count, int index) noexcept {
     return SquarePreviewPane(kLegacyPreviewArea, count, index, kPreviewGap);
 }
-constexpr Rectangle kEditorSpeedMinus{852, 408, 36, 28};
-constexpr Rectangle kEditorSpeedPlus{894, 408, 36, 28};
-constexpr Rectangle kEditorPathMinus{852, 444, 36, 28};
-constexpr Rectangle kEditorPathPlus{894, 444, 36, 28};
-inline int EditorSpeedControlDelta(Vector2 point) noexcept {
-    return CheckCollisionPointRec(point, kEditorSpeedMinus) ? -1
-         : CheckCollisionPointRec(point, kEditorSpeedPlus) ? 1 : 0;
-}
-inline int EditorPathControlDelta(Vector2 point) noexcept {
-    return CheckCollisionPointRec(point, kEditorPathMinus) ? -1
-         : CheckCollisionPointRec(point, kEditorPathPlus) ? 1 : 0;
-}
-constexpr Rectangle kStartHeadingPrev{817, 367, 34, 35};
-constexpr Rectangle kStartHeadingValue{854, 367, 37, 35};
-constexpr Rectangle kStartHeadingNext{896, 367, 34, 35};
-constexpr Rectangle kSetupMetadataPanel{43,117,300,353};
-constexpr Rectangle kAudioTempoPanel{350,117,290,353};
-constexpr Rectangle kSetupDifficultyPanel{647,117,290,353};
-constexpr Rectangle kAudioMetaPanel = kAudioTempoPanel;
-// Retired standalone fields are not interactive; old enum cases are inert.
-constexpr Rectangle kBpm{-1, -1, 0, 0};
-constexpr Rectangle kOffset{-1, -1, 0, 0};
-constexpr Rectangle kTitle{658, 155, 268, 30};
-constexpr Rectangle kAudioPreviewMs{361, 209, 268, 30};
-constexpr Rectangle kSetupEnter{658, 192, 268, 31};
-constexpr Rectangle TempoOffsetCell(int row) noexcept {
-    return {361.0f, 281.0f + row * 28.0f, 105.0f, 25.0f};
-}
-constexpr Rectangle TempoBpmCell(int row) noexcept {
-    return {471.0f, 281.0f + row * 28.0f, 88.0f, 25.0f};
-}
-constexpr Rectangle TempoDeleteCell(int row) noexcept {
-    return {564.0f, 281.0f + row * 28.0f, 65.0f, 25.0f};
-}
-constexpr Rectangle kTempoAdd{361, 431, 268, 30};
-constexpr Rectangle kTempoTable{361, 281, 268, 140};
-// Song Set editor: metadata on the left, difficulties on the right.
-// These rectangles are shared by drawing, hit-testing and input ownership.
-constexpr Rectangle kSetTitleField{54, 155, 278, 30};
-constexpr Rectangle kSetArtistField{54, 200, 278, 30};
-constexpr Rectangle kSetMapperField{54, 245, 278, 30};
-constexpr Rectangle kSetTagsField{54, 290, 278, 30};
-constexpr Rectangle SetMetadataBounds(EditorSetField field) noexcept {
-    switch (field) {
-        case EditorSetField::Title: return kSetTitleField;
-        case EditorSetField::Artist: return kSetArtistField;
-        case EditorSetField::Mapper: return kSetMapperField;
-        case EditorSetField::Tags: return kSetTagsField;
-        case EditorSetField::None: return {0, 0, 0, 0};
-    }
-    return {0, 0, 0, 0};
-}
-inline EditorSetField ClickedSetMetadataField(Vector2 p) noexcept {
-    for (EditorSetField field : {EditorSetField::Title,
-                                 EditorSetField::Artist,
-                                 EditorSetField::Mapper,
-                                 EditorSetField::Tags})
-        if (CheckCollisionPointRec(p, SetMetadataBounds(field)))
-            return field;
-    return EditorSetField::None;
-}
-constexpr Rectangle kSetBackground{54, 333, 136, 30};
-constexpr Rectangle kSetRemoveBackground{196, 333, 136, 30};
-constexpr Rectangle kSetImport{54, 371, 136, 30};
-constexpr Rectangle kSetExport{196, 371, 136, 30};
-constexpr Rectangle kSetOpenFolder{54, 409, 136, 30};
-constexpr Rectangle kSetRestore{196, 409, 136, 30};
-constexpr Rectangle kSetNew{658, 229, 130, 28};
-constexpr Rectangle kSetDuplicate{796, 229, 130, 28};
-constexpr Rectangle kSetDeleteDifficulty{658, 431, 130, 30};
-constexpr Rectangle kSetDeleteSong{796, 431, 130, 30};
-constexpr Rectangle SetDifficultyRow(int row) noexcept {
-    return {658.0f, 264.0f + row * 32.0f, 268.0f, 29.0f};
-}
-inline EditorSetAction ClickedSetAction(Vector2 p) noexcept {
-    if (CheckCollisionPointRec(p, kSetOpenFolder)) return EditorSetAction::OpenFolder;
-    if (CheckCollisionPointRec(p, kSetBackground)) return EditorSetAction::AttachBackground;
-    if (CheckCollisionPointRec(p, kSetRemoveBackground)) return EditorSetAction::RemoveBackground;
-    if (CheckCollisionPointRec(p, kSetNew)) return EditorSetAction::NewDifficulty;
-    if (CheckCollisionPointRec(p, kSetDuplicate)) return EditorSetAction::Duplicate;
-    if (CheckCollisionPointRec(p, kSetImport)) return EditorSetAction::Import;
-    if (CheckCollisionPointRec(p, kSetExport)) return EditorSetAction::Export;
-    if (CheckCollisionPointRec(p, kSetDeleteDifficulty)) return EditorSetAction::DeleteDifficulty;
-    if (CheckCollisionPointRec(p, kSetDeleteSong)) return EditorSetAction::DeleteSongSet;
-    if (CheckCollisionPointRec(p, kSetRestore)) return EditorSetAction::Restore;
-    return EditorSetAction::None;
-}
-constexpr Rectangle kFieldHeadingPrev = kStartHeadingPrev;
-constexpr Rectangle kFieldHeading = kStartHeadingValue;
-constexpr Rectangle kFieldHeadingNext = kStartHeadingNext;
-
-// Absolute song milliseconds at the same fractional tick used by the route.
-// Fractional tick to absolute milliseconds for the fallback time readout.
-inline long long RouteTimeMs(const core::ChartEditor& draft, double activeTick) {
-    const auto& loaded = draft.Data();
-    const double tick = ViewBeat(draft, activeTick);
-    const double seconds = core::TempoSecondsAtTick(
-        loaded.route, loaded.offsetSeconds, tick);
-    return static_cast<long long>(std::llround(seconds * 1000.0));
-}
-
-constexpr double kSpeeds[5] = {1.0, 0.75, 0.5, 0.25, 0.1};
-
 // Conversion helpers for the fixed, song-wide timeline. This scale never
 // depends on note zoom, BPM, snap subdivision or the active difficulty.
 inline float SongOverviewX(double audioSeconds, double durationSeconds,
@@ -356,7 +217,5 @@ inline bool Hit(Rectangle bounds, Vector2 pos) {
     return HasLayoutArea(bounds) && CheckCollisionPointRec(pos, bounds);
 }
 
-// Navigation is an explicit workspace transition, not a tab hitbox.
-inline EditorTab ClickedTab(Vector2, EditorTab previous) { return previous; }
 
  } // namespace locus::app::detail
