@@ -44,6 +44,11 @@ private:
         std::vector<std::vector<std::optional<core::ChartDifficulty>>> values;
         std::size_t failed=0;
     };
+    struct Cached { Key key; Outcome result; };
+    // At most three retired successful publications, plus the active one.
+    std::vector<Cached> cache_;
+    void Retire(LibraryRatings& ratings);
+    bool Restore(const Key& key,LibraryRatings& ratings);
     std::optional<Key> desired_,running_,published_;
     std::shared_ptr<std::atomic<bool>> cancel_;
     std::future<Outcome> worker_;

@@ -397,6 +397,12 @@ int main() {
                     sparse.keyPresses==455 && stream.keyPresses==497 &&
                     sparse.overall>priorSparse && stream.overall>priorStream &&
                     stream.overall>sparse.overall*1.6,"reference patterns separate consistently across rates");
+        const auto sparseFast=CalculateChartDifficulty(sparseReference,0,nullptr,0,rate,DifficultyDetail::StarsOnly);
+        const auto streamFast=CalculateChartDifficulty(streamReference,0,nullptr,0,rate,DifficultyDetail::StarsOnly);
+        ok &= Check(sparseFast.overall==sparse.overall && streamFast.overall==stream.overall &&
+                    sparseFast.keyPresses==sparse.keyPresses && streamFast.notes==stream.notes &&
+                    streamFast.reading==0 && streamFast.speed==0,
+                    "stars-only PP path is identical without unused diagnostics");
         if (rate==1.0) ok &= Check(std::abs(sparse.overall-1.4955)<0.035 &&
             std::abs(stream.overall-2.6037)<0.035,"V5 supplied chart calibration anchors");
         priorSparse=sparse.overall; priorStream=stream.overall;

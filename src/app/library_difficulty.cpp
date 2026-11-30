@@ -1,5 +1,6 @@
 #include "app/library_difficulty.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <utility>
@@ -7,7 +8,8 @@
 namespace locus::app {
 
 DifficultyModifiers DifficultyModifiers::From(const core::PlayMods& mods) noexcept {
-    const auto flags=mods.flags & (core::ModBit(core::PlayMod::Mirror)|core::ModBit(core::PlayMod::Random));
+    // Reflection permutes the four keys and preserves every diagnostic.
+    const auto flags=mods.flags & core::ModBit(core::PlayMod::Random);
     return {mods.RatePercent(),flags,
         core::HasMod(flags,core::PlayMod::Random)?mods.randomSeed:0};
 }
@@ -44,6 +46,32 @@ LibraryDifficultyWorker::~LibraryDifficultyWorker() {
     if (cancel_) cancel_->store(true,std::memory_order_relaxed);
 }
 
+void LibraryDifficultyWorker::Retire(LibraryRatings& ratings) {
+    if (!published_ || !ratings.modified || ratings.failed || ratings.values.empty()) return;
+    try {
+        if (cache_.size()==3) cache_.erase(cache_.begin());
+        cache_.reserve(3); // Allocate before moving the currently displayed matrix.
+        cache_.push_back({*published_,{std::move(ratings.values),0}});
+    } catch (...) { /* A cache miss is harmless; rating publication is authoritative. */ }
+}
+
+bool LibraryDifficultyWorker::Restore(const Key& key,LibraryRatings& ratings) {
+    const auto found=std::find_if(cache_.begin(),cache_.end(),[&](const auto& entry) {
+        return entry.key==key;
+    });
+    if (found==cache_.end()) return false;
+    auto values=std::move(found->result.values);
+    cache_.erase(found);
+    Retire(ratings);
+    ratings.values=std::move(values);
+    ratings.failed=0;
+    ratings.modified=true;
+    ratings.pending=false;
+    published_=key;
+    ++ratings.generation;
+    return true;
+}
+
 bool LibraryDifficultyWorker::Sync(const SongLibrary& library,SongSelectUi& ui) {
     if (ui.modsOpen) return false;
     const auto modifiers=DifficultyModifiers::From(ui.mods);
@@ -58,6 +86,13 @@ bool LibraryDifficultyWorker::Sync(const SongLibrary& library,SongSelectUi& ui) 
         // arrives. Never retain indices across a catalog revision.
         const bool sameCatalog=ui.ratings.source==&library &&
             ui.ratings.catalogRevision==library.Revision();
+        if (!sameCatalog) {
+            cache_.clear();
+            published_.reset();
+        } else if (modifiers.IsBase()) {
+            Retire(ui.ratings);
+            published_.reset();
+        }
         if (!sameCatalog || modifiers.IsBase()) {
             ui.ratings.values.clear();
             ui.ratings.modified=false;
@@ -67,7 +102,10 @@ bool LibraryDifficultyWorker::Sync(const SongLibrary& library,SongSelectUi& ui) 
         ui.ratings.source=&library;
         ui.ratings.catalogRevision=library.Revision();
         ui.ratings.pending=!modifiers.IsBase();
-        published_.reset();
+        if (!modifiers.IsBase()) {
+            if (published_==key) ui.ratings.pending=false;
+            else Restore(key,ui.ratings);
+        }
     }
     if (worker_.valid() && worker_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
         Outcome outcome;
@@ -77,6 +115,7 @@ bool LibraryDifficultyWorker::Sync(const SongLibrary& library,SongSelectUi& ui) 
         running_.reset();
         cancel_.reset();
         if (valid && !modifiers.IsBase()) {
+            Retire(ui.ratings);
             ui.ratings.values=std::move(outcome.values);
             ui.ratings.failed=outcome.failed;
             ui.ratings.modified=true;
@@ -119,6 +158,7 @@ bool LibraryDifficultyWorker::Sync(const SongLibrary& library,SongSelectUi& ui) 
     } catch (...) {
         running_.reset();
         cancel_.reset();
+        Retire(ui.ratings);
         published_=key;
         ui.ratings.pending=false;
         ui.ratings.modified=true;

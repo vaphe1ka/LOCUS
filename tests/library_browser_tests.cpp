@@ -184,6 +184,15 @@ int main() {
         ok &= Check(!selected.ratings.pending && !selected.ratings.modified &&
                     selected.ratings.Find(library,0,0)->overall==demoNormal->overall,
                     "base ratings restore immediately");
+        selected.mods.SetRatePercent(50);
+        worker.Sync(library,selected);
+        ok &= Check(!selected.ratings.pending && selected.ratings.modified &&
+                    selected.ratings.failed==0,"return to a completed rate uses the bounded cache immediately");
+        const auto cachedGeneration=selected.ratings.generation;
+        selected.mods.Toggle(locus::core::PlayMod::Mirror);
+        worker.Sync(library,selected);
+        ok &= Check(!selected.ratings.pending && selected.ratings.generation==cachedGeneration,
+                    "Mirror uses the same physical and diagnostic rating cache key");
     }
 #ifdef LOCUS_TEST_NATIVE_PLAY
     ok &= TestNativePlayPresenter(library);

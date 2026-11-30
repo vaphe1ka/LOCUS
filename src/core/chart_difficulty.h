@@ -39,9 +39,11 @@ struct DifficultyTimeline {
 // Exact note timestamps win over ticks; only fallback notes use offsetSeconds.
 // Invalid/unsorted events are skipped without impacting the rest of the app.
 // Complexity: O(n log n), with bounded local geometry comparisons per note.
+// StarsOnly returns overall, notes and keyPresses; other fields stay zero.
+enum class DifficultyDetail { Full, StarsOnly };
 ChartDifficulty CalculateChartDifficulty(
     const Chart& chart, double offsetSeconds = 0.0,
     DifficultyTimeline* timeline = nullptr, double durationSeconds = 0.0,
-    double clockRate = 1.0);
+    double clockRate = 1.0, DifficultyDetail detail = DifficultyDetail::Full);
 
 } // namespace locus::core

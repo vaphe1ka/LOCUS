@@ -15,8 +15,8 @@ std::optional<PerformanceDifficulty> CalculatePerformanceDifficulty(
     const auto rate=ratePercent/100.0;
     // Mirror is a key permutation with invariant physical strain.
     const auto difficulty=HasMod(flags,PlayMod::Random)
-        ? CalculateChartDifficulty(TransformModChart(chart,flags,seed),offsetSeconds,nullptr,0.0,rate)
-        : CalculateChartDifficulty(chart,offsetSeconds,nullptr,0.0,rate);
+        ? CalculateChartDifficulty(TransformModChart(chart,flags,seed),offsetSeconds,nullptr,0.0,rate,DifficultyDetail::StarsOnly)
+        : CalculateChartDifficulty(chart,offsetSeconds,nullptr,0.0,rate,DifficultyDetail::StarsOnly);
     PerformanceDifficulty result{kChartDifficultyVersion,difficulty.overall,difficulty.keyPresses};
     if (!ValidPerformanceDifficulty(result)) return std::nullopt;
     return result;

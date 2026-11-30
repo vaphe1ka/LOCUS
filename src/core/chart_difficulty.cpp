@@ -130,8 +130,8 @@ double Aggregate(std::vector<double>& values) {
 
 class SectionPeaks {
 public:
-    SectionPeaks(DifficultyTimeline* timeline,double duration,double firstMs)
-        : timeline_(timeline), durationMs_(duration*1000.0), firstMs_(firstMs) {}
+    SectionPeaks(DifficultyTimeline* timeline,double duration,double firstMs,bool diagnostics)
+        : timeline_(timeline), durationMs_(duration*1000.0), firstMs_(firstMs), diagnostics_(diagnostics) {}
     void Add(double relativeMs,const Skills& sample) {
         const auto section=static_cast<std::int64_t>(std::floor(relativeMs/kSectionMs));
         if (section!=current_) {
@@ -141,7 +141,7 @@ public:
             combined_=0.0;
         }
         combined_=std::max(combined_,PhysicalNorm(sample));
-        for (std::size_t i=0;i<SkillCount;++i)
+        if (diagnostics_) for (std::size_t i=0;i<SkillCount;++i)
             peak_[i]=std::max(peak_[i],sample[i]);
     }
     struct Result { Skills skills{}; double combined=0.0; };
@@ -149,6 +149,7 @@ public:
         if (current_>=0) Flush();
         Result result;
         result.combined=Aggregate(combinedPeaks_);
+        if (!diagnostics_) return result;
         std::vector<double> values;
         values.reserve(peaks_.size());
         for (std::size_t i=0;i<SkillCount;++i) {
@@ -160,7 +161,7 @@ public:
     }
 private:
     void Flush() {
-        peaks_.push_back(peak_);
+        if (diagnostics_) peaks_.push_back(peak_);
         combinedPeaks_.push_back(combined_);
         if (!timeline_ || !std::isfinite(durationMs_) || durationMs_<=0) return;
         const double start=firstMs_+current_*kSectionMs;
@@ -178,6 +179,7 @@ private:
     DifficultyTimeline* timeline_;
     double durationMs_;
     double firstMs_;
+    bool diagnostics_;
     std::int64_t current_=-1;
     Skills peak_{};
     double combined_=0.0;
@@ -265,7 +267,8 @@ ChartDifficulty CalculateChartDifficulty(const Chart& chart,
                                          double offsetSeconds,
                                          DifficultyTimeline* timeline,
                                          double durationSeconds,
-                                         double clockRate) {
+                                         double clockRate, DifficultyDetail detail) {
+    const bool diagnostics=detail==DifficultyDetail::Full;
     if (timeline) *timeline={};
     ChartDifficulty result;
     if (!std::isfinite(chart.bpm) || chart.bpm <= 0.0 ||
@@ -295,7 +298,7 @@ ChartDifficulty CalculateChartDifficulty(const Chart& chart,
             continue;
         // Equivalent to the time-indexed gameplay trajectory, but invariant
         // under translation and independent of chart length or audio data.
-        if (lastTime != std::numeric_limits<std::int64_t>::min()) {
+        if (diagnostics && lastTime != std::numeric_limits<std::int64_t>::min()) {
             // Constant visual-reference units per real second. Neither the
             // authored grid nor any BPM segment affects path readability.
             const double distance = static_cast<double>(currentTime - lastTime)
@@ -322,14 +325,14 @@ ChartDifficulty CalculateChartDifficulty(const Chart& chart,
 
     InputStrain input;
     SectionPeaks peaks(timeline,durationSeconds / clockRate,
-                       static_cast<double>(firstTime) / clockRate);
+                       static_cast<double>(firstTime) / clockRate,diagnostics);
     // Geometry is a separate editor diagnostic. It is deliberately absent
     // from the input strain calculation and final rating.
     for (std::size_t i = 0; i < n; ++i) {
         Note& cur = notes[i];
         const Note* prev = i ? &notes[i-1] : nullptr;
         peaks.Add(cur.timeMs, input.Add(cur, prev));
-        if (!prev) continue;
+        if (!diagnostics || !prev) continue;
         const double dt = (cur.timeMs - prev->timeMs) / 1000.0;
         result.activeSeconds += std::min(1.5, dt);
         const int angle = std::abs(HeadingIndex(cur.heading) - HeadingIndex(prev->heading));
@@ -346,6 +349,8 @@ ChartDifficulty CalculateChartDifficulty(const Chart& chart,
         cur.reading += std::min(1.9, clutter) + (eighths == 4 ? 0.40 : 0.0);
     }
     const auto physical=peaks.Finish();
+    result.overall=Nonnegative(1.8*std::pow(physical.combined,0.85));
+    if (!diagnostics) return result;
     const auto& skills=physical.skills;
     result.speed = skills[Speed];
     result.fingerStrain = skills[Finger];
@@ -384,9 +389,6 @@ ChartDifficulty CalculateChartDifficulty(const Chart& chart,
     result.peak = Nonnegative(0.58 * (0.75 * Percentile(keyRates, 0.99) +
         0.25 * result.keysPerSecondPeak - 1.0));
 
-    // All weighted skills are physical input skills. A geometric crossing
-    // cannot raise the rating independently of the actual key sequence.
-    result.overall=Nonnegative(1.8*std::pow(physical.combined,0.85));
     return result;
 }
 
