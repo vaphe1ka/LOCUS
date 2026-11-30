@@ -1100,6 +1100,9 @@ int main(int argc, char** argv) {
             "manual coefficient is not clamped to slider");
         global.Change(number,"nan");
         ok &= Check(!global.TakeTaikoEdit(),"nonfinite input rejected");
+        global.Click(approve);
+        ok &= Check(global.TakeChoice()==ConfirmationChoice::None &&
+            context->GetFocusElement()==number,"invalid coefficient blocks approval");
         importView.taiko->style=TaikoStyle::Flow;
         importView.taiko->variation=TaikoVariation::Literal;
         importView.taiko->grid=TaikoGrid::HalfSpeed;

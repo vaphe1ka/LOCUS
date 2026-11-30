@@ -58,10 +58,9 @@ public:
             else activeRates_|=bit;
             if (value==0.) forbiddenRates_|=bit;
             else forbiddenRates_&=~bit;
-            // Relative occurrence preference, not a percent quota. Zero is
-            // also enforced by final strict validation; this finite cost
-            // keeps ordinary candidate search viable before constrained repair.
-            eventCosts_[event]=value==0. ? 10000. : -3.*std::log(value);
+            // Zero is a separate lexicographic constraint, not a large
+            // arbitrary penalty that could be outweighed by other settings.
+            eventCosts_[event]=value==0. ? 0. : -3.*std::log(value);
         }
     }
     bool operator==(const TaikoWeights& other) const { return values_==other.values_; }

@@ -14,7 +14,8 @@ inline constexpr double kPlayabilityWeight=TaikoWeights::Default(TaikoWeight::Co
 
 // Musical evidence is a reward, not a compulsory chord or a timing gate.
 inline double AccentReward(bool strong,double attack,double median,bool flow) noexcept {
-    return (strong ? 4.5 : 0.0)+(flow ? 0.0 : 4.0*std::max(0.0,attack-median));
+    return (strong ? TaikoWeights::Default(TaikoWeight::StrongHits) : 0.0)+
+        (flow ? 0.0 : TaikoWeights::Default(TaikoWeight::AudioAttacks)*std::max(0.0,attack-median));
 }
 
 // A modest tie-break between adjacent big hits. The source beat and bar
@@ -146,8 +147,8 @@ struct ReadingState {
         }
         // Predictability helps both sources of ambiguity, but cannot erase
         // either. Clutter saturates so it cannot dominate the whole score.
-        const double geometry=2.0*clutter/(1.0+clutter);
-        return (transition+w[TaikoWeight::Overlap]*geometry)*(1.0-.4*predictability);
+        const double geometry=w.Value(TaikoWeight::Overlap)*clutter/(1.0+clutter);
+        return (transition+geometry)*(1.0-.4*predictability);
     }
 
 private:

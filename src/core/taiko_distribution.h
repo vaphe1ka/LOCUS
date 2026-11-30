@@ -16,6 +16,7 @@ constexpr unsigned EventBit(PatternEvent event) noexcept {
 struct PatternHistory {
     std::array<Heading,3> previous{};
     std::size_t count=0;
+    unsigned violations=0;
 
     unsigned Events(Heading current) const noexcept {
         unsigned mask=IsDiagonal(current) ? EventBit(PatternEvent::Diagonal) : 0;
@@ -49,7 +50,10 @@ struct PatternHistory {
         Push(h);
         double cost=0;
         for (int i=0;i<TaikoWeights::rateCount;++i)
-            if (mask&(1u<<i)) cost+=weights.EventCost(i);
+            if (mask&(1u<<i)) {
+                cost+=weights.EventCost(i);
+                violations+=bool(weights.ForbiddenEvents()&(1u<<i));
+            }
         return cost;
     }
     bool operator==(const PatternHistory& o) const noexcept {

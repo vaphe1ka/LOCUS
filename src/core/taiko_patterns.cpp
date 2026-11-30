@@ -15,6 +15,7 @@
 #include <limits>
 #include <map>
 #include <functional>
+#include <utility>
 
 namespace locus::core {
 
@@ -339,7 +340,7 @@ struct Hands {
         const auto& w=*weights;
         double cost=w[W::Coordination]*1.25*input_strain::CoordinationImpulse(keys,previous,dt);
         if (style==TaikoStyle::Musical)
-            cost+=w[W::Recovery]*.85*coordination.Add(previous,keys,dt);
+            cost+=w.Value(W::Recovery)*coordination.Add(previous,keys,dt);
         for (int k=0;k<4;++k) {
             if (!(keys & (1u<<k))) continue;
             if (count[k]) {
@@ -354,7 +355,7 @@ struct Hands {
             last[k]=ms;
         }
         if (previous && ((keys|previous)<=3 || ((keys|previous)&3)==0))
-            cost+=w[W::HandAlternation]*.45*.125/(dt+.025);
+            cost+=w.Value(W::HandAlternation)*.125/(dt+.025);
         previous=keys;
         lastTime=ms;
         return cost;
@@ -381,6 +382,20 @@ struct Choice {
     Hands hands;
 };
 
+// Primary objective: satisfy the explicit restrictions. Secondary objective:
+// optimize music, input and reading costs. No coefficient can buy a violation.
+using SearchRank=std::pair<unsigned,double>;
+SearchRank Rank(const Hands& hands,double cost) {
+    return {hands.patterns.violations,cost};
+}
+SearchRank ChoiceRank(const Choice& choice) {
+    return std::isfinite(choice.cost) ? Rank(choice.hands,choice.cost) :
+        SearchRank{std::numeric_limits<unsigned>::max(),choice.cost};
+}
+bool BetterChoice(const Choice& a,const Choice& b) {
+    return ChoiceRank(a)<ChoiceRank(b);
+}
+
 double NoteCost(H h,const Phrase& phrase,std::size_t j,
                 const std::vector<TaikoHit>& hits,Hands& hands,TaikoStyle style) {
     const auto i=phrase.begin+j;
@@ -394,7 +409,7 @@ double NoteCost(H h,const Phrase& phrase,std::size_t j,
             std::numeric_limits<double>::infinity();
         cost+=phrase.weights[W::Coordination]*taiko::ChordContext(before,after);
     }
-    cost*=phrase.weights[W::Comfort]*taiko::kPlayabilityWeight;
+    cost*=phrase.weights.Value(W::Comfort);
     if (!IsDiagonal(h)) cost+=phrase.accent[j];
     if (phrase.weights.HasDistribution()) cost+=hands.patterns.Add(h,phrase.weights);
     return cost;
@@ -416,8 +431,8 @@ struct ArticulationState {
     std::array<H,maxPhrase> played{};
     double cost=0;
 };
-double ArticulationRank(const ArticulationState& s) {
-    return s.cost+.42*s.hands.Imbalance();
+SearchRank ArticulationRank(const ArticulationState& s) {
+    return Rank(s.hands,s.cost+.42*s.hands.Imbalance());
 }
 
 void Consider(const Shape& base,int symmetry,const Phrase& phrase,
@@ -430,7 +445,7 @@ void Consider(const Shape& base,int symmetry,const Phrase& phrase,
         auto hands=entering;
         const double performed=EvaluatePlayed(skeleton,phrase,hits,hands,style);
         const double cost=prior+performed+.42*hands.Imbalance();
-        if (cost<best.cost) {
+        if (Rank(hands,cost)<ChoiceRank(best)) {
             best.cost=cost;
             best.prior=prior;
             best.hands=hands;
@@ -452,7 +467,7 @@ void Consider(const Shape& base,int symmetry,const Phrase& phrase,
                 const H h=RotateHeading(skeleton[j],k==0 ? 0 : k==1 ? 1 : -1);
                 state.played[j]=h;
                 state.cost+=NoteCost(h,phrase,j,hits,state.hands,style);
-                const double rank=ArticulationRank(state);
+                const auto rank=ArticulationRank(state);
                 std::size_t pos=0;
                 while (pos<n && ArticulationRank(next[pos])<=rank) ++pos;
                 if (pos==articulationWidth) continue;
@@ -465,8 +480,8 @@ void Consider(const Shape& base,int symmetry,const Phrase& phrase,
         beam.swap(next);
     }
     const auto& chosen=beam[0];
-    const double cost=prior+ArticulationRank(chosen);
-    if (cost>=best.cost) return;
+    const double cost=prior+ArticulationRank(chosen).second;
+    if (Rank(chosen.hands,cost)>=ChoiceRank(best)) return;
     best.cost=cost;
     best.prior=prior;
     best.hands=chosen.hands;
@@ -488,9 +503,9 @@ bool EquivalentSkeleton(const Choice& a,const Choice& b) {
     return false;
 }
 void OfferChoice(Choice candidate,Choice& best,std::vector<Choice>* alternatives) {
-    if (candidate.cost<best.cost) best=candidate;
+    if (BetterChoice(candidate,best)) best=candidate;
     if (alternatives)
-        taiko::RetainCandidate(*alternatives,std::move(candidate),familyWidth,EquivalentSkeleton);
+        taiko::RetainCandidate(*alternatives,std::move(candidate),familyWidth,EquivalentSkeleton,BetterChoice);
 }
 
 double GestureCost(const Shape& base,Gesture g,const Phrase& p,const std::vector<TaikoHit>& hits,
@@ -511,7 +526,7 @@ double GestureCost(const Shape& base,Gesture g,const Phrase& p,const std::vector
     double articulation=0;
     for (std::size_t j=1;j<base.size();++j)
         if (p.echoSecond[j] && base[j]==base[j-1]) articulation+=3.0;
-    return monotone+.75*p.weights[W::Comfort]*taiko::kPlayabilityWeight*speedCost-MusicalFit(g,p,style)*base.size()
+    return monotone+.75*p.weights.Value(W::Comfort)*speedCost-MusicalFit(g,p,style)*base.size()
         -(style==TaikoStyle::Musical ? p.weights[W::Echo]*articulation : 0);
 }
 
@@ -628,7 +643,7 @@ void ConsiderComposition(const Phrase& p,const TaikoBeatmap& map,const TaikoAudi
             taiko::RetainCandidate(prefixes,std::move(candidate),prefixWidth,
                 [](const Choice& a,const Choice& b) {
                     return a.skeleton==b.skeleton && a.played==b.played;
-                });
+                },BetterChoice);
         }
         for (const auto& prefix:prefixes) {
             // Imbalance is a terminal term, not a charge for each fragment.
@@ -646,7 +661,7 @@ void ConsiderComposition(const Phrase& p,const TaikoBeatmap& map,const TaikoAudi
                              prior+inheritance,suffix);
                 }
             }
-            if (!alternatives && suffix.cost>=best.cost) continue;
+            if (!alternatives && !BetterChoice(suffix,best)) continue;
             // The suffix prior includes the evaluated prefix. Remove that
             // physical cost before storing the combined musical prior:
             // the chart-wide search will evaluate both parts again.
@@ -773,8 +788,8 @@ struct BeamTrace {
     std::uint8_t parent=0, variant=0;
 };
 
-double BeamRank(const BeamState& state,double balanceWeight) {
-    return state.cost+balanceWeight*state.hands.Imbalance();
+SearchRank BeamRank(const BeamState& state,double balanceWeight) {
+    return Rank(state.hands,state.cost+balanceWeight*state.hands.Imbalance());
 }
 
 bool SameFuture(const Hands& a,const Hands& b) {

@@ -13,6 +13,7 @@ public:
         document_=document;
         built_=false;
         syncing_=false;
+        invalid_.fill(false);
     }
     void Sync(const ConfirmationView& view,const ConfirmationView& previous) {
         if (!document_) return;
@@ -23,7 +24,10 @@ public:
         element("confirmation-panel")->SetClass("taiko",view.taiko.has_value());
         form->SetProperty("display",view.taiko ? "block" : "none");
         if (view.taiko) {
-            if (!previous.taiko) form->SetScrollTop(0);
+            if (!previous.taiko) {
+                form->SetScrollTop(0);
+                invalid_.fill(false);
+            }
             const auto& options=*view.taiko;
             const bool weighted=options.style!=core::TaikoStyle::Classic;
             UpdateRmlText(element("taiko-style"),view.styleLabel);
@@ -56,14 +60,44 @@ public:
                     if (slider->GetAttribute<int>("value",-1)!=position)
                         slider->SetAttribute("value",position);
                     auto* field=row->GetChild(2);
-                    if (document_->GetContext()->GetFocusElement()!=field)
+                    if (!sameStyle || document_->GetContext()->GetFocusElement()!=field) {
+                        invalid_[i]=false;
+                        field->SetClass("invalid",false);
                         field->SetAttribute("value",FormatTaikoValue(value));
+                    }
                 }
             }
         }
+        // A collapsed/hidden editor cannot keep an invalid pending text value.
+        // On reopening, Sync restores the last accepted coefficient.
+        if (!view.taiko || !view.expanded) invalid_.fill(false);
         syncing_=false;
     }
-    std::optional<TaikoEdit> Change(Rml::Element* target,const std::string& value,const ConfirmationView& view) const {
+    bool CanApprove(const ConfirmationView& view) const {
+        if (!document_ || !view.taiko || !view.expanded) return true;
+        for (int i=0;i<core::TaikoWeights::count;++i) {
+            if (!invalid_[i] || !HasTaikoControl(view.taiko->style,i)) continue;
+            if (auto* field=document_->GetElementById("number-"+std::to_string(i))) {
+                field->Focus();
+                field->ScrollIntoView({Rml::ScrollAlignment::Nearest});
+            }
+            return false;
+        }
+        return true;
+    }
+    void ResetFields() {
+        if (!document_ || !built_) return;
+        syncing_=true;
+        for (const auto& control:kTaikoControls) {
+            const auto i=static_cast<int>(control.key);
+            auto* field=document_->GetElementById("number-"+std::to_string(i));
+            field->SetClass("invalid",false);
+            field->SetAttribute("value",FormatTaikoValue(core::TaikoWeights::Default(control.key)));
+        }
+        invalid_.fill(false);
+        syncing_=false;
+    }
+    std::optional<TaikoEdit> Change(Rml::Element* target,const std::string& value,const ConfirmationView& view) {
         if (syncing_ || !target || !view.taiko || !view.expanded) return {};
         const int i=target->GetAttribute<int>("data-weight",-1);
         if (!HasTaikoControl(view.taiko->style,i)) return {};
@@ -71,6 +105,7 @@ public:
         // but do not apply the manual field's 1000-unit bound to raw ticks.
         const auto parsed=ParseTaikoValue(value);
         const bool manual=target->HasAttribute("data-weight-text");
+        if (manual) invalid_[i]=!parsed;
         target->SetClass("invalid",!parsed);
         if (!parsed) return {};
         return TaikoEdit{TaikoEditKind::Weight,i,manual ? *parsed : *parsed/100.};
@@ -97,5 +132,6 @@ private:
     }
     Rml::ElementDocument* document_=nullptr;
     bool built_=false,syncing_=false;
+    std::array<bool,core::TaikoWeights::count> invalid_{};
 };
 }

@@ -109,6 +109,9 @@ void PatternDistribution() {
     Check(w.EventCost(static_cast<int>(PatternEvent::Jack))<0.);
     w.Set(TaikoWeight::RateJacks,0.);
     Check(w.ForbiddenEvents()&EventBit(PatternEvent::Jack));
+    PatternHistory banned;
+    banned.Add(H::Up,w); banned.Add(H::Up,w);
+    Check(banned.violations==1 && w.EventCost(static_cast<int>(PatternEvent::Jack))==0.);
     w.Set(TaikoWeight::RateJacks,1.);
     Check(!w.HasDistribution() && !w.ForbiddenEvents());
     TaikoBeatmap map;

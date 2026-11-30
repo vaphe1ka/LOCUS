@@ -1072,6 +1072,8 @@ ConfirmationChoice NativeMenuUi::UpdateConfirmation(const ConfirmationView& view
         !numberFocused && IsKeyPressed(KEY_Y),(!numberFocused && IsKeyPressed(KEY_N))||IsKeyPressed(KEY_ESCAPE));
     const auto pointer = confirmation_.TakeChoice();
     confirmationContext_->Update();
+    if (keyboard==ConfirmationChoice::Approve && !confirmation_.CanApprove())
+        return ConfirmationChoice::None;
     return keyboard != ConfirmationChoice::None ? keyboard : pointer;
 }
 

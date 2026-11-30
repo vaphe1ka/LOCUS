@@ -80,11 +80,16 @@ public:
             if (action=="grid") edit_=TaikoEdit{TaikoEditKind::Grid};
             if (action=="repeat" && !view_.repeatLabel.empty()) edit_=TaikoEdit{TaikoEditKind::Repeat};
             if (action=="expand" && view_.taiko->style!=core::TaikoStyle::Classic) edit_=TaikoEdit{TaikoEditKind::Expand};
-            if (action=="reset") edit_=TaikoEdit{TaikoEditKind::Reset};
+            if (action=="reset") {
+                tuning_.ResetFields();
+                edit_=TaikoEdit{TaikoEditKind::Reset};
+            }
         }
         const auto choice = ChooseConfirmation(view_,action=="save",action=="approve",action=="cancel");
+        if (choice==ConfirmationChoice::Approve && !CanApprove()) return;
         if (choice != ConfirmationChoice::None) choice_ = choice;
     }
+    bool CanApprove() const { return tuning_.CanApprove(view_); }
     void Change(Rml::Element* target,const std::string& value) {
         if (auto edit=tuning_.Change(target,value,view_)) edit_=edit;
     }
