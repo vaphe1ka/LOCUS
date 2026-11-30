@@ -48,6 +48,7 @@ public:
     bool EditorAvailable() const noexcept { return editorDocument_ != nullptr; }
     bool ResultsAvailable() const noexcept { return resultsDocument_ != nullptr; }
     bool SkinAvailable() const noexcept { return skinDocument_ != nullptr; }
+    bool ShowingScreen(Screen screen) const noexcept;
     bool ShowingHome() const noexcept;
     bool ShowingPlay() const noexcept;
     bool ShowingSettings() const noexcept;

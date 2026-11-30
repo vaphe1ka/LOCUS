@@ -1,16 +1,11 @@
-#include "app/editor_confirmation.h"
 #include "app/app_frame_renderer.h"
 #include "app/spectator_timeline.h"
 #include "core/utf8.h"
-#include "app/app_quit_dialog_layout.h"
-#include "app/editor_save_modal_layout.h"
 #include "app/play_modal_layout.h"
 #include "app/ui_button.h"
 #include "app/screen_action_buttons.h"
 #include "app/viewport.h"
-#ifdef LOCUS_WITH_RMLUI
 #include "app/native_menu_ui.h"
-#endif
 
 #include <algorithm>
 #include <cstdlib>
@@ -22,7 +17,6 @@ namespace locus::app {
 namespace {
 constexpr int kWindowWidth = 960;
 constexpr int kWindowHeight = 540;
-constexpr Color kBackground = {21, 23, 33, 255};
 }
 
 // The installed Windows UI font is read from the OS, not bundled or redistributed.
@@ -69,65 +63,6 @@ static void DrawTextLabel(Font font, const char* message, Vector2 position,
     DrawTextEx(font, message, position, size, 1.0f, color);
 }
 
-// Shared virtual hitboxes for the global quit modal. Keeping them outside
-// the screen controller means pressing X from any screen is handled alike.
-// Geometry shared with the input side via app_quit_dialog_layout.h.
-
-static void DrawQuitConfirmation(Font font, const AppState& state,
-                          const locus::core::ChartEditor& editor,
-                          const locus::app::EditorUiState& editorUi,
-                          const locus::app::SkinUi& skinUi,
-                          bool anyEditorDirty) {
-    if (!state.quitConfirmation) return;
-    // The outer application does not terminate until a second explicit
-    // action. Reassure users about unsaved edits before they choose.
-    DrawRectangle(0, 0, kWindowWidth, kWindowHeight, Color{7, 11, 19, 220});
-    const bool canSave = anyEditorDirty;
-    const bool dirtySkin = state.screen == Screen::Skin &&
-        (skinUi.dirty || skinUi.editingName ||
-         skinUi.editingNumberRow >= 0 || skinUi.editingHex);
-    const Rectangle card{177.0f, 146.0f, 606.0f,
-                         canSave ? 302.0f : 264.0f};
-    DrawRectangleRounded(card, 0.085f, 10, Color{34, 42, 59, 255});
-    DrawRectangleRoundedLinesEx(card, 0.085f, 10, 2.0f,
-                                Color{214, 183, 127, 255});
-    DrawTextLabel(font, "EXIT LOCUS?", {309.0f, 177.0f}, 36.0f,
-                  Color{246, 233, 211, 255});
-    DrawTextLabel(font, "This will close the game.", {307.0f, 236.0f},
-                  21.0f, Color{216, 227, 234, 255});
-    if (anyEditorDirty || (state.screen == Screen::Editor &&
-        (editor.Dirty() || editorUi.EditingText()))) {
-        DrawTextLabel(font, dirtySkin
-                          ? "UNSAVED CHART AND SKIN CHANGES WILL BE LOST"
-                          : "UNSAVED CHART CHANGES WILL BE LOST",
-                      {dirtySkin ? 224.0f : 266.0f, 272.0f}, 17.0f,
-                      Color{251, 188, 164, 255});
-    } else if (dirtySkin)
-        DrawTextLabel(font, "UNSAVED SKIN CHANGES WILL BE LOST",
-                      {273.0f, 272.0f}, 17.0f,
-                      Color{251, 188, 164, 255});
-    DrawUiButton(font, kQuitConfirmButton, "Y / QUIT",
-                 MenuButtonStyle({241, 158, 156, 255}));
-    DrawUiButton(font, kQuitCancelButton, "N / STAY",
-                 MenuButtonStyle({130, 226, 215, 255}));
-    if (canSave && !dirtySkin)
-        DrawUiButton(font, kEditorQuitSaveButton, "S / SAVE CHARTS + QUIT",
-                     MenuButtonStyle({130, 226, 215, 255}));
-    else if (canSave && dirtySkin)
-        DrawTextLabel(font, "CANCEL QUIT AND SAVE THE SKIN FIRST",
-                      {304.0f, 396.0f}, 15.0f,
-                      Color{252, 195, 165, 255});
-    else
-        DrawTextLabel(font, "ESC ALSO CANCELS", {394.0f, 394.0f}, 13.0f,
-                      Color{170, 189, 205, 255});
-}
-
-static void DrawHomeScreen(Font font, const std::string& message,
-                           const HomeMenuUi& homeUi,
-                           const HomeBrandAssets& homeBrand, double now) {
-    DrawMainMenu(font, message, homeUi, homeBrand, now);
-}
-
 static void DrawLocalMusicScreen(Font font, const locus::app::LocalMusic& song,
                           double now, const std::string& musicError) {
     DrawTextLabel(font, song.DisplayName().c_str(), Vector2{89.0f, 187.0f},
@@ -172,34 +107,16 @@ static void DrawLocalMusicScreen(Font font, const locus::app::LocalMusic& song,
 }
 
 void RenderFrame(const AppState& state, bool debugScreens, Font font,
-                 const locus::core::Chart& demo,
-                 const GameplayView& gameplay,
-                 PathRibbonWorkspace& ribbon,
-                 const locus::app::LocalMusic& localSong,
-                 const locus::core::ChartEditor& editor,
-                 const locus::app::EditorUiState& editorUi,
-                 const EditorRenderClock& editorClock,
-                 const std::string& editorStatus, EditorPending editorPending,
-                 const locus::app::EditorSetView& editorSetView,
-                 const locus::app::EditorComparisonFrame& comparisons,
-                 const locus::app::EditorSetRequest* editorSetPending,
-                 const std::filesystem::path& editorClosePending,
-                 bool anyEditorDirty,
+                 const GameplayView& gameplay, PathRibbonWorkspace& ribbon,
+                 const LocalMusic& localSong, const core::ChartEditor& editor,
+                 const EditorUiState& editorUi, const EditorRenderClock& editorClock,
+                 const std::string& editorStatus, const EditorSetView& editorSetView,
+                 const EditorComparisonFrame& comparisons,
                  const std::string& musicError, double now,
-                  const locus::app::SongLibrary& library,
-                  const HomeMenuUi& homeUi,
-                  const HomeBrandAssets& homeBrand,
-                  const locus::app::SongSelectUi& libraryUi,
-                  const locus::app::GameSettings& settings,
-                  const locus::app::SettingsUi& settingsUi,
-                  const locus::app::Skin& draftSkin,
-                  const locus::app::SkinUi& skinUi,
-                  const std::string& menuStatus,
-                  float screenFadeOpacity,
-                  const ImageAssetTexture* background,
-                  const RunResult* displayedResult,
-                  bool historicalResult,
-                  NativeMenuUi* nativeMenu) {
+                 const HomeBrandAssets& homeBrand, const GameSettings& settings,
+                 const Skin& draftSkin, const SkinUi& skinUi,
+                 float screenFadeOpacity, const ImageAssetTexture* background,
+                 bool historicalResult, NativeMenuUi& nativeMenu) {
     BeginDrawing();
     ClearBackground(state.screen == Screen::Play
                         ? gameplay.skin.background
@@ -227,60 +144,16 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
         background->DrawCover(GetScreenWidth(), GetScreenHeight(), veil);
     }
 
-    // Menus/editor retain their original 960x540 16:9 virtual viewport.
-    // Gameplay instead scales its 540x540 playfield to the actual window
-    // height, even when the window is not 16:9 (landscape assumption).
-    // For portrait windows, width limits the square so no side disappears.
+    // Only custom canvases use a raylib camera. Native menus use the
+    // full RmlUi context. Gameplay scales its square to the window height.
     const auto transform = state.screen == Screen::Play
         ? locus::app::ViewportTransform::Gameplay(GetScreenWidth(), GetScreenHeight())
         : locus::app::ViewportTransform::Menu(GetScreenWidth(), GetScreenHeight());
     const Camera2D camera = transform.Camera();
     BeginMode2D(camera);
-    const bool nativeConfirmation =
-#ifdef LOCUS_WITH_RMLUI
-        nativeMenu && nativeMenu->ShowingConfirmation();
-#else
-        false;
-#endif
+    const bool nativePage = nativeMenu.ShowingScreen(state.screen);
 
-    if (state.screen == Screen::Home) {
-#ifdef LOCUS_WITH_RMLUI
-        if (!nativeMenu || !nativeMenu->HomeAvailable() ||
-            !nativeMenu->ShowingHome() || (state.quitConfirmation && !nativeConfirmation))
-#endif
-            DrawHomeScreen(font, menuStatus, homeUi, homeBrand, now);
-    } else if (state.screen == Screen::Online) {
-        // Online is available only through the native document. During
-        // the transition or a missing document, render a neutral surface.
-#ifdef LOCUS_WITH_RMLUI
-        if(!nativeMenu||!nativeMenu->ShowingOnline()||(state.quitConfirmation&&!nativeConfirmation))
-#endif
-            DrawTextEx(font,"ONLINE MAPS",{24,24},20,0.5f,Color{200,205,225,255});
-    } else if (state.screen == Screen::Profile) {
-#ifdef LOCUS_WITH_RMLUI
-        if (!nativeMenu || !nativeMenu->ProfileAvailable() ||
-            !nativeMenu->ShowingProfile() || (state.quitConfirmation && !nativeConfirmation))
-#endif
-            DrawPlayerProfile(font,homeUi.profile);
-    } else if (state.screen == Screen::SongSelect) {
-#ifdef LOCUS_WITH_RMLUI
-        if (!nativeMenu || !nativeMenu->Available() ||
-            !nativeMenu->ShowingPlay())
-#endif
-            locus::app::DrawSongSelectMenu(font, library, libraryUi);
-    } else if (state.screen == Screen::Skin) {
-#ifdef LOCUS_WITH_RMLUI
-        if (!nativeMenu || !nativeMenu->SkinAvailable() ||
-            !nativeMenu->ShowingSkin() || (state.quitConfirmation && !nativeConfirmation))
-#endif
-            locus::app::DrawSkinMenu(font, draftSkin, skinUi);
-    } else if (state.screen == Screen::Settings) {
-#ifdef LOCUS_WITH_RMLUI
-        if (!nativeMenu || !nativeMenu->SettingsAvailable() ||
-            !nativeMenu->ShowingSettings() || (state.quitConfirmation && !nativeConfirmation))
-#endif
-            locus::app::DrawSettingsMenu(font, settings, settingsUi);
-    } else if (state.screen == Screen::Listen) {
+    if (state.screen == Screen::Listen) {
         DrawLocalMusicScreen(font, localSong, now, musicError);
     } else if (state.screen == Screen::Play) {
         DrawPlayGrid(font,gameplay,now,&ribbon);
@@ -344,33 +217,10 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
             const auto width=MeasureTextEx(font,hint,11,0.5f).x;
             DrawTextEx(font,hint,{708-width,498},11,0.5f,theme.secondaryText);
         }
-    } else if (state.screen == Screen::Results) {
-#ifdef LOCUS_WITH_RMLUI
-        if (!nativeMenu || !nativeMenu->ResultsAvailable() ||
-            !nativeMenu->ShowingResults() || (state.quitConfirmation && !nativeConfirmation))
-#endif
-            DrawResultsScreen(font, gameplay, displayedResult, historicalResult);
-        if (!historicalResult && gameplay.outro.resultBlackOpacity > 0.0f)
-            DrawRectangle(0, 0, kWindowWidth, kWindowHeight,
-                          Color{5, 6, 11, static_cast<unsigned char>(
-                              std::lround(gameplay.outro.resultBlackOpacity * 255.0f))});
-    } else if (state.screen == Screen::Editor) {
-        // Display-only: time was sampled once BEFORE the frame, together
-        // with the comparison pane snapshots. Rendering cannot resample
-        // the decoder between the ruler and the route.
-        const bool hasNativeEditorShell =
-#ifdef LOCUS_WITH_RMLUI
-            nativeMenu && nativeMenu->EditorAvailable() && editorUi.layout.native;
-#else
-            false;
-#endif
-        // Custom editor canvases use exactly the native UI's dp-to-window
-        // transform. Legacy modal controls below retain their own transform
-        // until the modal migration; gameplay is unaffected.
-        if (hasNativeEditorShell) {
-            EndMode2D();
-            BeginMode2D(editorUi.layout.coordinates.Camera());
-        }
+    } else if (state.screen == Screen::Editor && nativePage && editorUi.layout.native) {
+        // All editor canvas geometry is measured by the native document.
+        EndMode2D();
+        BeginMode2D(editorUi.layout.coordinates.Camera());
         locus::app::RenderChartEditor(font, editor, editorUi,
                                      localSong.DisplayName(), localSong.Ready(),
                                      editorClock.playing, editorClock.paused,
@@ -378,125 +228,18 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
                                      gameplay.bindings, gameplay.skin,
                                      editorSetView, &comparisons,
                                      editorClock.songSeconds,
-                                     hasNativeEditorShell,&ribbon);
+                                     true,&ribbon);
         if (editorUi.tab == EditorTab::Set) {
-            const auto status = hasNativeEditorShell
-                ? editorUi.layout.status : Rectangle{52,472,880,14};
+            const auto status = editorUi.layout.status;
             const auto capacity = static_cast<std::size_t>(std::max(1.0f, status.width / 6.0f));
             if (HasLayoutArea(status)) DrawTextLabel(font, core::utf8::Truncate(
                 editorUi.feedback.empty() ? editorStatus : editorUi.feedback, capacity).c_str(),
                 {status.x,status.y}, 10, editorUi.feedbackError ? Color{250,165,152,255}
                                                     : Color{162,216,238,255});
         }
-        if (hasNativeEditorShell) {
-            EndMode2D();
-            BeginMode2D(camera);
-        }
-        // Only the non-native fallback draws editor confirmations here.
-        // RmlConfirmation owns layout and hit-testing in the native editor.
-        if (!nativeConfirmation && editorSetPending && editorPending == EditorPending::None) {
-            DrawRectangleRec(transform.ToVirtualBounds(
-                {0,0,static_cast<float>(GetScreenWidth()),static_cast<float>(GetScreenHeight())}),
-                Color{10, 13, 21, 225});
-            const bool wholeSet =
-                editorSetPending->action == locus::app::EditorSetAction::DeleteSongSet;
-            const bool deleteDifficulty =
-                editorSetPending->action == locus::app::EditorSetAction::DeleteDifficulty;
-            const bool gridChoice=editorSetPending->action==locus::app::EditorSetAction::ImportTaiko;
-            const auto prompt=EditorConfirmationView(editorSetPending,EditorPending::None,false,{});
-            if (editorSetPending->importRunning) {
-                DrawTextLabel(font,prompt.heading.c_str(),{295,185},30,Color{217,229,235,255});
-                DrawTextLabel(font,prompt.notice.c_str(),{270,255},20,Color{217,229,235,255});
-                DrawUiButton(font,kEditorModalCancelButton,"Cancel import",MenuButtonStyle({155,178,216,255}));
-            } else if (gridChoice) {
-                const auto& options=editorSetPending->taiko;
-                const auto& tuning=editorSetPending->tuning;
-                const Color text{217,229,235,255};
-                const auto style=MenuButtonStyle({130,226,215,255});
-                DrawTextLabel(font,prompt.heading.c_str(),{230,36},28,text);
-                DrawTextLabel(font,prompt.message.c_str(),{160,77},16,text);
-                auto setting=[&](const char* label,Rectangle rect,const std::string& value) {
-                    DrawTextLabel(font,label,{230,rect.y+5},18,text);
-                    DrawUiButton(font,rect,value.c_str(),style);
-                };
-                setting("Conversion style",kTaikoStyleButton,prompt.styleLabel);
-                setting("Grouping pulse",kTaikoGridButton,prompt.gridLabel);
-                if (options.style!=core::TaikoStyle::Classic) {
-                    setting("Repeated motifs",kTaikoRepeatButton,prompt.repeatLabel);
-                    DrawUiButton(font,kTaikoExpandButton,tuning.expanded?"Hide weights":"Adjust weights",style);
-                }
-                DrawUiButton(font,kTaikoResetButton,"Reset to defaults",style);
-                if (prompt.expanded) {
-                    const auto& control=kTaikoControls[tuning.selected];
-                    DrawTextLabel(font,control.group,{300,272},16,text);
-                    DrawTextLabel(font,control.label,{300,307},18,text);
-                    DrawUiButton(font,kTaikoPreviousButton,"<",style);
-                    DrawUiButton(font,kTaikoNextButton,">",style);
-                    DrawUiButton(font,kTaikoDecreaseButton,"-0.05",style);
-                    DrawUiButton(font,kTaikoIncreaseButton,"+0.05",style);
-                    const auto value=FormatTaikoValue(options.weights.Value(control.key));
-                    DrawTextLabel(font,value.c_str(),{452,350},19,text);
-                }
-                DrawUiButton(font,kTaikoImportButton,"Import",style);
-                DrawUiButton(font,kTaikoCancelButton,"Cancel",MenuButtonStyle({155,178,216,255}));
-            } else {
-                const char* heading = wholeSet ? "DELETE ENTIRE SONG SET?"
-                                    : deleteDifficulty ? "DELETE THIS DIFFICULTY?"
-                                    : "UNSAVED CHART CHANGES";
-                DrawTextLabel(font, heading, {170.0f, 175.0f}, 29.0f,
-                              Color{244, 206, 143, 255});
-                DrawTextLabel(font, wholeSet
-                              ? "SONG, AUDIO AND ALL CHARTS GO TO TRASH"
-                              : deleteDifficulty
-                              ? "SELECTED CHART GOES TO RECOVERABLE TRASH"
-                              : "THE CURRENT UNSAVED DRAFT WILL BE DISCARDED",
-                              {160.0f, 240.0f}, 18.0f,
-                              Color{217, 229, 235, 255});
-                if (editorSetPending->discardsDraft)
-                    DrawTextLabel(font, "WARNING: UNSAVED EDITS WILL BE LOST",
-                                  {195.0f, 281.0f}, 18.0f,
-                                  Color{239, 161, 146, 255});
-                if (editorSetPending->discardsDraft) {
-                    DrawUiButton(font, kEditorSaveDraftButton, "S / SAVE FIRST",MenuButtonStyle({130,226,215,255}));
-                    DrawUiButton(font, kEditorDiscardDraftButton, "Y / DISCARD",MenuButtonStyle({235,156,156,255}));
-                    DrawUiButton(font, kEditorCancelDraftButton, "N / CANCEL",
-                                 MenuButtonStyle({155, 178, 216, 255}));
-                } else {
-                    DrawUiButton(font, kEditorModalConfirmButton, "Y / CONFIRM",
-                                 MenuButtonStyle({241, 158, 156, 255}));
-                    DrawUiButton(font, kEditorModalCancelButton, "N / CANCEL",
-                                 MenuButtonStyle({130, 226, 215, 255}));
-                }
-            }
-        }
-        if (!nativeConfirmation && (editorPending != EditorPending::None ||
-            !editorClosePending.empty())) {
-            const bool closingPane = !editorClosePending.empty();
-            DrawRectangleRec(transform.ToVirtualBounds(
-                {0,0,static_cast<float>(GetScreenWidth()),static_cast<float>(GetScreenHeight())}),
-                Color{10, 13, 21, 218});
-            DrawTextLabel(font, "UNSAVED CHART CHANGES", {193.0f, 187.0f},
-                          32.0f, Color{245, 216, 165, 255});
-            DrawTextLabel(font, closingPane
-                          ? "SAVE BEFORE CLOSING THIS CHART?"
-                          : "SAVE CHANGED CHARTS BEFORE LEAVING?",
-                          {235, 269}, 18, Color{235, 192, 164, 255});
-            DrawUiButton(font, kEditorSaveDraftButton, "S / SAVE",
-                         MenuButtonStyle({130, 226, 215, 255}));
-            DrawUiButton(font, kEditorDiscardDraftButton, "Y / DISCARD",
-                         MenuButtonStyle({235, 156, 156, 255}));
-            DrawUiButton(font, kEditorCancelDraftButton, "N / CANCEL",
-                         MenuButtonStyle({155, 178, 216, 255}));
-            DrawTextLabel(font, "FAILED SAVES KEEP ALL UNSAVED DRAFTS OPEN",
-                          {249, 399}, 14, Color{192, 203, 223, 255});
-            if (editorStatus.find("SAVE FAILED") != std::string::npos ||
-                editorStatus.find("FOCUS RESTORE FAILED") != std::string::npos) {
-                const std::string notice = core::utf8::Truncate(editorStatus, 95);
-                DrawTextLabel(font, notice.c_str(), {145, 431}, 12,
-                              Color{250, 165, 152, 255});
-            }
-        }
-    } else {
+        EndMode2D();
+        BeginMode2D(camera);
+    } else if (!UsesNativeScreen(state.screen)) {
         const char* screen = ScreenName(state.screen);
         constexpr float kScreenFontSize = 54.0f;
         const Vector2 textSize = MeasureTextEx(font, screen, kScreenFontSize, 1.0f);
@@ -516,67 +259,31 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
                       Vector2{50.0f, static_cast<float>(kWindowHeight - 65)},
                       22.0f, Color{232, 213, 160, 255});
     }
-    if (!nativeConfirmation && state.levelExitConfirmation) {
-        DrawRectangle(0, 0, kWindowWidth, kWindowHeight,
-                      Color{9, 12, 23, 235});
-        DrawRectangleRounded({197, 158, 566, 244}, 0.09f, 8,
-                             Color{33, 40, 56, 255});
-        DrawTextLabel(font, "LEAVE THIS LEVEL?", {276, 184}, 34,
-                      Color{249, 217, 163, 255});
-        DrawTextLabel(font, "UNFINISHED RUN PROGRESS WILL BE LOST",
-                      {250, 254}, 20, Color{248, 180, 174, 255});
-        DrawUiButton(font, kLeaveLevelConfirmButton, "Y / LEAVE",
-                     MenuButtonStyle({242, 148, 153, 255}));
-        DrawUiButton(font, kLeaveLevelCancelButton, "N / STAY",
-                     MenuButtonStyle({130, 226, 215, 255}));
-        DrawTextLabel(font, "ESC ALSO CANCELS", {383, 386}, 14,
-                      Color{192, 207, 229, 255});
-    }
-    if (!nativeConfirmation) DrawQuitConfirmation(font, state, editor, editorUi, skinUi,
-                         anyEditorDirty);
-    if (!nativeConfirmation && state.quitConfirmation && anyEditorDirty &&
-        editorStatus.find("SAVE FAILED") != std::string::npos) {
-        const std::string notice = core::utf8::Truncate(editorStatus, 80);
-        DrawTextLabel(font, notice.c_str(), {198, 437}, 11,
-                      Color{250, 165, 152, 255});
-    }
     EndMode2D();
-#ifdef LOCUS_WITH_RMLUI
-    // The isolated global context is rendered after the menu and its custom
-    // canvases; legacy prompts still suppress native content when necessary.
-    if (nativeMenu && (nativeConfirmation || (!state.quitConfirmation &&
-        !state.levelExitConfirmation)) &&
-        ((state.screen == Screen::SongSelect && nativeMenu->Available() &&
-          nativeMenu->ShowingPlay()) ||
-         (state.screen == Screen::Home && nativeMenu->HomeAvailable() &&
-          nativeMenu->ShowingHome()) ||
-         (state.screen == Screen::Online && nativeMenu->OnlineAvailable() && nativeMenu->ShowingOnline()) ||
-         (state.screen == Screen::Profile && nativeMenu->ProfileAvailable() &&
-          nativeMenu->ShowingProfile()) ||
-         (state.screen == Screen::Skin && nativeMenu->SkinAvailable() &&
-          nativeMenu->ShowingSkin()) ||
-         (state.screen == Screen::Results && nativeMenu->ResultsAvailable() &&
-          nativeMenu->ShowingResults()) ||
-         (state.screen == Screen::Settings && nativeMenu->SettingsAvailable() &&
-          nativeMenu->ShowingSettings()) ||
-         (state.screen == Screen::Editor && nativeMenu->EditorAvailable() &&
-          nativeMenu->ShowingEditor() && (nativeConfirmation ||
-              (!editorSetPending && editorPending == EditorPending::None &&
-               editorClosePending.empty())))))
-    {
-        nativeMenu->Render();
+    // Never draw a stale document while navigation is committed. A newly
+    // selected page is synchronized by its presenter on the next frame;
+    // keep the transition surface black instead of resurrecting old menus.
+    if (nativePage) {
+        nativeMenu.Render();
         if (state.screen == Screen::Skin) {
-            DrawNativeSkinPreview(font, draftSkin, nativeMenu->SkinPreviewBounds());
+            DrawNativeSkinPreview(font, draftSkin, nativeMenu.SkinPreviewBounds());
             if (skinUi.page == 2)
                 DrawNativeSkinColorWheel(draftSkin, skinUi,
-                    nativeMenu->SkinColorWheelBounds(),
-                    nativeMenu->SkinColorWheelClipBounds());
+                    nativeMenu.SkinColorWheelBounds(),
+                    nativeMenu.SkinColorWheelClipBounds());
         }
         if (state.screen == Screen::Home)
-            homeBrand.DrawAt(font, nativeMenu->HomeWordmarkBounds());
+            homeBrand.DrawAt(font, nativeMenu.HomeWordmarkBounds());
+    } else if (UsesNativeScreen(state.screen)) {
+        DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Color{5, 6, 11, 255});
     }
-    if (nativeConfirmation) nativeMenu->RenderConfirmation();
-#endif
+    // The result reveal must cover the native document as well as artwork.
+    if (state.screen == Screen::Results && !historicalResult &&
+        gameplay.outro.resultBlackOpacity > 0.0f)
+        DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(),
+                      Color{5, 6, 11, static_cast<unsigned char>(
+                          std::lround(gameplay.outro.resultBlackOpacity * 255.0f))});
+    nativeMenu.RenderConfirmation();
     if (settings.showFps) {
         // Screen-pixel overlay, separate from the gameplay camera.
         const float x = state.screen == Screen::Play

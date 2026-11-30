@@ -343,6 +343,22 @@ void NativeMenuUi::Activate(Page page) {
 
 bool NativeMenuUi::ShowingProfile() const noexcept { return visiblePage_==Page::Profile; }
 
+bool NativeMenuUi::ShowingScreen(Screen screen) const noexcept {
+    switch (screen) {
+        case Screen::Home: return ShowingHome();
+        case Screen::SongSelect: return ShowingPlay();
+        case Screen::Settings: return ShowingSettings();
+        case Screen::Editor: return ShowingEditor();
+        case Screen::Results: return ShowingResults();
+        case Screen::Skin: return ShowingSkin();
+        case Screen::Profile: return ShowingProfile();
+        case Screen::Online: return ShowingOnline();
+        case Screen::Play:
+        case Screen::Listen: return false;
+    }
+    return false;
+}
+
 bool NativeMenuUi::ShowingHome() const noexcept {
     return visiblePage_ == Page::Home;
 }

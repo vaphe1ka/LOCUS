@@ -3,12 +3,9 @@
 #include "app/skin_menu_layout.h"
 #include "app/skin_preview_geometry.h"
 #include "app/skin_hue_geometry.h"
-#include "app/menu_ui.h"
-#include "app/ui_button.h"
 #include "app/route_renderer.h"
 #include "app/visual_style.h"
 #include "app/viewport.h"
-#include "core/utf8.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,99 +17,18 @@ using namespace skin_detail;
 namespace {
 constexpr Color kText{225, 232, 240, 255};
 constexpr Color kMuted{173, 185, 213, 255};
-constexpr Color kAccent{180, 166, 240, 255};
-constexpr Color kGold{157, 209, 234, 255}; // Sky contrast, no yellow chrome.
 constexpr Color kPanel{33, 39, 61, 255};
 
-void Label(Font font, const std::string& label, float x, float y,
-           float size = 16.0f, Color color = kText) {
-    DrawTextEx(font, label.c_str(), {x, y}, size, 1.0f, color);
-}
-
-void Button(Font font, Rectangle r, const char* text, bool active = false) {
-    DrawUiThemedButton(font,r,text,active?UiButtonVariant::Cool:UiButtonVariant::Quiet,
-                       {},{},ApprovedUiTheme(),r.height<38?12:14);
-}
-
-void DrawSwitch(Font font, Rectangle rect, bool enabled) {
-    const Color fill = enabled ? Color{76, 81, 126, 255}
-                               : Color{57, 61, 84, 255};
-    DrawRectangleRounded(rect, 0.5f, 8, fill);
-    DrawCircleV({enabled ? rect.x + rect.width - 16.0f : rect.x + 16.0f,
-                 rect.y + rect.height * 0.5f}, 10.5f, kText);
-    Label(font, enabled ? "ON" : "OFF", enabled ? rect.x + 10.0f : rect.x + 38.0f,
-          rect.y + 6.0f, 13.0f, enabled ? Color{209, 246, 229, 255} : kMuted);
-}
-
-void Panel(Rectangle area) {
-    DrawRectangleRounded(area,UiRoundness(area,13),10,kPanel);
-    DrawRectangleRoundedLinesEx(area,UiRoundness(area,13),10,1,
-                                ApprovedUiTheme().divider);
-}
-
-std::string FitText(Font font, std::string text, float width, float fontSize) {
-    // Display the tail of a long edit buffer without cutting a UTF-8 codepoint.
-    while (!text.empty() &&
-           MeasureTextEx(font, text.c_str(), fontSize, 1.0f).x > width) {
-        std::size_t advance = 1;
-        while (advance < text.size() &&
-               (static_cast<unsigned char>(text[advance]) & 0xc0) == 0x80)
-            ++advance;
-        text.erase(0, advance);
-    }
-    return text;
-}
-
-void DrawInput(Font font, Rectangle rect, const std::string& value,
-               bool focused, bool selected = false) {
-    DrawRectangleRounded(rect, 0.14f, 5,
-                         focused ? Color{61, 57, 96, 255}
-                                 : Color{31, 39, 61, 255});
-    DrawRectangleRoundedLinesEx(rect, 0.14f, 5, focused ? 2.0f : 1.0f,
-                                focused ? kGold : Color{89, 103, 119, 255});
-    const std::string shown = FitText(font, value, rect.width - 17.0f, 15.0f);
-    if (focused && selected) {
-        DrawRectangle(static_cast<int>(rect.x + 6.0f),
-                      static_cast<int>(rect.y + 5.0f),
-                      static_cast<int>(rect.width - 12.0f), 21,
-                      Color{85, 80, 121, 255});
-    }
-    Label(font, shown, rect.x + 8.0f, rect.y + 7.0f, 15.0f, kText);
-    if (focused && !selected) {
-        const float caretX = std::min(rect.x + rect.width - 7.0f,
-            rect.x + 10.0f + MeasureTextEx(font, shown.c_str(), 15.0f, 1.0f).x);
-        DrawLineV({caretX, rect.y + 6.0f},
-                  {caretX, rect.y + rect.height - 6.0f}, kGold);
-    }
-}
-
-void DrawSlider(Rectangle track, double value, const SkinNumberRange& range) {
-    const double t = std::clamp(
-        (value - range.sliderMin) / (range.sliderMax - range.sliderMin), 0.0, 1.0);
-    DrawRectangleRounded(track, 0.9f, 5, Color{61, 70, 88, 255});
-    DrawRectangleRounded({track.x, track.y, track.width * static_cast<float>(t),
-                          track.height}, 0.9f, 5, kAccent);
-    const Vector2 knob{track.x + track.width * static_cast<float>(t),
-                       track.y + track.height * 0.5f};
-    const bool outside = value < range.sliderMin || value > range.sliderMax;
-    DrawCircleV(knob, 8.0f, outside ? kGold : kText);
-    DrawCircleV(knob, 3.0f, Color{75, 69, 108, 255});
-}
-
 void PreviewPath(Font font, const Skin& skin,
-                 const ViewportTransform* nativeTransform = nullptr) {
+                 const ViewportTransform& nativeTransform) {
     const Rectangle area{605.0f, 193.0f, 298.0f, 248.0f};
     const Rectangle frame{641.0f, 220.0f, 191.0f, 200.0f};
     DrawRectangleRounded(area, 0.07f, 6, skin.background);
     DrawRectangleRoundedLinesEx(area, 0.07f, 6, 1.2f, kMuted);
-    if (!nativeTransform)
-        Label(font, "LIVE PREVIEW", 619, 201, 13.0f, kMuted);
 
     // The SKIN preview clips like the real gameplay square,
     // including thick outline strokes and partially visible junctions.
-    const auto clip = (nativeTransform ? *nativeTransform
-        : ViewportTransform::Menu(GetScreenWidth(), GetScreenHeight()))
-        .Scissor(frame);
+    const auto clip = nativeTransform.Scissor(frame);
     BeginScissorMode(clip.x, clip.y, clip.width, clip.height);
     const float worldScale=SkinPreviewWorldScale(frame);
     const Skin scaled=SkinForPreview(skin,worldScale);
@@ -217,114 +133,7 @@ void DrawColorPickerWheel(const Skin& skin, const SkinUi& ui) {
                     static_cast<int>(selection.y), 5.0f, kText);
 }
 
-void DrawColorPicker(Font font, const Skin& skin, const SkinUi& ui) {
-    DrawColorPickerWheel(skin, ui);
-    const Color current = SkinColor(skin, ui.selectedColor);
-    DrawInput(font, SkinHexRect(),
-              ui.editingHex ? ui.hexBuffer : FormatSkinHex(current),
-              ui.editingHex, ui.editingHex && ui.hexSelectAll);
-
-}
-
-
 } // namespace
-
-void DrawSkinMenu(Font font, const Skin& skin, const SkinUi& ui) {
-    const auto& theme=ApprovedUiTheme();
-    const char* tabs[]={"PATH","PLAYER","COLORS","SKINS","AUDIO"};
-    for(int i=0;i<5;++i)
-        DrawUiThemedButton(font,SkinTabButton(i),tabs[i],
-            ui.page==i?UiButtonVariant::Cool:UiButtonVariant::Quiet,
-            {},{},theme,14);
-
-    Panel({52,181,536,302});
-    Panel({595,181,341,342});
-    if (SkinSettingCount(ui.page)>0) {
-        for (int row = 0; row < RowCount(ui.page); ++row) {
-            Label(font, RowName(ui.page, row), 70.0f,
-                   206.0f + row * RowPitch(ui.page),
-                  14.0f, kMuted);
-            SkinNumberRange range;
-            if (GetSkinNumberRange(ui.page, row, range)) {
-                const double value = GetSkinNumber(skin, ui.page, row, ui.selectedColor);
-                DrawSlider(SkinSliderRect(ui.page, row), value, range);
-                const bool editing = ui.editingNumberRow == row;
-                DrawInput(font, SkinNumberInputRect(ui.page, row),
-                          editing ? ui.numberBuffer : FormatSkinNumber(value),
-                          editing, editing && ui.numberSelectAll);
-            } else {
-                DrawSwitch(font, SwitchRect(ui.page, row),
-                           ToggleValue(skin, ui.page, row));
-            }
-        }
-        PreviewPath(font, skin);
-    } else if (ui.page==4) {
-        Label(font,skin.hitSound ? "CUSTOM HITSOUND LOADED" : "NO HITSOUND",70,250,14,kMuted);
-        const char* labels[]={"LOAD AUDIO","PREVIEW","REMOVE"};
-        for (int i=0;i<3;++i) Button(font,HitSoundButton(i),labels[i]);
-        Label(font,"VOLUME: SETTINGS / AUDIO",70,330,14,kMuted);
-        PreviewPath(font, skin);
-    } else if (ui.page == 2) {
-        for (int index = 0; index < kSkinColorCount; ++index) {
-            const Rectangle row = ColorRow(index);
-            if (index == ui.selectedColor)
-                DrawRectangleRounded(row, 0.08f, 3, Color{43, 59, 72, 255});
-            Label(font, SkinColorLabel(index), row.x + 7, row.y + 5, 12,
-                  index == ui.selectedColor ? kGold : kText);
-            DrawRectangle(static_cast<int>(row.x + 158),
-                          static_cast<int>(row.y + 4), 38, 17,
-                          SkinColor(skin, index));
-        }
-        DrawColorPicker(font, skin, ui);
-        PreviewPath(font, skin); // Always visible on COLORS as well.
-    } else {
-        Label(font,"SKIN NAME",69,199,12,kMuted);
-        DrawInput(font,NameField(),skin.name,ui.editingName,
-                  ui.editingName&&ui.nameSelectAll);
-        Button(font, SkinProfilesFolderRect(), "OPEN FOLDER");
-        if (ui.profiles.empty())
-            Label(font, "NO SAVED PROFILES YET", 80, 250, 17, kMuted);
-        for (int row = 0; row < 5; ++row) {
-            const int index = ui.profileOffset + row;
-            if (index >= static_cast<int>(ui.profiles.size())) break;
-            const Rectangle rect = SkinProfileRow(row);
-            DrawRectangleRounded(rect, 0.1f, 4,
-                index == ui.selectedProfile
-                    ? Color{52, 83, 87, 255}
-                    : Color{36, 43, 56, 255});
-            Label(font, FitText(font, ui.profiles[index].name,
-                               rect.width - 24, 16),
-                  rect.x + 12, rect.y + 7, 16,
-                  index == ui.selectedProfile ? kGold : kText);
-        }
-        Button(font, SkinProfileActionRect(0), "ACTIVATE");
-        Button(font, SkinProfileActionRect(1), "STORE");
-        Button(font, SkinProfileActionRect(2), "REFRESH");
-        Button(font, SkinProfileActionRect(3), "DELETE");
-        Button(font, SkinProfileActionRect(4), "UNDO");
-        PreviewPath(font, skin);
-    }
-    if (ui.dirty)
-        Label(font,"UNSAVED",849,114,10,theme.rose);
-    const char* actions[]={"LOAD","SAVE","SAVE AS","RESET"};
-    for(int i=0;i<4;++i)
-        Button(font,SkinActionButton(i),actions[i]);
-    const bool showNotice=ui.noticeError ||
-        (ui.notice!="COLOR WHEEL + HEX; SKINS IN PERSONAL PROFILES FOLDER" &&
-         !ui.notice.empty());
-    if (showNotice)
-        Label(font,core::utf8::Truncate(ui.notice,78),53,513,12,
-              ui.noticeError?Color{246,154,180,255}:theme.softBlue);
-    if (!ui.pendingDeleteProfile.empty()) {
-        DrawRectangle(0, 0, 960, 540, Color{12, 14, 22, 202});
-        Panel({171, 188, 618, 183});
-        Label(font, "MOVE THIS SKIN PROFILE TO TRASH?", 206, 214, 22, kGold);
-        Label(font, FitText(font, ui.pendingDeleteProfile.filename().u8string(),
-                             520, 16), 226, 259, 16, kText);
-        Button(font, SkinDeleteConfirmRect(), "DELETE / Y");
-        Button(font, SkinDeleteCancelRect(), "CANCEL / N");
-    }
-}
 
 void DrawNativeSkinPreview(Font font, const Skin& skin, Rectangle bounds) {
     // Reuse the pre-migration preview instead of rendering an approximate
@@ -346,7 +155,7 @@ void DrawNativeSkinPreview(Font font, const Skin& skin, Rectangle bounds) {
     camera.target = {0.0f, 0.0f};
     camera.zoom = viewport.scale;
     BeginMode2D(camera);
-    PreviewPath(font, skin, &viewport);
+    PreviewPath(font, skin, viewport);
     EndMode2D();
 }
 

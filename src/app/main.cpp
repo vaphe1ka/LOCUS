@@ -1346,18 +1346,10 @@ int main(int argc, char** argv) try {
         if (state.screen != previousScreen)
             screenFade.Begin(previousScreen, state.screen, renderNow);
         const auto fadeFrame = screenFade.Frame(renderNow);
-        // Input and music have already switched. Only the picture holds its
-        // outgoing screen for 65ms; Play itself is never delayed.
-        AppState visibleState = state;
-        if (!state.quitConfirmation)
-            visibleState.screen = fadeFrame.visibleScreen;
-        // Do not sample the scored audio stream during ordinary editing or
-        // menus: the editor is about to sample that SAME transport once for
-        // its synchronized preview and ruler.
+        // The live screen owns both input and rendering. Fade is opacity
+        // only; never retain an outgoing screen or its released resources.
         const bool showGameplay = state.screen == Screen::Play ||
-            state.screen == Screen::Results ||
-            visibleState.screen == Screen::Play ||
-            visibleState.screen == Screen::Results;
+            state.screen == Screen::Results;
         const auto transportView = showGameplay
             ? playActions.Transport(renderNow)
             : locus::app::PlayTransportView{};
@@ -1378,7 +1370,7 @@ int main(int argc, char** argv) try {
         // The editor and COMPARE pane routes all see the same one clock
         // snapshot; no transport sampling happens inside drawing methods.
         locus::app::EditorRenderClock editorClock;
-        if (visibleState.screen == Screen::Editor) {
+        if (state.screen == Screen::Editor) {
             const auto audioFrame = chartPlayback.Snapshot(renderNow);
             editorClock.playing = audioFrame.playing;
             editorClock.paused = audioFrame.paused;
@@ -1399,10 +1391,10 @@ int main(int argc, char** argv) try {
                 : static_cast<double>(editor.SelectedBeat());
         }
         const locus::app::EditorSetView emptyEditorSetView;
-        const auto& editorSetView=visibleState.screen==Screen::Editor
+        const auto& editorSetView=state.screen==Screen::Editor
             ? editorSet.FrameView():emptyEditorSetView;
 #ifdef LOCUS_WITH_RMLUI
-        if (visibleState.screen == Screen::Editor && nativeMenu.EditorAvailable()) {
+        if (state.screen == Screen::Editor && nativeMenu.EditorAvailable()) {
             nativeMenu.SyncEditor(editorUi, editor.Data().title, editor.Dirty(),
                 editorClock.practiceRate,
                 editorClock.playing && !editorClock.paused,
@@ -1410,12 +1402,12 @@ int main(int argc, char** argv) try {
                 editor, settings, editorSetView);
         }
 #endif
-        if (visibleState.screen == Screen::Editor &&
+        if (state.screen == Screen::Editor &&
             editorChartPath != comparisonCacheChartPath) {
             editorComparison.Reset();
             comparisonCacheChartPath = editorChartPath;
         }
-        const auto comparisonFrame = visibleState.screen == Screen::Editor
+        const auto comparisonFrame = state.screen == Screen::Editor
             ? editorComparison.Prepare(
                 editor, editorUi, editorSetView, localSong.DurationSeconds(),
                 editorClock.songSeconds, settings.editorPreviewLengthMs,
@@ -1426,19 +1418,19 @@ int main(int argc, char** argv) try {
         // Artwork lives at Song Set scope, independent of difficulty/BPM.
         // Cached GPU resources change only when the selected image changes.
         std::filesystem::path artPath;
-        if (visibleState.screen == Screen::SongSelect) {
+        if (state.screen == Screen::SongSelect) {
             if (libraryUi.selectedSong > 0 &&
                 libraryUi.selectedSong <= static_cast<int>(library.Songs().size()))
                 artPath = library.Songs()[static_cast<std::size_t>(
                     libraryUi.selectedSong - 1)].backgroundImage;
-        } else if (visibleState.screen == Screen::Editor) {
+        } else if (state.screen == Screen::Editor) {
             artPath = editorSetView.backgroundPath;
-        } else if (visibleState.screen == Screen::Results) {
+        } else if (state.screen == Screen::Results) {
             // Saved results must show THEIR song's artwork, even if the
             // current scored transport is the built-in demo or another song.
             artPath = historicalResult ? displayedResultBackgroundPath
                                        : playedBackgroundPath;
-        } else if (visibleState.screen == Screen::Play && customChart) {
+        } else if (state.screen == Screen::Play && customChart) {
             artPath = playedBackgroundPath;
         }
         std::string imageError;
@@ -1452,16 +1444,7 @@ int main(int argc, char** argv) try {
             }
         }
 #ifdef LOCUS_WITH_RMLUI
-        if (visibleState.screen != Screen::SongSelect &&
-            visibleState.screen != Screen::Home &&
-            visibleState.screen != Screen::Profile &&
-            visibleState.screen != Screen::Online &&
-            visibleState.screen != Screen::Settings &&
-            visibleState.screen != Screen::Editor &&
-            visibleState.screen != Screen::Results &&
-            visibleState.screen != Screen::Skin) nativeMenu.Hide();
-#endif
-#ifdef LOCUS_WITH_RMLUI
+        if (!locus::app::UsesNativeScreen(state.screen)) nativeMenu.Hide();
         auto activeConfirmation = globalConfirmation();
         if (!activeConfirmation.visible && state.screen == Screen::Editor)
             activeConfirmation = locus::app::EditorConfirmationView(editorSet.Pending(),
@@ -1476,22 +1459,12 @@ int main(int argc, char** argv) try {
             if (hidePointer) HideCursor();
             else ShowCursor();
         }
-        RenderFrame(visibleState, debugScreens, uiFont.value, demo,
+        RenderFrame(state, debugScreens, uiFont.value,
                     gameplay, ribbonWorkspace, localSong, editor, editorUi, editorClock,
-                    editorStatus, editorDiscard.Pending(),
-                    editorSetView, comparisonFrame, editorSet.Pending(),
-                    editorFiles.PendingClose(), editorFiles.AnyDirty(),
-                    musicError, renderNow,
-                    library, homeUi, homeBrand, libraryUi, settings, settingsUi,
-                    draftSkin, skinUi, menuStatus,
+                    editorStatus, editorSetView, comparisonFrame, musicError, renderNow,
+                    homeBrand, settings, draftSkin, skinUi,
                     state.quitConfirmation ? 0.0f : fadeFrame.opacity,
-                    &songBackground,
-                    displayedResult ? &*displayedResult : nullptr,
-                    historicalResult
-#ifdef LOCUS_WITH_RMLUI
-                    , &nativeMenu
-#endif
-                    );
+                    &songBackground, historicalResult, nativeMenu);
     }
 
     if(onlineRun) {

@@ -11,6 +11,12 @@ int main() {
     check(EaseSmoothstep(-1.0) == 0.0 && EaseSmoothstep(1.0) == 1.0 &&
           std::abs(EaseMix(0.0f, 1.0f, 0.25) - 0.15625f) < 0.000001f,
           "shared nonlinear easing curve");
+    check(UsesNativeScreen(Screen::Home) && UsesNativeScreen(Screen::SongSelect) &&
+          UsesNativeScreen(Screen::Editor) && UsesNativeScreen(Screen::Results) &&
+          UsesNativeScreen(Screen::Skin) && UsesNativeScreen(Screen::Settings) &&
+          UsesNativeScreen(Screen::Profile) && UsesNativeScreen(Screen::Online) &&
+          !UsesNativeScreen(Screen::Play) && !UsesNativeScreen(Screen::Listen),
+          "native screen ownership excludes gameplay and Listen");
     ScreenFadeTransition fade;
     fade.Begin(Screen::Home, Screen::SongSelect, 5.0);
     const auto start = fade.Frame(5.0), middle = fade.Frame(5.08);

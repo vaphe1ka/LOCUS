@@ -46,7 +46,6 @@ struct SkinUi {
     Skin saved;                 // last applied profile, for cancel/back
 };
 
-void DrawSkinMenu(Font font, const Skin& skin, const SkinUi& ui);
 // Only the actual route preview remains raylib-rendered inside a native RmlUi panel.
 void DrawNativeSkinPreview(Font font, const Skin& skin, Rectangle physicalBounds);
 // The native HSV widget uses the original SKINS color-wheel geometry,

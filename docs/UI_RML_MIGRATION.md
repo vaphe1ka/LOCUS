@@ -5,11 +5,11 @@
 | Screen | Native RmlUi responsibility | raylib responsibility |
 | --- | --- | --- |
 | HOME | Responsive menu and buttons | Brand texture/background |
-| PLAY menu | Search, virtualized Song Set/chart tree, history, footer commands and MODS overlay | Artwork/background and fallback screen |
-| EDIT | Song Setup (metadata, audio/tempo table, difficulty list), Chart Editor tools, direction pad, transport, comparison picker | Route preview, upper note ruler, whole-song overview and fallback authoring UI |
-| SETTINGS | Responsive settings, key bindings and calibration controls | Calibration visuals where needed and fallback |
-| SKINS | Skin profiles, colors/settings fields and actions | Hue/SV graphics and live gameplay preview, fallback |
-| RESULTS | Score summary, actions, virtualized saved history | Artwork/background and fallback |
+| PLAY menu | Search, virtualized Song Set/chart tree, history, footer commands and MODS overlay | Artwork/background |
+| EDIT | Song Setup (metadata, audio/tempo table, difficulty list), Chart Editor tools, direction pad, transport, comparison picker | Route preview, upper note ruler and whole-song overview |
+| SETTINGS | Responsive settings, key bindings and calibration controls | None |
+| SKINS | Skin profiles, colors/settings fields and actions | Hue/SV graphics and live gameplay preview |
+| RESULTS | Score summary, actions, virtualized saved history | Artwork/background |
 | Scored PLAY / TEST | None | Entire gameplay, camera, route, input timing, HUD and spectator timeline |
 
 RML and RCSS live in `assets/ui/rml`. `common.rcss` is the component styling
@@ -60,9 +60,12 @@ switching individual screens to raylib menus. RmlUi is now mandatory for the
 desktop build; use LOCUS_BUILD_APP=OFF for a headless portable core. The legacy
 menu input dispatcher has been removed. Settings key capture, signed offset
 editing and calibration use an exclusive keyboard policy with the original
-gameplay key timestamps; RmlUi owns all Settings button clicks. Some legacy
-drawing is still used during screen transitions until those transitions are
-migrated to native document rendering.
+gameplay key timestamps; RmlUi owns all Settings button clicks. Screen transitions are opacity-only: the destination screen owns rendering
+immediately. A page awaiting presenter synchronization uses a black surface,
+never a duplicate menu. The result reveal covers the complete native document.
+Global and editor confirmations are drawn by the isolated native context.
+Raylib retains gameplay, Listen and measured editor/skin canvases; legacy
+editor chrome and old geometry test fixtures remain for subsequent cleanup.
 
 ## Validation and remaining work
 

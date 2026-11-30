@@ -10,6 +10,17 @@ enum class Screen {
     Home, Play, Editor, Results, Listen, SongSelect, Skin, Settings, Profile, Online
 };
 
+// The only raylib-only screens are the gameplay canvas and Listen transport.
+inline constexpr bool UsesNativeScreen(Screen screen) noexcept {
+    switch (screen) {
+        case Screen::Home: case Screen::SongSelect: case Screen::Settings:
+        case Screen::Editor: case Screen::Results: case Screen::Skin:
+        case Screen::Profile: case Screen::Online: return true;
+        case Screen::Play: case Screen::Listen: return false;
+    }
+    return false;
+}
+
 struct AppState {
     bool running = true;
     bool quitConfirmation = false;
