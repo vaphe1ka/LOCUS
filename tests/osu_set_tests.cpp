@@ -1,5 +1,7 @@
 #include "app/song_library.h"
 #include "app/taiko_audio.h"
+#include "app/editor_waveform.h"
+#include "app/pcm_decoder.h"
 #include "app/taiko_spectrum_analyzer.h"
 #include "core/taiko_audio_context.h"
 #include "app/osu_set_import.h"
@@ -151,6 +153,19 @@ int main() {
     const std::string oggBytes{std::istreambuf_iterator<char>(ogg),{}};
     Check(!oggBytes.empty(),"OGG fixture");
     Check(!AnalyzeTaikoAudio(oggBytes,MusicFileType::Ogg,500).attacks.empty(),"Vorbis analysis");
+    const auto waveform=DecodeEditorWaveform(std::vector<std::uint8_t>(audio.begin(),audio.end()),".wav");
+    Check(waveform && waveform->Duration()==4. && waveform->Range(0,4).sampleCount==32000 &&
+          waveform->Range(.49,.53).maximum>.5f,"streaming WAV waveform");
+    const auto oggWave=DecodeEditorWaveform(std::vector<std::uint8_t>(oggBytes.begin(),oggBytes.end()),".ogg");
+    Check(oggWave && oggWave->Duration()>0 && oggWave->Range(0,oggWave->Duration()).sampleCount>0,
+          "streaming Vorbis waveform");
+    std::ifstream mp3(fs::path(LOCUS_AUDIO_FIXTURES)/"silence.mp3",std::ios::binary);
+    const std::string mp3Bytes{std::istreambuf_iterator<char>(mp3),{}};
+    Check(!mp3Bytes.empty(),"MP3 fixture");
+    const auto mp3Wave=DecodeEditorWaveform(std::vector<std::uint8_t>(mp3Bytes.begin(),mp3Bytes.end()),".mp3");
+    Check(mp3Wave && mp3Wave->Duration()>0,"streaming MP3 waveform");
+    Check(!OpenPcmDecoder("bad",MusicFileType::Wav) &&
+          !OpenPcmDecoder("bad",MusicFileType::Ogg),"invalid decoder input");
     Check(AnalyzeTaikoAudio("bad",MusicFileType::Ogg,500).attacks.empty(),"invalid Vorbis");
     const auto osz=temp.path/"set.osz";
     Archive(osz,audio,true);

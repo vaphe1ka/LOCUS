@@ -1,6 +1,8 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
+#include <utility>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -30,38 +32,43 @@ public:
     template<class Sample>
     static AudioWaveform Build(std::uint32_t frames,unsigned rate,
                                unsigned channels,Sample sample) {
-        AudioWaveform out;
-        if (!frames || !rate || !channels) return out;
-        out.duration_=static_cast<double>(frames)/rate;
-        const auto count=static_cast<std::size_t>(
-            (std::uint64_t(frames)*kBinsPerSecond+rate-1)/rate);
-        if (count>10000000) return {};
-        std::vector<AudioPeak> bins(count);
+        if (!frames || !rate || !channels) return {};
+        const auto count=(std::uint64_t(frames)*kBinsPerSecond+rate-1)/rate;
+        if (count>kMaxBins) return {};
+        std::vector<AudioPeak> bins(static_cast<std::size_t>(count));
         for (std::uint32_t i=0;i<frames;++i) {
-            auto& bin=bins[static_cast<std::size_t>(
-                std::uint64_t(i)*kBinsPerSecond/rate)];
-            for (unsigned c=0;c<channels;++c) {
-                const float v=sample(i,c);
-                if (!std::isfinite(v)) continue;
-                const float amplitude=std::clamp(v,-1.0f,1.0f);
-                bin.minimum=std::min(bin.minimum,amplitude);
-                bin.maximum=std::max(bin.maximum,amplitude);
-                bin.sumSquares+=static_cast<double>(amplitude)*amplitude;
-                ++bin.sampleCount;
-            }
+            auto& bin=bins[static_cast<std::size_t>(std::uint64_t(i)*kBinsPerSecond/rate)];
+            for (unsigned c=0;c<channels;++c) Accumulate(bin,sample(i,c));
         }
-        out.levels_.push_back(std::move(bins));
-        while (out.levels_.back().size()>1) {
-            const auto& previous=out.levels_.back();
-            std::vector<AudioPeak> next((previous.size()+1)/2);
-            for (std::size_t i=0;i<next.size();++i) {
-                next[i]=previous[i*2];
-                if (i*2+1<previous.size())
-                    next[i]=MergeAudioPeaks(next[i],previous[i*2+1]);
+        return Finish(std::move(bins),frames,rate);
+    }
+
+    // Reader supplies at most requested frames of interleaved PCM; the
+    // duration is measured from the actual decoded frames, not metadata.
+    template<class ReadFrames>
+    static AudioWaveform BuildStreaming(unsigned rate,unsigned channels,ReadFrames read) {
+        std::array<float,4096> pcm;
+        if (!rate || !channels || channels>pcm.size()) return {};
+        const auto capacity=pcm.size()/channels;
+        std::vector<AudioPeak> bins;
+        std::uint64_t frames=0;
+        const auto maxFrames=std::uint64_t(kMaxBins)*rate/kBinsPerSecond;
+        for (;;) {
+            const auto count=read(pcm.data(),capacity);
+            if (!count) break;
+            if (count>capacity || count>maxFrames-frames) return {};
+            const auto last=(frames+count-1)*kBinsPerSecond/rate;
+            if (last>=kMaxBins) return {};
+            if (bins.size()<=last) bins.resize(static_cast<std::size_t>(last+1));
+            for (std::size_t i=0;i<count;++i) {
+                auto& bin=bins[static_cast<std::size_t>((frames+i)*kBinsPerSecond/rate)];
+                for (unsigned c=0;c<channels;++c) Accumulate(bin,pcm[i*channels+c]);
             }
-            out.levels_.push_back(std::move(next));
+            frames+=count;
         }
-        return out;
+        if (!frames) return {};
+        bins.resize(static_cast<std::size_t>((frames*kBinsPerSecond+rate-1)/rate));
+        return Finish(std::move(bins),frames,rate);
     }
     bool Empty() const noexcept { return levels_.empty(); }
     double Duration() const noexcept { return duration_; }
@@ -83,6 +90,31 @@ public:
         return peak;
     }
 private:
+    static constexpr std::size_t kMaxBins=10000000;
+    static void Accumulate(AudioPeak& bin,float v) noexcept {
+        if (!std::isfinite(v)) return;
+        const float amplitude=std::clamp(v,-1.0f,1.0f);
+        bin.minimum=std::min(bin.minimum,amplitude);
+        bin.maximum=std::max(bin.maximum,amplitude);
+        bin.sumSquares+=static_cast<double>(amplitude)*amplitude;
+        ++bin.sampleCount;
+    }
+    static AudioWaveform Finish(std::vector<AudioPeak> bins,std::uint64_t frames,unsigned rate) {
+        AudioWaveform out;
+        out.duration_=static_cast<double>(frames)/rate;
+        out.levels_.push_back(std::move(bins));
+        while (out.levels_.back().size()>1) {
+            const auto& previous=out.levels_.back();
+            std::vector<AudioPeak> next((previous.size()+1)/2);
+            for (std::size_t i=0;i<next.size();++i) {
+                next[i]=previous[i*2];
+                if (i*2+1<previous.size())
+                    next[i]=MergeAudioPeaks(next[i],previous[i*2+1]);
+            }
+            out.levels_.push_back(std::move(next));
+        }
+        return out;
+    }
     double duration_=0;
     std::vector<std::vector<AudioPeak>> levels_;
 };

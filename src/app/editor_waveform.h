@@ -1,35 +1,22 @@
 #pragma once
 #include "core/audio_waveform.h"
-#include "raylib.h"
+#include "app/pcm_decoder.h"
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace locus::app {
 
-// CPU-only decoder; no access to the output device, chart or UI.
-// Called by the waveform worker, never in a render callback.
+// CPU-only decoder; the background job owns encoded bytes. Keep only the
+// bounded PCM block and reduced envelope, not a decoded full-song Wave.
 inline std::shared_ptr<const core::AudioWaveform> DecodeEditorWaveform(
     const std::vector<std::uint8_t>& bytes,const std::string& format) {
     if (bytes.empty() || format.empty()) return {};
-    struct OwnedWave {
-        Wave value;
-        ~OwnedWave() { if (value.data) UnloadWave(value); }
-    } decoded{LoadWaveFromMemory(format.c_str(),bytes.data(),
-                                  static_cast<int>(bytes.size()))};
-    const auto& w=decoded.value;
-    if (!IsWaveValid(w) || !w.frameCount || !w.sampleRate || !w.channels ||
-        w.channels>8 || (w.sampleSize!=8 && w.sampleSize!=16 && w.sampleSize!=32))
-        return {};
-    const auto sample=[&](std::uint32_t frame,unsigned channel) -> float {
-        const auto i=std::size_t(frame)*w.channels+channel;
-        if (w.sampleSize==8)
-            return (static_cast<const unsigned char*>(w.data)[i]-128)/128.0f;
-        if (w.sampleSize==16)
-            return static_cast<const short*>(w.data)[i]/32768.0f;
-        return static_cast<const float*>(w.data)[i];
-    };
-    auto waveform=core::AudioWaveform::Build(w.frameCount,w.sampleRate,w.channels,sample);
+    auto decoder=OpenPcmDecoder(std::string_view(
+        reinterpret_cast<const char*>(bytes.data()),bytes.size()),core::DetectMusicFileType(format));
+    if (!decoder) return {};
+    auto waveform=core::AudioWaveform::BuildStreaming(decoder->SampleRate(),decoder->Channels(),
+        [&](float* dst,std::size_t frames) { return decoder->ReadFrames(dst,frames); });
     if (waveform.Empty()) return {};
     return std::make_shared<const core::AudioWaveform>(std::move(waveform));
 }

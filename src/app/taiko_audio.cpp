@@ -1,34 +1,15 @@
 #include "app/taiko_audio.h"
+#include "app/pcm_decoder.h"
 #include "app/taiko_spectrum_analyzer.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <limits>
-#include <memory>
-
-// Use the same pinned codecs as playback. Private linkage keeps the storage
-// library usable without an audio device, window system, or raylib globals.
-#define DR_MP3_NO_STDIO
-#define DRMP3_API static inline
-#define DRMP3_PRIVATE static
-#define DR_MP3_IMPLEMENTATION
-#include <dr_mp3.h>
-#define DR_WAV_NO_STDIO
-#define DRWAV_API static inline
-#define DRWAV_PRIVATE static
-#define DR_WAV_IMPLEMENTATION
-#include <dr_wav.h>
-
-// Reuse the single stb_vorbis implementation compiled in raylib's raudio.c.
-#define STB_VORBIS_HEADER_ONLY
-#include <stb_vorbis.c>
-#undef STB_VORBIS_HEADER_ONLY
 
 namespace locus::app {
 namespace {
-template<class ReadFrames>
-core::TaikoAudio Analyze(unsigned rate,unsigned channels,std::int64_t throughMs,ReadFrames read,const std::atomic<bool>* cancelled) {
+core::TaikoAudio Analyze(PcmDecoder& decoder,std::int64_t throughMs,const std::atomic<bool>* cancelled) {
+    const auto rate=decoder.SampleRate(),channels=decoder.Channels();
     core::TaikoAudio result;
     if (rate<100 || rate>384000 || !channels || channels>8 || throughMs<0) return result;
     const auto end=(static_cast<std::uint64_t>(std::min<std::int64_t>(throughMs,86400000))+40)*rate/1000;
@@ -59,7 +40,7 @@ core::TaikoAudio Analyze(unsigned rate,unsigned channels,std::int64_t throughMs,
     std::uint64_t frame=0;
     while (frame<end) {
         if (core::TaikoCancelled(cancelled)) return {};
-        const auto count=read(std::min<std::uint64_t>(end-frame,pcm.size()/channels),pcm.data());
+        const auto count=decoder.ReadFrames(pcm.data(),static_cast<std::size_t>(std::min<std::uint64_t>(end-frame,pcm.size()/channels)));
         if (!count) break;
         for (std::size_t i=0;i<count;++i,++frame) {
             spectrum.Push(pcm.data()+i*channels,result.spectrum);
@@ -85,36 +66,7 @@ core::TaikoAudio Analyze(unsigned rate,unsigned channels,std::int64_t throughMs,
 
 core::TaikoAudio AnalyzeTaikoAudio(std::string_view bytes,core::MusicFileType format,std::int64_t throughMs,const std::atomic<bool>* cancelled) {
     if (core::TaikoCancelled(cancelled)) return {};
-    if (format==core::MusicFileType::Wav) {
-        drwav wav{};
-        if (!drwav_init_memory(&wav,bytes.data(),bytes.size(),nullptr)) return {};
-        const auto read=[&](std::uint64_t n,float* out){ return drwav_read_pcm_frames_f32(&wav,n,out); };
-        auto result=Analyze(wav.sampleRate,wav.channels,throughMs,read,cancelled);
-        drwav_uninit(&wav);
-        return result;
-    }
-    if (format==core::MusicFileType::Mp3) {
-        drmp3 mp3{};
-        if (!drmp3_init_memory(&mp3,bytes.data(),bytes.size(),nullptr)) return {};
-        const auto read=[&](std::uint64_t n,float* out){ return drmp3_read_pcm_frames_f32(&mp3,n,out); };
-        auto result=Analyze(mp3.sampleRate,mp3.channels,throughMs,read,cancelled);
-        drmp3_uninit(&mp3);
-        return result;
-    }
-    if (format==core::MusicFileType::Ogg) {
-        if (bytes.size()>static_cast<std::size_t>(std::numeric_limits<int>::max())) return {};
-        std::unique_ptr<stb_vorbis,decltype(&stb_vorbis_close)> ogg(
-            stb_vorbis_open_memory(reinterpret_cast<const unsigned char*>(bytes.data()),
-                                   static_cast<int>(bytes.size()),nullptr,nullptr),
-            &stb_vorbis_close);
-        if (!ogg) return {};
-        const auto info=stb_vorbis_get_info(ogg.get());
-        const auto read=[&](std::uint64_t n,float* out) {
-            return stb_vorbis_get_samples_float_interleaved(ogg.get(),info.channels,out,
-                static_cast<int>(n*info.channels));
-        };
-        return Analyze(info.sample_rate,info.channels,throughMs,read,cancelled);
-    }
-    return {};
+    auto decoder=OpenPcmDecoder(bytes,format);
+    return decoder ? Analyze(*decoder,throughMs,cancelled) : core::TaikoAudio{};
 }
 } // namespace locus::app

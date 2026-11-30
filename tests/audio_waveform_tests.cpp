@@ -35,5 +35,33 @@ int main() {
         quiet.Rms()!=0.0f) {
         std::cerr<<"WAVEFORM_FAIL RMS aggregation\n"; return 1;
     }
+    // Uneven decoder blocks and a fractional final bin must produce the
+    // exact same envelope as the contiguous reference, including stereo.
+    for (unsigned rate:{100u,44100u,48000u}) {
+        constexpr std::uint32_t frames=10001;
+        const auto sample=[](std::uint32_t i,unsigned c) {
+            return static_cast<float>(static_cast<int>(i%37)-18)*(c ? -.04f : .03f);
+        };
+        const auto reference=AudioWaveform::Build(frames,rate,2,sample);
+        std::uint32_t cursor=0;
+        const auto streaming=AudioWaveform::BuildStreaming(rate,2,[&](float* dst,std::size_t n) {
+            const auto count=std::min<std::size_t>({n,127,frames-cursor});
+            for (std::size_t i=0;i<count;++i)
+                for (unsigned c=0;c<2;++c) dst[2*i+c]=sample(cursor+static_cast<std::uint32_t>(i),c);
+            cursor+=static_cast<std::uint32_t>(count);
+            return count;
+        });
+        if (streaming.Empty() || streaming.Duration()!=reference.Duration()) return 1;
+        for (int i=0;i<100;++i) {
+            const double a=reference.Duration()*i/100.;
+            const double b=reference.Duration()*(i+3)/100.;
+            const auto x=reference.Range(a,b),y=streaming.Range(a,b);
+            if (x.minimum!=y.minimum || x.maximum!=y.maximum ||
+                x.sampleCount!=y.sampleCount || x.sumSquares!=y.sumSquares) {
+                std::cerr<<"STREAMING_WAVEFORM_FAIL\n"; return 1;
+            }
+        }
+    }
+    if (!AudioWaveform::BuildStreaming(8000,1,[](float*,std::size_t){return std::size_t(0);}).Empty()) return 1;
     return 0;
 }

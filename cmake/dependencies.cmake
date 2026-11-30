@@ -24,6 +24,28 @@ FetchContent_MakeAvailable(raylib)
 # raylib 6 disables JPEG by default, while LOCUS allows JPEG song artwork.
 # Set this on the decoder's actual library target, not just our game executable.
 target_compile_definitions(raylib PRIVATE SUPPORT_FILEFORMAT_JPG=1 SUPPORT_FILEFORMAT_OGG=1)
+
+# Share the pinned Vorbis implementation between native playback and the
+# CPU-only decoder. stb's header-only switch is a supported upstream API;
+# no source patch or duplicate externally visible codec symbols is needed.
+add_library(locus_vorbis STATIC "${raylib_SOURCE_DIR}/src/external/stb_vorbis.c")
+if(UNIX AND NOT APPLE)
+    target_link_libraries(locus_vorbis PRIVATE m)
+endif()
+target_compile_definitions(raylib PRIVATE STB_VORBIS_HEADER_ONLY)
+target_link_libraries(raylib PRIVATE $<BUILD_INTERFACE:locus_vorbis>)
+
+# Decoder configuration uses the pinned codec headers, but does not link
+# the raylib graphics/device target.
+add_library(locus_pcm_decoder STATIC src/app/pcm_decoder.cpp)
+target_include_directories(locus_pcm_decoder SYSTEM PRIVATE "${raylib_SOURCE_DIR}/src/external")
+target_link_libraries(locus_pcm_decoder PUBLIC locus_core PRIVATE locus_vorbis)
+set_target_properties(locus_pcm_decoder PROPERTIES CXX_EXTENSIONS OFF)
+if(MSVC)
+    target_compile_options(locus_pcm_decoder PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(locus_pcm_decoder PRIVATE -Wall -Wextra -Wpedantic)
+endif()
 # The platform emits Unicode scalars, including multi-character IME commits.
 # Raylib's default 16-entry queue silently drops the rest of a single frame.
 # Keep a bounded queue larger than the longest metadata edit (4224 scalars).

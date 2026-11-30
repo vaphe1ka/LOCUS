@@ -56,7 +56,7 @@ target_link_libraries(locus_editor_workspace PUBLIC locus_editor_document locus_
 add_library(locus_editor_session STATIC
     src/app/editor_session.cpp
 )
-target_link_libraries(locus_editor_session PUBLIC locus_editor_controls locus_game_session)
+target_link_libraries(locus_editor_session PUBLIC locus_editor_controls locus_game_session PRIVATE locus_pcm_decoder)
 
 add_library(locus_editor_discard STATIC
     src/app/editor_discard_guard.cpp
