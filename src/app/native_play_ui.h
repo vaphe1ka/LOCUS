@@ -2,7 +2,9 @@
 
 #include "app/menu_controller.h"
 #include "app/library_virtual_list.h"
+#include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace Rml { class ElementDocument; class Event; }
@@ -39,7 +41,12 @@ private:
     SongSelectUi* currentUi_ = nullptr;
     MenuEvents pending_;
     float lastDensity_ = 1.0f;
-    std::string lastResultSignature_, lastSummarySignature_;
+    // Compare model values directly; do not serialize a cache key each frame.
+    using SummaryKey = std::tuple<std::uint64_t, int, int, core::RateMod,
+        int, int, bool, bool, core::ModFlags, std::uint32_t, bool>;
+    std::optional<SummaryKey> lastSummaryKey_;
+    std::string lastNotice_;
+    std::optional<std::uint64_t> lastResultsRevision_;
     const LibraryTreeCache* lastTreeCache_ = nullptr; // identity only
     std::uint64_t lastTreeGeneration_ = 0;
     std::vector<float> treeOffsets_;

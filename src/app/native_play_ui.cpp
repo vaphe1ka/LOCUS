@@ -2,6 +2,7 @@
 #include "app/app_input.h"
 #include "app/menu_ui.h"
 #include "app/rml_ui_text.h"
+#include "app/rml_modal_focus.h"
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
@@ -55,8 +56,9 @@ void NativePlayUi::Attach(Rml::ElementDocument* document) noexcept {
     lastDensity_ = 1.0f;
     lastTreeCache_ = nullptr;
     lastTreeGeneration_ = 0;
-    lastSummarySignature_.clear();
-    lastResultSignature_.clear();
+    lastSummaryKey_.reset();
+    lastNotice_.clear();
+    lastResultsRevision_.reset();
     treeOffsets_.clear();
     treeFirst_ = treeEnd_ = static_cast<std::size_t>(-1);
     resultFirst_ = resultEnd_ = static_cast<std::size_t>(-1);
@@ -156,7 +158,7 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
     const std::string action =
         target->GetAttribute<Rml::String>("data-action", "");
     if (action == "mods-open") { currentUi_->modsOpen=true; pending_={}; }
-    else if (action == "mods-close") { currentUi_->modsOpen=false; document_->Focus(); }
+    else if (action == "mods-close") currentUi_->modsOpen=false;
     else if (action == "mods-reset") currentUi_->mods={};
     else if (currentUi_->modsOpen && action.rfind("mod-",0)!=0) return;
     else if (action=="mod-ht") {
@@ -231,7 +233,7 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
     const auto summary=core::FormatMods(percent,ui.mods.flags,ui.mods.PitchFollowsRate(percent));
     SetText("mods-selection",summary);
     if (auto* button=document_->GetElementById("mods-button")) button->SetClass("selected",summary!="NM");
-    if (auto* overlay=document_->GetElementById("mods-overlay")) overlay->SetProperty("display",ui.modsOpen?"flex":"none");
+    SetRmlModalVisibility(document_->GetElementById("mods-overlay"),ui.modsOpen);
     const LibrarySong* song = ui.selectedSong > 0 &&
         ui.selectedSong <= static_cast<int>(library.Songs().size())
         ? &library.Songs()[static_cast<std::size_t>(ui.selectedSong - 1)]
@@ -399,7 +401,7 @@ void NativePlayUi::RebuildResults(SongSelectUi& ui) {
 }
 
 void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
-    // Share the cached structural projection with keyboard and fallback.
+    // Share the cached structural projection with keyboard navigation.
     // Moving between children only changes the active class and scroll.
     const auto& entries = LibraryTreeRows(library,ui);
     const bool structureChanged = lastTreeCache_ != &ui.treeCache ||
@@ -438,20 +440,19 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
     lastTreeChartFocused_ = ui.treeChartFocused;
     // Status text may change without a selection/index change. Updating it
     // must never recreate all rows or drop scroll position/focus.
-    std::ostringstream summary;
-    summary << library.Revision() << ':' << ui.selectedSong << ':'
-            << ui.selectedChart << ':' << ui.notice << ':'
-            << static_cast<int>(ui.mods.rateMod) << ':' << ui.mods.halfTimePercent
-            << ':' << ui.mods.doubleTimePercent << ':' << ui.mods.daycore << ':' << ui.mods.nightcore << ':' << ui.mods.flags << ':' << ui.mods.randomSeed << ':' << ui.modsOpen;
-    if (summary.str() != lastSummarySignature_) {
+    const SummaryKey summary{library.Revision(), ui.selectedSong, ui.selectedChart,
+        ui.mods.rateMod, ui.mods.halfTimePercent, ui.mods.doubleTimePercent,
+        ui.mods.daycore, ui.mods.nightcore, ui.mods.flags, ui.mods.randomSeed,
+        ui.modsOpen};
+    if (!lastSummaryKey_ || *lastSummaryKey_ != summary || lastNotice_ != ui.notice) {
         UpdateSummary(library, ui);
-        lastSummarySignature_ = summary.str();
+        lastSummaryKey_ = summary;
+        lastNotice_ = ui.notice;
     }
-    const std::string history = std::to_string(ui.resultsRevision);
-    if (history != lastResultSignature_) {
+    if (!lastResultsRevision_ || *lastResultsRevision_ != ui.resultsRevision) {
         resultFirst_ = resultEnd_ = static_cast<std::size_t>(-1);
         resultRowStep_ = 43.0f;
-        lastResultSignature_ = history;
+        lastResultsRevision_ = ui.resultsRevision;
         // Selecting a different difficulty is a new history, not another
         // window of the previous scroll position.
         if (auto* scroll = document_->GetElementById("results-scroll"))
@@ -485,7 +486,7 @@ void NativePlayUi::ProcessKeyboard(FrameInput& input) {
     auto* context = document_->GetContext();
     if (!context) return;
     if (currentUi_->modsOpen) {
-        if (input.backPressed || input.cancelLibrarySearch) { currentUi_->modsOpen=false; document_->Focus(); }
+        if (input.backPressed || input.cancelLibrarySearch) currentUi_->modsOpen=false;
         SuppressGlobalMenuShortcuts(input);
         input.backPressed=false;
         return;
@@ -522,7 +523,7 @@ void NativePlayUi::ProcessKeyboard(FrameInput& input) {
     if (input.libraryChartDelta) ui.MoveChart(input.libraryChartDelta,library);
 
     // A pointer command already emitted by RmlUi owns this frame. Otherwise
-    // resolve the same configured shortcuts as the fallback browser.
+    // resolve the configured library shortcuts.
     if (!pending_.playSelected && !pending_.editSelected &&
         pending_.viewResultIndex < 0 && !pending_.refresh) {
         if (input.openEditorPressed) pending_.editSelected = true;

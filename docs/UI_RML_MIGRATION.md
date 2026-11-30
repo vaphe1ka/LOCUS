@@ -166,3 +166,7 @@ snapshot contains only actual custom canvas regions.
 The PLAY speed rows keep Daycore beside the HT slider and Nightcore beside
 DT. The pitch variants share the same fixed rate preferences; the native
 presenter regression checks their row geometry and real pointer activation.
+
+PLAY compares typed summary/history revisions instead of serializing cache
+keys each frame. Its modifiers overlay uses the shared native modal visibility
+contract, releasing focus even when closed by an external model transition.
