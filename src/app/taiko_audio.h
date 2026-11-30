@@ -4,8 +4,8 @@
 #include "core/osu_taiko.h"
 
 namespace locus::app {
-// One shared envelope per imported track. Decoding stops after the last
-// requested timestamp and retains only two bytes per 10 ms.
+// Immutable track features; production import analyzes through EOF up to the
+// supported duration limit. Bounded requests are useful for isolated tests.
 core::TaikoAudio AnalyzeTaikoAudio(std::string_view bytes,core::MusicFileType format,
                                   std::int64_t throughMs);
 } // namespace locus::app

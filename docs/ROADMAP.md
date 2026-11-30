@@ -52,7 +52,7 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 - [ ] Build a representative local chart collection and validate progression
   from approachable to demanding physical input patterns.
 - [x] Native osu!taiko/OSZ import, Musical/Flow/Classic conversion, adjustable
-  weights, repeated motif composition, and difficulty-family guidance.
+  weights, repeated motif composition, and independent difficulty generation.
   See [Song Sets](SONG_SETS.md).
 - [ ] Taiko V1 acceptance: play representative real maps on Windows, verify
   import/export, comfort and conversion performance. Freeze feature scope;

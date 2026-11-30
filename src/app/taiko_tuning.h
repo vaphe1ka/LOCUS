@@ -31,8 +31,7 @@ inline constexpr TaikoWeightControl kTaikoControls[]={
     {core::TaikoWeight::Reversals,"Route readability","Immediate reversals"},
     {core::TaikoWeight::Overlap,"Route readability","Crossings and overlaps"},
     {core::TaikoWeight::Motifs,"Phrase structure","Motif resemblance"},
-    {core::TaikoWeight::Composition,"Phrase structure","Mid-phrase gesture changes",true},
-    {core::TaikoWeight::Guide,"Phrase structure","Easier difficulty guide"}
+    {core::TaikoWeight::Composition,"Phrase structure","Mid-phrase gesture changes",true}
 };
 constexpr bool TaikoControlsComplete() {
     if (sizeof(kTaikoControls)/sizeof(*kTaikoControls)!=core::TaikoWeights::count) return false;

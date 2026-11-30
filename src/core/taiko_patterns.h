@@ -22,5 +22,5 @@ double TaikoLocalPulse(const TaikoBeatmap& map,std::size_t begin,std::size_t end
                        const TaikoTiming& timing) noexcept;
 
 void GenerateTaikoPatterns(const TaikoBeatmap& map, const TaikoOptions& options,
-                           const TaikoAudio& audio, const TaikoGuide& guide, Chart& route);
+                           const TaikoAudio& audio, Chart& route);
 } // namespace locus::core

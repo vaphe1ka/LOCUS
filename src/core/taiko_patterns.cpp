@@ -147,8 +147,7 @@ struct Phrase {
     double beatMs=0;
     std::size_t minorityHits=0;
     std::vector<bool> echoSecond;
-    std::vector<std::pair<std::size_t,H>> anchors;
-    bool anchorRim=false,guideReliable=false;
+    bool anchorRim=false;
 };
 
 Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
@@ -395,9 +394,6 @@ double NoteCost(H h,const Phrase& phrase,std::size_t j,
     }
     cost*=phrase.weights[W::Comfort]*taiko::kPlayabilityWeight;
     if (!IsDiagonal(h)) cost+=phrase.accent[j];
-    if (phrase.guideReliable)
-        for (const auto& anchor:phrase.anchors)
-            if (anchor.first==j && h!=anchor.second) cost+=phrase.weights[W::Guide]*1.6;
     return cost;
 }
 
@@ -518,7 +514,7 @@ double GestureCost(const Shape& base,Gesture g,const Phrase& p,const std::vector
 
 // A composition uses the very same note evidence as its containing phrase.
 // Recompute only the local musical descriptors; keep the original accents,
-// voices and guide anchors so all candidates pay the same per-note costs.
+// voices so all candidates pay the same per-note costs.
 Phrase SlicePhrase(const Phrase& p,std::size_t begin,std::size_t end) {
     Phrase part{p.weights};
     part.begin=p.begin+begin;
@@ -530,10 +526,6 @@ Phrase SlicePhrase(const Phrase& p,std::size_t begin,std::size_t end) {
     part.accent.assign(p.accent.begin()+begin,p.accent.begin()+end);
     part.echoSecond.assign(p.echoSecond.begin()+begin,p.echoSecond.begin()+end);
     part.echoSecond[0]=false;
-    for (const auto& a:p.anchors)
-        if (a.first>=begin && a.first<end)
-            part.anchors.emplace_back(a.first-begin,a.second);
-    // Match whole-phrase anchor semantics, including isolated matches.
     const auto n=end-begin;
     std::size_t run=0,changes=0,pairs=0,echoes=0,rim=0,uneven=0;
     for (std::size_t j=0;j<n;++j) {
@@ -618,9 +610,6 @@ void ConsiderComposition(const Phrase& p,const TaikoBeatmap& map,const TaikoAudi
             right.texture=DescribeTaikoTexture(audio.spectrum,map.notes[right.begin].timeMs,
                                            map.notes[p.begin+n-1].timeMs);
         }
-        // A guide is reliable only when there are at least two matches in
-        // the parent. When split, preserve that exact reliability decision.
-        left.guideReliable=right.guideReliable=p.guideReliable;
         // Keep the best orientation of each left gesture, then the best
         // two distinct left candidates. Never enumerate all pairs of
         // gestures, orientations and chord choices.
@@ -669,10 +658,10 @@ void ConsiderComposition(const Phrase& p,const TaikoBeatmap& map,const TaikoAudi
 }
 
 std::vector<Phrase> AnalyzePhrases(const TaikoBeatmap& map,const TaikoOptions& options,
-                                  const TaikoAudio& audio,const TaikoGuide& guide,
+                                  const TaikoAudio& audio,
                                   std::map<std::vector<int>,Motif>& motifs) {
     std::vector<Phrase> phrases;
-    std::size_t section=0, guideIndex=0, pulseEnd=0;
+    std::size_t section=0, pulseEnd=0;
     double pulse=0;
     for (std::size_t start=0;start<map.notes.size();) {
         while (section+1<map.timing.size() && map.notes[start].timeMs>=map.timing[section+1].startMs)
@@ -691,15 +680,6 @@ std::vector<Phrase> AnalyzePhrases(const TaikoBeatmap& map,const TaikoOptions& o
         }
         const auto end=PhraseEnd(map,start,section,pulse*(options.grid==TaikoGrid::HalfSpeed ? 2 : 1));
         phrases.push_back(Describe(map,start,end,map.timing[section],audio,options.style,options.weights));
-        for (auto i=start;i<end && guideIndex<guide.size();++i) {
-            const auto& hit=map.notes[i];
-            while (guideIndex<guide.size() && guide[guideIndex].hit.timeMs<hit.timeMs) ++guideIndex;
-            if (guideIndex==guide.size()) break;
-            const auto& ref=guide[guideIndex];
-            if (ref.hit.timeMs==hit.timeMs && ref.hit.rim==hit.rim && ref.hit.strong==hit.strong)
-                phrases.back().anchors.emplace_back(i-start,ref.heading);
-        }
-        phrases.back().guideReliable=phrases.back().anchors.size()>=2;
         auto& motif=motifs[phrases.back().tokens];
         ++motif.uses;
         if (map.timing[section].beatMs<motif.beatMs) {
@@ -952,7 +932,7 @@ void RefineAccents(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
 } // namespace
 
 void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
-                           const TaikoAudio& audio,const TaikoGuide& guide,Chart& route) {
+                           const TaikoAudio& audio,Chart& route) {
     std::map<std::vector<int>,Motif> motifs;
     // Prefixes refer to stable std::map values. Store one representative to
     // preserve the common opening when a later phrase changes its ending.
@@ -960,7 +940,7 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
     TaikoMotifIndex motifIndex;
     taiko::AudioContextIndex audioIndex;
     std::vector<Motif*> references;
-    const auto phrases=AnalyzePhrases(map,options,audio,guide,motifs);
+    const auto phrases=AnalyzePhrases(map,options,audio,motifs);
 
     Hands hands;
     hands.weights=&options.weights;

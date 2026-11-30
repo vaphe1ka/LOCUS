@@ -913,8 +913,7 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
                         if (!packAudio) {
                             packAudio.emplace();
                             if (request.taiko.UsesAudio())
-                                *packAudio=AnalyzeInstalledTaikoAudio(targetAudio,request.importPaths.size()==1 ?
-                                    map.notes.back().timeMs : 86400000);
+                                *packAudio=AnalyzeInstalledTaikoAudio(targetAudio,kTaikoFullTrackMs);
                         }
                         if (core::ConvertOsuTaiko(map,request.taiko,chart,item.error,*packAudio))
                             item.indexed=ctx_.library.CreateDifficulty(targetAudio,chart,item.installed,item.error,folder);

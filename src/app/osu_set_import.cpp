@@ -9,7 +9,6 @@
 #include "app/atomic_move.h"
 #include "app/local_identity.h"
 #include "core/utf8.h"
-#include "core/taiko_guide_index.h"
 #include <miniz.h>
 #include <algorithm>
 #include <cmath>
@@ -207,9 +206,9 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& 
         !Write(stage.path/manifest.audioFile,bytes,error)) return false;
     core::TaikoAudio audio;
     if (options.UsesAudio()) {
-        std::int64_t last=0;
-        for (const auto& map:maps) last=std::max(last,map.notes.back().timeMs);
-        audio=AnalyzeTaikoAudio(bytes,core::DetectMusicFileType(fs::u8path(manifest.audioFile).extension().wstring()),last);
+        // Track features must not depend on which difficulties were selected.
+        audio=AnalyzeTaikoAudio(bytes,core::DetectMusicFileType(fs::u8path(manifest.audioFile).extension().wstring()),
+                                kTaikoFullTrackMs);
     }
     bytes.clear();
     for (const auto& map:maps) {
@@ -230,23 +229,11 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& 
     bytes.clear();
     if (!EncodeSongSetManifest(manifest,bytes,error) ||
         !Write(stage.path/"set.locus.json",bytes,error)) return false;
-    // Keep the original metadata/timing authority above. Generate sparse
-    // charts first; each contributes newly introduced hits to the family.
-    // Stable ordering retains the archive's deterministic tie breaking.
-    std::stable_sort(maps.begin(),maps.end(),[](const auto& a,const auto& b) {
-        return a.notes.size()<b.notes.size();
-    });
-    const bool guideEnabled=maps.size()>1 && options.style!=core::TaikoStyle::Classic &&
-        options.weights.Percent(core::TaikoWeight::Guide)>0;
-    core::TaikoGuideIndex family;
+    // Each difficulty has an independent generator state. Only immutable
+    // audio features and the selected options are reused across the set.
     for (const auto& map:maps) {
         core::LoadedChart chart;
-        const auto guide=guideEnabled ? family.Match(map.notes) : core::TaikoGuide{};
-        if (!core::ConvertOsuTaiko(map,options,chart,error,audio,guide)) return false;
-        if (guideEnabled && &map!=&maps.back()) {
-            for (std::size_t i=0;i<map.notes.size();++i)
-                family.Remember(map.notes[i],chart.route.turns[i].direction);
-        }
+        if (!core::ConvertOsuTaiko(map,options,chart,error,audio)) return false;
         chart.difficultyId=NewLocalId();
         chart.audioPath=manifest.audioFile;
         if (!ApplySongTiming(chart,manifest.tempoMap,error) ||

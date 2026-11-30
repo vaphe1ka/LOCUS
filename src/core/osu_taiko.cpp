@@ -172,8 +172,7 @@ bool ParseOsuTaiko(std::string_view text, TaikoBeatmap& result, std::string& err
 }
 
 bool ConvertOsuTaiko(const TaikoBeatmap& source, const TaikoOptions& options,
-                     LoadedChart& result, std::string& error, const TaikoAudio& audio,
-                     const TaikoGuide& guide) {
+                     LoadedChart& result, std::string& error, const TaikoAudio& audio) {
     if (source.timing.empty() || source.notes.empty()) {
         error="Taiko analysis is empty."; return false;
     }
@@ -195,7 +194,7 @@ bool ConvertOsuTaiko(const TaikoBeatmap& source, const TaikoOptions& options,
         }
     }
     if (options.style!=TaikoStyle::Classic) {
-        GenerateTaikoPatterns(source,options,audio,guide,chart.route);
+        GenerateTaikoPatterns(source,options,audio,chart.route);
         result=std::move(chart);
         error.clear();
         return true;

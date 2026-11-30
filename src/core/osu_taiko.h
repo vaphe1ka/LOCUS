@@ -53,21 +53,14 @@ struct TaikoAudio {
     std::vector<TaikoSpectrumFrame> spectrum;
     TaikoTransient At(std::int64_t ms) const noexcept;
 };
-// An easier difficulty can lend matching musical hits their spatial identity.
-struct TaikoGuideHit {
-    TaikoHit hit;
-    Heading heading;
-};
-using TaikoGuide = std::vector<TaikoGuideHit>;
 constexpr std::size_t kMaxTaikoFileBytes = 16 * 1024 * 1024;
 
 // Accept native mode 1 only. Every hit object contributes its start time,
 // including rolls and spinners. Failure leaves the output unchanged.
 bool ParseOsuTaiko(std::string_view text, TaikoBeatmap& result, std::string& error);
-// Produce a native difficulty, independently of filesystem and UI.
+// Produce one native difficulty independently of other charts, filesystem and UI.
 // The library reprojects its notes onto the destination Song Set timing.
 bool ConvertOsuTaiko(const TaikoBeatmap& source, const TaikoOptions& options,
-                     LoadedChart& result, std::string& error, const TaikoAudio& audio = {},
-                     const TaikoGuide& guide = {});
+                     LoadedChart& result, std::string& error, const TaikoAudio& audio = {});
 
 } // namespace locus::core

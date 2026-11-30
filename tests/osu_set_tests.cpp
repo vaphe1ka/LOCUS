@@ -31,13 +31,14 @@ std::string Map(const std::string& name,int mode=1,const std::string& background
         "[HitObjects]\n0,0,500,1,0\n0,0,750,1,0\n0,0,2000,1,0\n0,0,2200,8,0,2500\n";
 }
 void Archive(const fs::path& path,const std::string& audio,bool includeAudio,
-             const std::string& background="bg.png") {
+             const std::string& background="bg.png",bool includeSibling=true,bool extendedSibling=false) {
     mz_zip_archive zip{};
     Check(mz_zip_writer_init_heap(&zip,0,0)!=0,"init ZIP");
     const auto add=[&](const char* name,const std::string& data) {
         Check(mz_zip_writer_add_mem(&zip,name,data.data(),data.size(),MZ_BEST_COMPRESSION)!=0,"add ZIP entry");
     };
-    add("a.osu",Map("Easy",1,background));
+    if (includeSibling)
+        add("a.osu",Map("Easy",1,background)+(extendedSibling ? "0,0,2400,1,4\n0,0,2600,1,0\n" : ""));
     add("b.osu",Map("Hard",1,background));
     add("other.osu",Map("Standard",0,background));
     if (includeAudio) add("song.wav",audio);
@@ -189,5 +190,28 @@ int main() {
           "background normalized by signature");
     const auto exported=temp.path/"normalized.locuspack";
     Check(normalized.ExportPackage(installed,exported,error),error);
+    // The target difficulty must produce the same route with or without a
+    // sibling chart (including a sibling with a different end timestamp).
+    const auto alone=temp.path/"alone.osz",withSibling=temp.path/"with-sibling.osz";
+    Archive(alone,audio,true,"bg.png",false);
+    Archive(withSibling,audio,true,"bg.png",true,true);
+    SongLibrary standalone(temp.path/"Standalone"), combined(temp.path/"Combined");
+    Check(standalone.ImportOsuSet(alone,{},installed,error),error);
+    Check(combined.ImportOsuSet(withSibling,{},installed,error),error);
+    const auto readHard=[&](const SongLibrary& lib) {
+        for (const auto& set:lib.Songs()) for (const auto& diff:set.charts) {
+            LoadedChart chart;
+            Check(diff.CopyPayload(chart,error),error);
+            if (chart.title=="Hard") return chart;
+        }
+        throw std::runtime_error("Missing target difficulty");
+    };
+    const auto singleChart=readHard(standalone),batchChart=readHard(combined);
+    Check(singleChart.route.turns.size()==batchChart.route.turns.size(),"independent note count");
+    for (std::size_t k=0;k<singleChart.route.turns.size();++k) {
+        const auto& x=singleChart.route.turns[k];
+        const auto& y=batchChart.route.turns[k];
+        Check(x.timeMs==y.timeMs && x.direction==y.direction,"independent difficulty generation");
+    }
     std::cout<<"OSZ conversion checks passed\n";
 }

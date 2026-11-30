@@ -9,7 +9,7 @@ enum class TaikoWeight {
     Stream, Pendulum, Echo, Anchor, Contour, Drift, TwoVoices,
     Diagonals, StrongHits, AudioAttacks, Downbeats, Texture,
     Comfort, Retrigger, Coordination, Recovery, HandAlternation, Balance,
-    Jacks, Reversals, Overlap, Motifs, Composition, Guide, Count
+    Jacks, Reversals, Overlap, Motifs, Composition, Count
 };
 
 class TaikoWeights {
