@@ -130,7 +130,7 @@ std::size_t PhraseEnd(const TaikoBeatmap& map, std::size_t start, std::size_t se
     return end;
 }
 
-enum class Gesture { Stream, Pendulum, Echo, Anchor, Contour, Drift };
+enum class Gesture { Stream, Pendulum, Echo, Anchor, Contour, Drift, TwoVoices };
 struct Phrase {
     std::size_t begin;
     int entryGap=0;
@@ -141,6 +141,7 @@ struct Phrase {
     double switches=0, pairs=0, uneven=0;
     TaikoTexture texture;
     double beatMs=0;
+    std::size_t minorityHits=0;
     std::vector<bool> echoSecond;
     std::vector<std::pair<std::size_t,H>> anchors;
     bool anchorRim=false,guideReliable=false;
@@ -202,6 +203,7 @@ Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
     p.pairs=static_cast<double>(pairedHits)/n;
     p.uneven/=std::max(1,n-2);
     p.anchorRim=rim*2>n;
+    p.minorityHits=std::min(rim,n-rim);
     // Same-colour hits can form audible pairs even with no colour changes.
     // Count short doublets isolated by longer rests on BOTH sides.
     int rhythmicPairs=0;
@@ -237,6 +239,12 @@ double MusicalFit(Gesture g,const Phrase& p,TaikoStyle style) {
     const double motion=std::clamp(2*texture.motion+texture.activity,0.0,1.0);
     const double stable=confidence*(1-motion), moving=confidence*motion;
     switch (g) {
+        case Gesture::TwoVoices: {
+            const auto minority=p.minorityHits;
+            // Recurrent, similarly represented voices give more evidence
+            // for two direction pairs than one isolated colour change.
+            return 3.0*2.0*minority/p.voice.size()*(double(minority)/(minority+1.0));
+        }
         case Gesture::Stream: return flow ? 1.2 : .65+.55*stable;
         case Gesture::Drift: return flow ? .3 : .55+.45*stable;
         case Gesture::Pendulum: return 3.5*p.switches-1.1+.45*moving*p.switches;
@@ -255,6 +263,7 @@ Shape Compose(Gesture gesture,const Phrase& phrase) {
     constexpr H drift[]={H::Left,H::Up,H::Right,H::Up};
     Shape shape;
     int run=0, voice=0, turn=0;
+    std::array<unsigned,2> strokes{};
     for (std::size_t j=0;j<phrase.tokens.size();++j) {
         const bool change=j && phrase.voice[j]!=phrase.voice[j-1];
         if (j && !phrase.echoSecond[j]) {
@@ -264,6 +273,14 @@ Shape Compose(Gesture gesture,const Phrase& phrase) {
         }
         H h=H::Left;
         switch (gesture) {
+            case Gesture::TwoVoices: {
+                // Each drum voice travels between two neighbouring headings.
+                // Both voices can alternate fingers, including in colour runs.
+                constexpr H pairs[2][2]={{H::Left,H::Up},{H::Right,H::Down}};
+                const auto v=static_cast<unsigned>(phrase.voice[j]);
+                h=pairs[v][strokes[v]++%2];
+                break;
+            }
             case Gesture::Stream: h=stream[j%4]; break;
             case Gesture::Drift: h=drift[j%4]; break;
             case Gesture::Pendulum: h=phrase.voice[j] ? H::Right : H::Left; break;
@@ -318,9 +335,11 @@ struct Hands {
         return cost;
     }
 
-    int Imbalance() const {
-        const auto range=std::minmax_element(count.begin(),count.end());
-        return *range.second-*range.first;
+    double Imbalance() const {
+        const double mean=(count[0]+count[1]+count[2]+count[3])*.25;
+        double deviation=0;
+        for (const int presses:count) deviation+=std::abs(presses-mean);
+        return deviation;
     }
 };
 
@@ -389,7 +408,8 @@ void Consider(const Shape& base,int symmetry,const Phrase& phrase,
     // Common unaccented phrase: no inner search or fixed-size state copies.
     if (std::none_of(phrase.accent.begin(),phrase.accent.end(),[](double v){return v>0;})) {
         auto hands=entering;
-        const double cost=prior+EvaluatePlayed(skeleton,phrase,hits,hands,style)+.42*hands.Imbalance();
+        const double performed=EvaluatePlayed(skeleton,phrase,hits,hands,style);
+        const double cost=prior+performed+.42*hands.Imbalance();
         if (cost<best.cost) {
             best.cost=cost;
             best.prior=prior;
@@ -510,11 +530,12 @@ Phrase SlicePhrase(const Phrase& p,std::size_t begin,std::size_t end) {
     part.pairs=double(std::max(pairs,echoes))/n;
     part.uneven=double(uneven)/std::max<std::size_t>(1,n-2);
     part.anchorRim=rim*2>n;
+    part.minorityHits=std::min(rim,n-rim);
     return part;
 }
 
-constexpr std::array<Gesture,6> gestures{{Gesture::Stream,Gesture::Pendulum,
-    Gesture::Echo,Gesture::Anchor,Gesture::Contour,Gesture::Drift}};
+constexpr std::array<Gesture,7> gestures{{Gesture::Stream,Gesture::Pendulum,
+    Gesture::Echo,Gesture::Anchor,Gesture::Contour,Gesture::Drift,Gesture::TwoVoices}};
 
 double BestMusicalFit(const Phrase& p) {
     double best=-std::numeric_limits<double>::infinity();
@@ -576,24 +597,23 @@ void ConsiderComposition(const Phrase& p,const TaikoBeatmap& map,const TaikoAudi
         std::vector<Choice> prefixes;
         prefixes.reserve(gestures.size());
         for (auto g:gestures) {
+            if (g==Gesture::TwoVoices && left.switches==0) continue;
             const auto base=Compose(g,left);
             const double prior=GestureCost(base,g,left,map.notes,TaikoStyle::Musical,motif.fastest);
             Choice candidate;
             for (int s=0;s<8;++s)
                 Consider(base,s,left,map.notes,entering,TaikoStyle::Musical,prior,candidate);
-            if (std::none_of(prefixes.begin(),prefixes.end(),[&](const auto& a) {
-                    return a.skeleton==candidate.skeleton && a.played==candidate.played;
-                })) prefixes.push_back(std::move(candidate));
+            taiko::RetainCandidate(prefixes,std::move(candidate),prefixWidth,
+                [](const Choice& a,const Choice& b) {
+                    return a.skeleton==b.skeleton && a.played==b.played;
+                });
         }
-        std::stable_sort(prefixes.begin(),prefixes.end(),[](const auto& a,const auto& b) {
-            return a.cost<b.cost;
-        });
-        for (std::size_t i=0;i<std::min(prefixWidth,prefixes.size());++i) {
-            const auto& prefix=prefixes[i];
+        for (const auto& prefix:prefixes) {
             // Imbalance is a terminal term, not a charge for each fragment.
             const double partial=prefix.cost-.42*prefix.hands.Imbalance()+compositionCost;
             Choice suffix;
             for (auto g:gestures) {
+                if (g==Gesture::TwoVoices && right.switches==0) continue;
                 const auto base=Compose(g,right);
                 const double prior=partial+GestureCost(base,g,right,map.notes,
                     TaikoStyle::Musical,motif.fastest+cut);
@@ -899,6 +919,7 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
             }
             if (related) related->reference=true;
             for (auto g:gestures) {
+                if (g==Gesture::TwoVoices && (options.style!=TaikoStyle::Musical || p.switches==0)) continue;
                 auto composed=Compose(g,p);
                 // Align the independent candidate to the reference modulo
                 // square symmetry before comparing its matched positions.

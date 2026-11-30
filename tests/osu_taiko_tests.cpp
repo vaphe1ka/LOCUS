@@ -256,6 +256,16 @@ void MusicalPatterns() {
     }
     const auto musical=Convert(map);
     Check(musical==Convert(map));
+    // Both drum colours recur in this phrase. Each should be recognisable
+    // from its pair of headings even after the whole phrase rotates.
+    for (std::size_t start=0;start<musical.size();start+=5) {
+        unsigned don=0,kat=0;
+        for (std::size_t i=start;i<start+5;++i) {
+            auto& group=map.notes[i].rim ? kat : don;
+            group|=HeadingArrowMask(musical[i]);
+        }
+        Check((don&kat)==0 && don!=0 && kat!=0);
+    }
     const auto literal=Convert(map,{TaikoGrid::Automatic,TaikoStyle::Musical,TaikoVariation::Literal});
     for (std::size_t i=5;i<literal.size();++i) Check(literal[i]==literal[i%5]);
     Check(musical!=literal);
@@ -305,7 +315,16 @@ void MusicalPatterns() {
     Check(IsDiagonal(Convert(spaced,{},audio)[2]));
     Check(Convert(map,{TaikoGrid::Automatic,TaikoStyle::Flow},audio)==
           Convert(map,{TaikoGrid::Automatic,TaikoStyle::Flow}));
-    Check(Convert(stream,{TaikoGrid::HalfSpeed,TaikoStyle::Flow})!=fast);
+    // Grid changes the grouping pulse. A uniform stream can legitimately
+    // select the same four-key cycle in both modes. Compare a syncopated
+    // 5-slot figure that crosses the automatic and half-grid boundaries.
+    TaikoBeatmap syncopated;
+    syncopated.timing=stream.timing;
+    for (int i=0;i<32;++i)
+        if (i%5!=2) syncopated.notes.push_back({50*i,false,false});
+    const auto autoGrid=Convert(syncopated,{TaikoGrid::Automatic,TaikoStyle::Flow});
+    const auto halfGrid=Convert(syncopated,{TaikoGrid::HalfSpeed,TaikoStyle::Flow});
+    Check(autoGrid!=halfGrid);
 
     TaikoBeatmap mono;
     mono.timing={{0,500,125,4}};

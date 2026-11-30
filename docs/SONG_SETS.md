@@ -207,7 +207,12 @@ press **S** (style), **G** (grid), **R** (motif repeats), then **Y** to import.
   gameplay limits. A shared comfort weight of 1.20 scales physical and reading
   costs relative to musical rewards throughout candidate and orientation search.
   Reading does not affect stars. The physical-key tally
-  spans the entire chart. Musical also considers two-part compositions for
+  spans the entire chart. Its balance cost sums the four deviations from the
+  mean press count, so simultaneous overuse of two keys is visible. For a phrase
+  with recurring don and kat voices, Musical can give each voice its own pair of
+  adjacent directions, alternating within each pair. A rotation or reflection
+  moves both pairs together. This competes with the existing gestures under
+  the same strain and reading costs. Musical also considers two-part compositions for
   new motifs of at least six hits. Candidate split locations are ranked by
   local rhythmic fit, with a central alternative. Each part can use its own
   gesture and orientation. A bounded prefix search carries physical/reading
