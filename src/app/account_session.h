@@ -208,6 +208,25 @@ struct OnlineScoreView {
     std::uint64_t revision=0;
 };
 
+// A UI frame observes all related account state under one lock.
+// Page payloads remain immutable shared pointers; no page data is copied.
+struct OnlineBrowserView {
+    SessionView session;
+    CatalogView catalog;
+    MapFetchView fetch;
+    LaunchView launch;
+    ReplayQueueView queue;
+    HistoryView history;
+    LeaderboardView leaderboard;
+    PublicProfileView profile;
+    RankingView ranking;
+};
+struct OnlineDeliveryView {
+    ReplaySaveView save;
+    ReplayQueueView queue;
+    OnlineScoreView score;
+};
+
 // One sleeping worker owns credentials and all network operations. The UI
 // sees a credential-free copy, never waits for I/O, and can invalidate a
 // pending operation immediately. Destruction cancels and joins the worker.
@@ -221,6 +240,8 @@ public:
     bool BeginRestore();
     void SignOut();
     SessionView Snapshot() const;
+    OnlineBrowserView BrowserSnapshot() const;
+    OnlineDeliveryView DeliverySnapshot() const;
     bool BeginMapFetch(std::string_view revisionId);
     void CancelMapFetch();
     MapFetchView MapFetchSnapshot() const;

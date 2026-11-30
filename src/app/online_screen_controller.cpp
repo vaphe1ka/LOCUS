@@ -74,6 +74,7 @@ OnlineResultPresentation PresentOnlineResult(bool failed,bool captureFailed,
     const bool sameScore=verified.playerId==playerId && verified.requestId==requestId;
     if (failed) return {"ONLINE FAILED",{}};
     if (captureFailed) return {"REPLAY NOT CAPTURED",{}};
+    if (save.playerId!=playerId || save.requestId!=requestId) return {"SAVING REPLAY",{}};
     if (save.phase==P::Failed) return {"SAVE FAILED / RETRYING",{}};
     if (save.phase!=P::Saved) return {"SAVING REPLAY",{}};
     if (sameScore && verified.status==V::Verified && verified.score)

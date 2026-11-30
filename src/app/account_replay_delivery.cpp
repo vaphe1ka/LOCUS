@@ -38,6 +38,10 @@ bool SessionManager::CaptureOnlineReplay(OnlineLaunch& launch,core::ReplayTrace&
     wake_.notify_one();
     return true;
 }
+OnlineDeliveryView SessionManager::DeliverySnapshot() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return {replay_.saveView,replay_.queueView,replay_.scoreView};
+}
 ReplaySaveView SessionManager::ReplaySaveSnapshot() const {
     std::lock_guard<std::mutex> lock(mutex_);return replay_.saveView;
 }

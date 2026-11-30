@@ -453,7 +453,7 @@ int main(int argc, char** argv) try {
         locus::app::OnlineResultPresentation onlineResult;
         if (onlineRun && state.screen==Screen::Results)
             onlineResult=onlineRun.Result(judge.Failed());
-        if (onlineAccount && (state.screen==Screen::Home || state.screen==Screen::Online || onlineRun)) {
+        if (onlineAccount && state.screen==Screen::Home) {
             onlineSession=onlineAccount->Snapshot();
             if (onlineRevision != onlineSession.revision) {
                 homeUi.account = locus::app::account::Present(onlineSession);
@@ -586,10 +586,7 @@ int main(int argc, char** argv) try {
                 nativeMenu.UpdateHome(input, menuStatus, homeUi, menuEvents,
                     onlineAccount && onlineSession.phase==locus::app::account::SessionPhase::SignedIn);
             else if (state.screen == Screen::Online && onlineAccount) {
-                const auto command=nativeMenu.UpdateOnline(input,onlineSession,
-                    onlineAccount->CatalogSnapshot(),onlineAccount->MapFetchSnapshot(),
-                    onlineAccount->LaunchSnapshot(),onlineScreen.PlaybackError(),onlineAccount->ReplayQueueSnapshot(),
-                    onlineAccount->HistorySnapshot(),onlineAccount->LeaderboardSnapshot(),onlineAccount->ProfileSnapshot(),onlineAccount->RankingSnapshot());
+                const auto command=nativeMenu.UpdateOnline(input,onlineAccount->BrowserSnapshot(),onlineScreen.PlaybackError());
                 onlineScreen.Apply(*onlineAccount,command);
             }
             else if (state.screen == Screen::Profile)

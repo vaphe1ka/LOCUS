@@ -311,6 +311,7 @@ int main() {
         };
         Check(present(true).status=="ONLINE FAILED" && present(false,true).status=="REPLAY NOT CAPTURED","online failure presentation");
         Check(present().status=="SAVING REPLAY","pending save");
+        save.playerId="player";save.requestId="attempt";
         save.phase=ReplaySavePhase::Failed;
         Check(present().status=="SAVE FAILED / RETRYING","failed save");
         save.phase=ReplaySavePhase::Saved;
@@ -319,6 +320,9 @@ int main() {
         Check(!present().verifiedScore && present().status=="REPLAY SAVED / PENDING","foreign result rejected");
         score.requestId="attempt";
         Check(present().verifiedScore==score.score && present().status=="SERVER VERIFIED","matching verified score");
+        save.requestId="other";
+        Check(!present().verifiedScore && present().status=="SAVING REPLAY","foreign save ignored");
+        save.requestId="attempt";
         score.status=online::ScoreStatus::Rejected;
         Check(!present().verifiedScore && present().status=="SERVER REJECTED","server rejection");
     }
@@ -501,6 +505,10 @@ int main() {
         Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"catalog page");
         const auto first=manager.CatalogSnapshot();
         Check(first.page&&first.playerId=="player-a"&&first.page->next==id,"first catalog snapshot");
+        const auto browser=manager.BrowserSnapshot();
+        Check(browser.session.player&&browser.session.player->id==first.playerId&&
+            browser.catalog.page==first.page&&browser.history.page==history.page,
+            "coherent browser snapshot shares immutable pages");
         app::CatalogCommand download; download.action=app::CatalogAction::Download;
         download.revisionId=id; download.pageRevision=first.revision;
         screen.Apply(manager,download);
@@ -518,7 +526,9 @@ int main() {
         Check(!screen.PlaybackError().empty(),"stale launch reports an error");
         screen.Leave(&manager);
         manager.SignOut();
-        Check(!manager.CatalogSnapshot().page&&!manager.HistorySnapshot().page,"logout clears catalog and history");
+        const auto signedOut=manager.BrowserSnapshot();
+        Check(!signedOut.session.player&&!signedOut.catalog.page&&!signedOut.history.page&&
+            browser.catalog.page==first.page,"logout clears aggregate without mutating borrowed snapshots");
         Wait(manager,SessionPhase::SignedOut);
     }
     for(int mode:{0,1,2}){

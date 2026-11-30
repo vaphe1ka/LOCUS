@@ -53,9 +53,9 @@ bool OnlineAttemptSession::Complete(std::optional<core::ReplayTrace> trace,bool 
 
 OnlineResultPresentation OnlineAttemptSession::Result(bool failed) const {
     if (!launch_) return {};
+    const auto view=owner_->DeliverySnapshot();
     return PresentOnlineResult(failed,captureFailed_,launch_->PlayerId(),
-        launch_->Attempt().request.requestId,owner_->ReplaySaveSnapshot(),
-        owner_->ReplayQueueSnapshot(),owner_->ScoreSnapshot());
+        launch_->Attempt().request.requestId,view.save,view.queue,view.score);
 }
 
 } // namespace locus::app

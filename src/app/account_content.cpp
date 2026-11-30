@@ -3,6 +3,11 @@
 #include <utility>
 
 namespace locus::app::account {
+OnlineBrowserView SessionManager::BrowserSnapshot() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return {view_,content_.catalog,content_.mapFetch,launch_.view,replay_.queueView,
+        content_.history,content_.leaderboard,content_.profile,content_.ranking};
+}
 bool SessionManager::Busy(MapFetchPhase phase) noexcept {
     return phase==MapFetchPhase::Queued || phase==MapFetchPhase::Running;
 }
