@@ -46,7 +46,7 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
                   PathRibbonWorkspace* ribbon) {
     // Both route and marker use the SAME camera transform. The follower
     // only uses the player's current position and is updated by
-    // PlayPresentation, not during rendering. Freeze during the outro.
+    // PlayPresentation, not during rendering. Settle at the final click during the outro.
     // A normal PLAY frame borrows the immutable compiled route. The fallback
     // is for separately rendered transition frames that have no controller.
     core::TimedRoute transientRoute;
@@ -95,8 +95,11 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
             DrawCircleV(marker,markerRadius*1.65f,WithOpacity(gameplay.skin.player,0.22f*visibility));
         DrawCircleV(marker,markerRadius,WithOpacity(gameplay.skin.player,visibility));
         DrawCircleV(marker,markerRadius*0.33f,WithOpacity(gameplay.skin.playerCore,visibility));
-        if (gameplay.showHitFlash && !gameplay.outro.active)
-            DrawPlayerHitFlash(marker,markerRadius,gameplay.hitFlash.Sample(now),gameplay.skin);
+        if (gameplay.showHitFlash) {
+            auto flash=gameplay.hitFlash.Sample(now);
+            flash.intensity*=visibility;
+            DrawPlayerHitFlash(marker,markerRadius,flash,gameplay.skin);
+        }
     }
     EndScissorMode();
 

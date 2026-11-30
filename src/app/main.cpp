@@ -1076,20 +1076,20 @@ int main(int argc, char** argv) try {
         const auto transportView = showGameplay
             ? playActions.Transport(renderNow)
             : locus::app::PlayTransportView{};
-        GameplayView gameplay = presentation.Prepare(
-            {judge.EffectiveChart(), judge, gameSession.Flash(), chartTitle,
-             transportView.songSeconds, transportView.offsetSeconds,
-             transportView.paused, sessionCompleted, customChart,
-             transportView.practiceSpeed, transportView.status,
-             settings.hitFlash, settings, activeSkin},
-            state.screen == Screen::Play,
-            state.quitConfirmation || state.levelExitConfirmation, renderNow);
-        gameplay.watchingReplay=gameSession.IsReplay();
-        gameplay.spectator=state.screen==Screen::Play && gameSession.IsSpectator();
-        if (gameplay.spectator) {
-            gameplay.spectatorSeconds=playActions.TimelineSeconds(renderNow);
-            gameplay.spectatorDuration=playActions.TimelineDuration();
+        GameplayView gameplayInput{
+            judge.EffectiveChart(), judge, gameSession.Flash(), chartTitle,
+            transportView.songSeconds, transportView.offsetSeconds,
+            transportView.paused, sessionCompleted, customChart,
+            transportView.practiceSpeed, transportView.status,
+            settings.hitFlash, settings, activeSkin};
+        gameplayInput.watchingReplay=gameSession.IsReplay();
+        gameplayInput.spectator=state.screen==Screen::Play && gameSession.IsSpectator();
+        if (gameplayInput.spectator) {
+            gameplayInput.spectatorSeconds=playActions.TimelineSeconds(renderNow);
+            gameplayInput.spectatorDuration=playActions.TimelineDuration();
         }
+        const auto gameplay=presentation.Prepare(gameplayInput,state.screen==Screen::Play,
+            state.quitConfirmation || state.levelExitConfirmation,renderNow);
         // One post-update clock feeds the entire editor render frame.
         const auto editorClock=state.screen==Screen::Editor
             ? editorSession.SampleRenderClock(renderNow)
@@ -1155,7 +1155,7 @@ int main(int argc, char** argv) try {
         // Cursor ownership follows the live interaction state, not a
         // transient fade frame. Hide without locking or warping the mouse.
         const bool hidePointer = locus::app::HideGameplayCursor(
-            state, gameplay.paused, IsWindowFocused()) && !gameplay.spectator;
+            state, gameplay.paused, IsWindowFocused()) && !gameplayInput.spectator;
         if (hidePointer != IsCursorHidden()) {
             if (hidePointer) HideCursor();
             else ShowCursor();

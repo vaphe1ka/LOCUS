@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <optional>
 #include <vector>
 
 namespace locus::app {
@@ -27,16 +26,14 @@ struct RoutePreviewFrame {
     std::vector<core::TimedTurn> turnsFarToNear;
 };
 
-// Caller-owned storage reuses capacity across successive render frames.
-inline void PrepareRoutePreview(const core::TimedRoute& route,
-                                double songSeconds, float lookaheadMs,
-                                RoutePreviewFrame& out,
-                                core::ModFlags mods=0,double clockRate=1.0,
-                                core::RouteEndPolicy endPolicy=core::RouteEndPolicy::Clamp,
-                                std::optional<double> fixedFadeOrigin=std::nullopt) {
+// All route consumers use an exact song-time window. The fade origin
+// may differ from the moving playhead only for a finite departure tail.
+inline void PrepareRouteWindow(const core::TimedRoute& route,double songSeconds,
+        double fadeOrigin,double horizonSeconds,RoutePreviewFrame& out,
+        core::ModFlags mods,double clockRate,core::RouteEndPolicy endPolicy) {
     out.ready = route.Ready() && std::isfinite(songSeconds);
     out.songSeconds = songSeconds;
-    out.fadeOriginSeconds=fixedFadeOrigin.value_or(songSeconds);
+    out.fadeOriginSeconds=fadeOrigin;
     out.horizonSeconds = 0.0;
     out.hiddenFadeSeconds = 0.0;
     out.ticksPerBeat = route.TicksPerBeat();
@@ -44,13 +41,14 @@ inline void PrepareRoutePreview(const core::TimedRoute& route,
                                : core::GridPoint{};
     out.spans.clear();
     out.turnsFarToNear.clear();
-    if (!out.ready || !std::isfinite(lookaheadMs) ||
-        lookaheadMs <= 0.0f) return;
-    out.horizonSeconds = static_cast<double>(lookaheadMs) / 1000.0;
+    if (!out.ready || !std::isfinite(fadeOrigin) ||
+        !std::isfinite(horizonSeconds) || horizonSeconds<=0.0) return;
+    out.horizonSeconds=horizonSeconds;
     if (!std::isfinite(clockRate) || clockRate <= 0.0) clockRate = 1.0;
     if (core::HasMod(mods,core::PlayMod::Hidden))
         out.hiddenFadeSeconds = std::min(out.horizonSeconds*0.5,0.45*clockRate);
     const double end=out.fadeOriginSeconds+out.horizonSeconds;
+    if (songSeconds>=end) return;
     route.Window(songSeconds,end,out.spans,endPolicy);
     const auto& turns = route.Turns();
     const auto first = std::lower_bound(
@@ -70,6 +68,15 @@ inline void PrepareRoutePreview(const core::TimedRoute& route,
     }
 }
 
+// Caller-owned storage reuses capacity across successive render frames.
+inline void PrepareRoutePreview(const core::TimedRoute& route,
+        double songSeconds,float lookaheadMs,RoutePreviewFrame& out,
+        core::ModFlags mods=0,double clockRate=1.0,
+        core::RouteEndPolicy endPolicy=core::RouteEndPolicy::Clamp) {
+    PrepareRouteWindow(route,songSeconds,songSeconds,
+        static_cast<double>(lookaheadMs)/1000.0,out,mods,clockRate,endPolicy);
+}
+
 // Gameplay and its standalone rendering fallback use exactly the same
 // finite tail window. Only live gameplay extrapolates the outgoing heading
 // into the current lookahead; editor and spectator previews remain clamped.
@@ -82,14 +89,8 @@ inline void PrepareGameplayRoutePreview(const core::TimedRoute& route,double son
         return;
     }
     const double horizon=OutroTailHorizon(route,outro.frozenSongSeconds,lookaheadMs/1000.0);
-    PrepareRoutePreview(route,OutroRouteSeconds(outro,horizon),static_cast<float>(horizon*1000.0),
-        out,mods,rate,core::RouteEndPolicy::Extend,outro.frozenSongSeconds);
-    // Float milliseconds may round the horizon by a few nanoseconds. The
-    // exact endpoint and the avatar use the same published horizon.
-    if (outro.departureProgress>=1.0f) {
-        out.spans.clear();
-        out.turnsFarToNear.clear();
-    }
+    PrepareRouteWindow(route,OutroRouteSeconds(outro,horizon),
+        outro.frozenSongSeconds,horizon,out,mods,rate,core::RouteEndPolicy::Extend);
 }
 
 // Hidden fades both the ribbon and the junctions before reaching the player.

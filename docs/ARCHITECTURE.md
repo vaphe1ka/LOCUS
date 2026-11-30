@@ -195,3 +195,5 @@ presentation and the post-update render pass use the same policy; a render
 frame shares its result across all comparison panes and the ruler.
 
 The headless library selection module owns the exact modified-difficulty service. `LibraryDifficultyWorker` calculates a complete modifier-keyed catalog snapshot after MODS closes, cancelling superseded batches between charts, with no RmlUi or raylib dependency. Only one chart payload is loaded at a time. The presenter only reads the current rating/pending state; synchronous reference calculations do not retain another payload in selection state.
+
+The route window uses exact double song seconds for both the frozen fade origin and terminal endpoint. Live play extends only the current lookahead along the last heading; editor and spectator route windows remain clamped. Spectator flags are supplied before the presentation snapshot is prepared. The last successful hit flash remains visible and fades with the avatar.

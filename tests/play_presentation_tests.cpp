@@ -73,6 +73,7 @@ int main() {
                 Near(duringOutro.cameraAnchor.x,player(3.0).x) &&
                 duringOutro.routePreview->songSeconds>1.5 &&
                 Near(duringOutro.routePreview->fadeOriginSeconds,1.5) &&
+                !duringOutro.routePreview->spans.empty() &&
                 Near(duringOutro.routePreview->spans.back().toSeconds,2.3),
                 "outro camera reaches click and tail endpoint stays fixed");
 

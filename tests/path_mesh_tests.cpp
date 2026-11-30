@@ -115,13 +115,21 @@ int main() {
                      compatibilityRibbon.back().tick),
                 "preselected preview equals standalone ribbon rendering");
     {
+        core::Chart terminal=chart;
+        terminal.turns={{4,core::Heading::Left}};
+        terminal.initialHeading=core::Heading::Right;
+        terminal.lengthBeats=5;
+        core::TimedRoute terminalRoute;
+        ok &= Check(terminalRoute.Compile(terminal,0.0),"compile short terminal U-turn route");
         app::PlayOutroTransition outro;
         outro.Begin(1.975,10.0);
         auto frame=outro.Frame(10.0);
         app::RoutePreviewFrame start, moving, done;
-        app::PrepareGameplayRoutePreview(compiledRoute,1.975,800.0f,start,0,1.0,frame);
+        app::PrepareGameplayRoutePreview(terminalRoute,1.975,800.0f,start,0,1.0,frame);
+        ok &= Check(start.turnsFarToNear.size()==1 && Near(start.turnsFarToNear[0].songSeconds,2.0),
+                    "early final click retains visible final authored turn");
         frame.departureProgress=0.5f;
-        app::PrepareGameplayRoutePreview(compiledRoute,3.0,800.0f,moving,0,1.0,frame);
+        app::PrepareGameplayRoutePreview(terminalRoute,3.0,800.0f,moving,0,1.0,frame);
         const auto before=app::BuildScoredPathRibbon(start,canvas,defaults);
         const auto after=app::BuildScoredPathRibbon(moving,canvas,defaults);
         ok &= Check(!before.empty() && !after.empty() &&
@@ -133,11 +141,25 @@ int main() {
                     Near(after.back().opacity,0.0),
                     "outro trims a fixed tapered ribbon instead of regrowing it");
         frame.departureProgress=1.0f;
-        app::PrepareGameplayRoutePreview(compiledRoute,4.0,800.0f,done,0,1.0,frame);
+        app::PrepareGameplayRoutePreview(terminalRoute,4.0,800.0f,done,0,1.0,frame);
         ok &= Check(done.spans.empty() && done.turnsFarToNear.empty() &&
-                    Near(done.marker.x,start.spans.back().to.x) &&
+                    !start.spans.empty() && Near(done.marker.x,start.spans.back().to.x) &&
                     Near(done.marker.y,start.spans.back().to.y),
                     "marker reaches exactly the invisible frozen tip");
+        app::RoutePreviewFrame live,spectator;
+        app::PrepareGameplayRoutePreview(terminalRoute,2.25,800.0f,live,0,1.0,{});
+        app::PrepareGameplayRoutePreview(terminalRoute,2.25,800.0f,spectator,0,1.0,{},true);
+        ok &= Check(!live.spans.empty() && !spectator.spans.empty() &&
+                    Near(live.spans.back().toSeconds,3.05) &&
+                    Near(spectator.spans.back().toSeconds,terminalRoute.EndSeconds()),
+                    "live preview extends only to horizon while spectator remains clamped");
+        app::PlayOutroTransition shortOutro;
+        shortOutro.Begin(1.825,11.0);
+        app::RoutePreviewFrame shortTail;
+        app::PrepareGameplayRoutePreview(terminalRoute,1.825,50.0f,shortTail,0,0.75,shortOutro.Frame(11.0));
+        ok &= Check(!shortTail.spans.empty() && shortTail.turnsFarToNear.size()==1 &&
+                    Near(shortTail.spans.back().toSeconds,2.05),
+                    "minimum lookahead still preserves early final turn with a finite tail");
     }
     const float near = app::ScoredPathOpacity(0.0, 1.6, defaults.fadePower);
     const float far = app::ScoredPathOpacity(1.55, 1.6, defaults.fadePower);
