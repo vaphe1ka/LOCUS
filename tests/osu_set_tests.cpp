@@ -23,29 +23,30 @@ struct Temp {
     Temp() {fs::create_directories(path);}
     ~Temp(){std::error_code ec;fs::remove_all(path,ec);}
 };
-std::string Map(const std::string& name,int mode=1) {
+std::string Map(const std::string& name,int mode=1,const std::string& background="bg.png") {
     return "osu file format v14\n[General]\nAudioFilename: song.wav\nPreviewTime: 250\nMode:"+
         std::to_string(mode)+"\n[Metadata]\nTitle: Song\nTitleUnicode: 曲\nArtist: Artist\nCreator: Mapper\n"
-        "Tags: test tag\nVersion:"+name+"\n[Events]\n0,0,\"bg.png\",0,0\n"
+        "Tags: test tag\nVersion:"+name+"\n[Events]\n0,0,\""+background+"\",0,0\n"
         "[TimingPoints]\n0,500,4,2,0,100,1,0\n2000,400,4,2,0,100,1,0\n"
         "[HitObjects]\n0,0,500,1,0\n0,0,750,1,0\n0,0,2000,1,0\n0,0,2200,8,0,2500\n";
 }
-void Archive(const fs::path& path,const std::string& audio,bool includeAudio) {
+void Archive(const fs::path& path,const std::string& audio,bool includeAudio,
+             const std::string& background="bg.png") {
     mz_zip_archive zip{};
     Check(mz_zip_writer_init_heap(&zip,0,0)!=0,"init ZIP");
     const auto add=[&](const char* name,const std::string& data) {
         Check(mz_zip_writer_add_mem(&zip,name,data.data(),data.size(),MZ_BEST_COMPRESSION)!=0,"add ZIP entry");
     };
-    add("a.osu",Map("Easy"));
-    add("b.osu",Map("Hard"));
-    add("other.osu",Map("Standard",0));
+    add("a.osu",Map("Easy",1,background));
+    add("b.osu",Map("Hard",1,background));
+    add("other.osu",Map("Standard",0,background));
     if (includeAudio) add("song.wav",audio);
     const unsigned char png[]={
         0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,
         0,0,0,13,0x49,0x48,0x44,0x52,0,0,0,1,0,0,0,1,8,4,0,0,0,0xb5,0x1c,0x0c,0x02,
         0,0,0,11,0x49,0x44,0x41,0x54,0x78,0xda,0x63,0x64,0xf8,0x0f,0,1,5,1,1,0x27,0x18,0xe3,0x66,
         0,0,0,0,0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82};
-    add("bg.png",std::string(reinterpret_cast<const char*>(png),sizeof(png)));
+    add(background.c_str(),std::string(reinterpret_cast<const char*>(png),sizeof(png)));
     void* bytes=nullptr;
     size_t size=0;
     Check(mz_zip_writer_finalize_heap_archive(&zip,&bytes,&size)!=0,"finish ZIP");
@@ -170,5 +171,15 @@ int main() {
     Archive(bad,audio,false);
     Check(!library.ImportOsuSet(bad,{TaikoGrid::HalfSpeed},installed,error),"missing audio must fail");
     Check(installed.empty() && library.Songs().size()==1,"failed import must not publish");
+    // Real osu! archives sometimes label PNG backgrounds as JPEG.
+    const auto mislabeled=temp.path/"mislabeled.osz";
+    Archive(mislabeled,audio,true,"bg.jpg");
+    SongLibrary normalized(temp.path/"Normalized");
+    Check(normalized.ImportOsuSet(mislabeled,{},installed,error),error);
+    Check(normalized.Songs().size()==1 && normalized.ChartCount()==2,"mislabeled background set");
+    Check(normalized.Songs().front().backgroundImage.filename()=="background.png",
+          "background normalized by signature");
+    const auto exported=temp.path/"normalized.locuspack";
+    Check(normalized.ExportPackage(installed,exported,error),error);
     std::cout<<"OSZ conversion checks passed\n";
 }

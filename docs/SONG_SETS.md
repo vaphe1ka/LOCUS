@@ -307,6 +307,10 @@ classification or guaranteed melody transcription. If analysis is
 unavailable or silent, the texture contribution vanishes. Within an OSZ, matching hits from the sparsest chart
 provide soft direction preferences for the other difficulties.
 
+Foreign PNG/JPEG backgrounds are identified by their byte signatures and saved
+with the matching canonical extension, even when the osu! filename is wrong.
+Native packages continue to require matching signatures and extensions.
+
 All styles keep one note per source object at its exact start time, including
 rolls and spinners. Duplicate timestamps are rejected. The output is a normal
 editable LOCUS difficulty with a new identity. Use **TEST** to play it.

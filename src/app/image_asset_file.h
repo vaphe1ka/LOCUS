@@ -29,6 +29,15 @@ inline bool SafeImageFilename(std::string_view name) noexcept {
 
 inline constexpr std::uintmax_t kMaxImageAssetBytes = 24ULL * 1024ULL * 1024ULL;
 
+// Sniff a supported image signature without trusting a foreign filename.
+// This is identification only: the staged file still needs validation.
+inline std::string_view ImageAssetExtension(std::string_view bytes) noexcept {
+    if (bytes.size()>=24 && bytes.substr(0,8)=="\x89PNG\r\n\x1a\n" &&
+        bytes.substr(12,4)=="IHDR") return ".png";
+    if (bytes.size()>=3 && bytes.substr(0,3)=="\xff\xd8\xff") return ".jpg";
+    return {};
+}
+
 inline bool ValidateImageAssetFile(const std::filesystem::path& path,
                                    std::string& error) {
     if (!SafeImageFilename(path.filename().u8string())) {
@@ -47,14 +56,10 @@ inline bool ValidateImageAssetFile(const std::filesystem::path& path,
         error = "Cannot read image header.";
         return false;
     }
-    const bool png = bytes[0] == 137 && bytes[1] == 80 &&
-        bytes[2] == 78 && bytes[3] == 71 &&
-        bytes[4] == 13 && bytes[5] == 10 &&
-        bytes[6] == 26 && bytes[7] == 10 &&
-        bytes[12] == 'I' && bytes[13] == 'H' &&
-        bytes[14] == 'D' && bytes[15] == 'R';
-    const bool jpeg = bytes[0] == 0xff && bytes[1] == 0xd8 &&
-                      bytes[2] == 0xff;
+    const auto signature=ImageAssetExtension(std::string_view(
+        reinterpret_cast<const char*>(bytes.data()),bytes.size()));
+    const bool png=signature==".png";
+    const bool jpeg=signature==".jpg";
     std::string ext = path.extension().u8string();
     std::transform(ext.begin(), ext.end(), ext.begin(),
                    [](unsigned char c){return static_cast<char>(std::tolower(c));});

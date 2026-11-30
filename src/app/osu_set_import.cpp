@@ -216,8 +216,14 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& 
         const auto ext=Lower(fs::u8path(map.backgroundFile).extension().u8string());
         if (ext!=".jpg" && ext!=".jpeg" && ext!=".png") continue;
         if (!asset(map.backgroundFile,kMaxImageAssetBytes,bytes)) return false;
-        manifest.backgroundFile="background"+ext;
-        if (!Write(stage.path/manifest.backgroundFile,bytes,error)) return false;
+        // osu! sets can contain PNG data with a JPEG filename (or vice
+        // versa). Canonicalize only at the foreign import boundary.
+        const auto actual=ImageAssetExtension(bytes);
+        if (actual.empty()) return Fail(error,"Unsupported osu! background image data.");
+        manifest.backgroundFile="background"+std::string(actual);
+        const auto background=stage.path/manifest.backgroundFile;
+        if (!Write(background,bytes,error) ||
+            !ValidateImageAssetFile(background,error)) return false;
         break;
     }
     bytes.clear();
