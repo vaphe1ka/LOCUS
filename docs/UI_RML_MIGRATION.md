@@ -60,7 +60,9 @@ switching individual screens to raylib menus. RmlUi is now mandatory for the
 desktop build; use LOCUS_BUILD_APP=OFF for a headless portable core. The legacy
 menu input dispatcher has been removed. Settings key capture, signed offset
 editing and calibration use an exclusive keyboard policy with the original
-gameplay key timestamps; RmlUi owns all Settings button clicks. Screen transitions are opacity-only: the destination screen owns rendering
+gameplay key timestamps; RmlUi owns all Settings button clicks.
+SettingsRuntime applies persistent settings and owns the dedicated calibration
+transport, which is stopped on navigation, quit prompts and before audio shutdown. Screen transitions are opacity-only: the destination screen owns rendering
 immediately. A page awaiting presenter synchronization uses a black surface,
 never a duplicate menu. The result reveal covers the complete native document.
 Global and editor confirmations are drawn and receive all input in the

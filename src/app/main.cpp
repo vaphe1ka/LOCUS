@@ -31,6 +31,7 @@
 #include "app/results_background.h"
 #include "app/menu_controller.h"
 #include "app/settings_input.h"
+#include "app/settings_runtime.h"
 #include "app/editor_session.h"
 #include "app/editor_file_actions.h"
 #include "app/editor_set_controller.h"
@@ -216,15 +217,7 @@ int main(int argc, char** argv) try {
         &nativeDirectionInput, MonotonicSeconds());
 #endif
 
-    const auto applyDisplaySettings = [&settings]() {
-        // Change the Windows swap interval live; the GPU driver may still
-        // override the request. Never tie musical time to rendering.
-        if (settings.vsync) SetWindowState(FLAG_VSYNC_HINT);
-        else ClearWindowState(FLAG_VSYNC_HINT);
-        // A 0 cap means unlimited; VSync, if enabled, still paces frames.
-        SetTargetFPS(settings.fpsLimit);
-    };
-    applyDisplaySettings();
+    locus::app::ApplyDisplaySettings(settings);
     // A single selected skin applies to every chart, independently of Songs.
     const auto activeSkinFile = userData / L"Skins" / L"active.locus-skin.json";
     locus::app::Skin activeSkin;
@@ -255,11 +248,7 @@ int main(int argc, char** argv) try {
         std::cerr << "LIBRARY_SCAN_START_FAIL " << menuStatus << '\n';
     locus::app::SongSelectUi libraryUi;
     libraryUi.notice = menuStatus;
-    if (settings.fullscreen && !locus::app::SetBorderlessDesktop(true)) {
-        settings.fullscreen = false;
-        settingsUi.notice = "BORDERLESS DESKTOP MODE UNAVAILABLE";
-        settingsUi.noticeError = true;
-    }
+    locus::app::ApplyInitialFullscreen(settings,settingsUi);
 
     AppState state;
     const locus::core::Chart demo = locus::core::MakeDemoChart();
@@ -331,9 +320,10 @@ int main(int argc, char** argv) try {
     if (!hitSounds.Configure(activeSkin))
         std::cerr << "HITSOUND_LOAD_FAILED\n";
     transport.Initialize(demo); // Borrows AudioDevice; failure does not close it.
-    // Dedicated calibration stream. It does not touch scoring transports,
-    // chart data or the player's existing audio decoder.
-    locus::app::DemoTransport calibrationTransport;
+    locus::app::SettingsRuntime settingsRuntime{
+        settings, settingsUi, userData / L"settings.json",
+        transport, localSong, gameSession, demo, MonotonicSeconds};
+
     locus::app::MenuMusicPreview menuMusic;
     menuMusic.Initialize(demo);
     locus::app::ImageAssetTexture songBackground;
@@ -344,18 +334,6 @@ int main(int argc, char** argv) try {
     transport.SetVolume(settings.volume);
     localSong.SetVolume(settings.volume);
 
-
-    const auto persistSettings = [&]() {
-        std::string failure;
-        if (!locus::app::SaveGameSettings(userData / L"settings.json",
-                                          settings, failure)) {
-            settingsUi.notice = "SETTINGS NOT SAVED: " + failure;
-            settingsUi.noticeError = true;
-        } else {
-            settingsUi.notice = "SETTINGS SAVED";
-            settingsUi.noticeError = false;
-        }
-    };
 
     locus::app::SkinProfileActions skinProfiles{
         activeSkin, draftSkin, skinUi, activeSkinFile,
@@ -649,41 +627,7 @@ int main(int argc, char** argv) try {
             input.restartPressed = false;
             input.openEditorPressed = false;
         }
-        if (menuEvents.calibrationStop) calibrationTransport.Shutdown();
-        if (menuEvents.calibrationStart) {
-            locus::core::Chart clickGuide = demo;
-            clickGuide.bpm = locus::app::GlobalOffsetCalibrator::kBpm;
-            clickGuide.lengthBeats =
-                locus::app::GlobalOffsetCalibrator::kTotalQuarterBeats;
-            calibrationTransport.Shutdown();
-            if (!calibrationTransport.Initialize(clickGuide)) {
-                settingsUi.calibrationOpen = false;
-                settingsUi.notice = "METRONOME COULD NOT START: CHECK AUDIO DEVICE";
-                settingsUi.noticeError = true;
-            } else {
-                const double startNow = MonotonicSeconds();
-                calibrationTransport.SetVolume(settings.metronomeVolume);
-                calibrationTransport.Start(startNow);
-                settingsUi.calibration.Start();
-                settingsUi.calibrationExpired = false;
-            }
-        }
-        if (menuEvents.calibrationTap && settingsUi.calibrationOpen &&
-            calibrationTransport.Playing()) {
-            // Use the captured physical key-down timestamp, not the later
-            // UI handler's time; both clocks share MonotonicSeconds().
-            settingsUi.calibration.Tap(calibrationTransport.SongSeconds(
-                menuEvents.calibrationTapAt));
-            if (settingsUi.calibration.Complete())
-                calibrationTransport.Stop();
-        }
-        if (menuEvents.toggleFullscreen &&
-            !locus::app::SetBorderlessDesktop(settings.fullscreen)) {
-            settings.fullscreen = !settings.fullscreen;
-            settingsUi.notice = "DISPLAY MODE SWITCH FAILED";
-            settingsUi.noticeError = true;
-        }
-        if (menuEvents.applyDisplaySettings) applyDisplaySettings();
+        settingsRuntime.Apply(menuEvents);
         if (state.screen == Screen::Skin) {
             skinProfiles.Apply(menuEvents.skinCommand);
             if (menuEvents.skinCommand==locus::app::SkinCommand::PreviewHitSound) {
@@ -702,14 +646,6 @@ int main(int argc, char** argv) try {
                 skinUi.notice="HITSOUND AUDIO UNAVAILABLE";
                 skinUi.noticeError=true;
             }
-        }
-        if (menuEvents.saveSettings) {
-            transport.SetVolume(settings.volume);
-            localSong.SetVolume(settings.volume);
-            calibrationTransport.SetVolume(settings.metronomeVolume);
-            gameSession.SetGlobalOffsetMs(settings.globalOffsetMs);
-        
-            persistSettings();
         }
         if (state.screen==Screen::Editor)
             locus::app::GuardEditorNavigation(input,editorUi,
@@ -803,12 +739,8 @@ int main(int argc, char** argv) try {
         }
         // Editor discard confirmation must filter F11 before any UI action
         // takes effect; only the approved navigation request may proceed.
-        if (input.fullscreenPressed && !input.closeRequested) {
-            if (locus::app::SetBorderlessDesktop(!settings.fullscreen)) {
-                settings.fullscreen = !settings.fullscreen;
-                persistSettings();
-            }
-        }
+        if (input.fullscreenPressed && !input.closeRequested)
+            settingsRuntime.ToggleFullscreen();
         locus::app::GuardAttemptNavigation(previousScreen,static_cast<bool>(onlineRun),
             playCameFromEditor,wasAnyModal,input,menuEvents.watchReplay);
         UpdateState(state, input, smokeWindow);
@@ -817,13 +749,7 @@ int main(int argc, char** argv) try {
             state.screen=Screen::Home;
         if (previousScreen==Screen::Online && state.screen!=Screen::Online)
             onlineScreen.Leave(onlineAccount.get());
-        // The metronome is owned by the settings overlay. Never let it
-        // survive navigation, an OS quit confirmation or app shutdown.
-        if (settingsUi.calibrationOpen &&
-            (state.screen != Screen::Settings || state.quitConfirmation)) {
-            settingsUi.calibrationOpen = false;
-            calibrationTransport.Shutdown();
-        }
+        settingsRuntime.OnScreenState(state);
         if (previousScreen == Screen::Editor && state.screen == Screen::Home) {
             // Back/Home occurs only after the dirty workspace prompt has
             // been approved or there are no changes. Free all parked drafts,
@@ -853,12 +779,7 @@ int main(int argc, char** argv) try {
             break;
         }
         double now = MonotonicSeconds();
-        if (settingsUi.calibrationOpen && calibrationTransport.Playing()) {
-            calibrationTransport.Update(now);
-            if (!calibrationTransport.Playing() &&
-                !settingsUi.calibration.Complete())
-                settingsUi.calibrationExpired = true;
-        }
+        settingsRuntime.Update(now);
         // Only the transport paused by the quit modal may be resumed.
         const bool anyModal = state.quitConfirmation || state.levelExitConfirmation;
         if (wasLevelExitConfirmation && !anyModal &&
@@ -895,7 +816,7 @@ int main(int argc, char** argv) try {
                 const bool changed = input.editor.previewSpeedDelta
                     ? settings.StepEditorPreviewSpeed(input.editor.previewSpeedDelta)
                     : settings.StepEditorPreviewLength(input.editor.previewLengthDelta);
-                if (changed) persistSettings();
+                if (changed) settingsRuntime.Persist();
             }
             if (editorActions.Apply(input, now))
                 state.screen = Screen::Play;
@@ -1354,6 +1275,7 @@ int main(int argc, char** argv) try {
     // Both borrowed streams must unload BEFORE closing the shared device.
     chartPlayback.Stop();
     menuMusic.Shutdown();
+    settingsRuntime.Shutdown();
     nativeMenu.Shutdown(); // Rml glyph textures before raylib context.
     songBackground.Shutdown(); // GPU texture before CloseWindow.
     homeBrand.Unload();
