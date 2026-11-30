@@ -64,21 +64,25 @@ int main() {
                 "long pause preserves exact camera anchor");
 
     auto beforeOutro = presentation.Prepare(view(3.0), true, false, 10.5);
-    presentation.Outro().Begin(chart, 1.5, 0.0, 11.0);
+    presentation.Outro().Begin(1.5,11.0);
+    const auto startOutro=presentation.Prepare(view(3.0),true,false,11.0);
+    ok &= Check(Near(startOutro.cameraAnchor.x,beforeOutro.cameraAnchor.x),"outro camera starts without a jump");
     auto duringOutro = presentation.Prepare(view(8.0), true, false, 11.5);
     ok &= Check(duringOutro.outro.active &&
                 Near(duringOutro.outro.frozenSongSeconds, 1.5) &&
-                Near(duringOutro.cameraAnchor.x, beforeOutro.cameraAnchor.x) &&
-                duringOutro.routePreview->songSeconds>1.5,
-                "outro freezes current beat and preserves camera lag");
+                Near(duringOutro.cameraAnchor.x,player(3.0).x) &&
+                duringOutro.routePreview->songSeconds>1.5 &&
+                Near(duringOutro.routePreview->fadeOriginSeconds,1.5) &&
+                Near(duringOutro.routePreview->spans.back().toSeconds,2.3),
+                "outro camera reaches click and tail endpoint stays fixed");
 
-    const float beforeModalDistance = duringOutro.outro.distancePx;
+    const float beforeModalDistance = duringOutro.outro.departureProgress;
     presentation.Pause(11.5);
     auto modal = presentation.Prepare(view(8.0), true, true, 25.0);
     presentation.Resume(25.0);
     auto afterModal = presentation.Prepare(view(8.0), true, false, 25.0);
-    ok &= Check(Near(modal.outro.distancePx, beforeModalDistance) &&
-                Near(afterModal.outro.distancePx, beforeModalDistance) &&
+    ok &= Check(Near(modal.outro.departureProgress, beforeModalDistance) &&
+                Near(afterModal.outro.departureProgress, beforeModalDistance) &&
                 Near(modal.cameraAnchor.x, duringOutro.cameraAnchor.x),
                 "quit dialog freezes the outro and its camera independently of clock");
 

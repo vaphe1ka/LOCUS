@@ -8,6 +8,8 @@ void PlayPresentation::ResetCamera() noexcept {
     camera_.Reset();
     wasPlaying_ = false;
     lastVisualSeconds_ = 0.0;
+    outroCameraCaptured_=false;
+    lastCameraAnchor_={};
 }
 void PlayPresentation::EnterPlay() noexcept {
     outro_.Reset();
@@ -39,23 +41,32 @@ GameplayView PlayPresentation::Prepare(GameplayView view, bool playing,
     // camera placement, route projection or outro freeze.
     const double visualSeconds = view.outro.active
         ? view.outro.frozenSongSeconds : view.songSeconds;
-    if (!wasPlaying_ || visualSeconds < lastVisualSeconds_ - 0.01)
+    if (!wasPlaying_ || (!view.outro.active && visualSeconds < lastVisualSeconds_ - 0.01))
         camera_.Reset();
+    const bool hadCamera=wasPlaying_;
     wasPlaying_ = true;
     lastVisualSeconds_ = visualSeconds;
     const float step = StepForTimedRoute(
         view.skin.baseSpeedPxPerSecond, route_, view.practiceSpeed);
-    const double routeSeconds=view.outro.active
-        ? OutroRouteSeconds(view.outro,view.skin.baseSpeedPxPerSecond,view.practiceSpeed)
-        : visualSeconds;
-    PrepareRoutePreview(route_,routeSeconds,view.skin.lookaheadMs,preview_,
-        view.judge.Mods(),view.practiceSpeed,view.outro.active
-            ? core::RouteEndPolicy::Extend : core::RouteEndPolicy::Clamp);
-    view.routePreview = &preview_;
-    view.cameraAnchor = camera_.Follow(
-        view.outro.active ? view.outro.frozenCamera : preview_.marker, step, now,
-        view.paused || view.outro.active || quitConfirmation,
-        view.skin.cameraLagMs);
+    PrepareGameplayRoutePreview(route_,visualSeconds,view.skin.lookaheadMs,preview_,
+        view.judge.Mods(),view.practiceSpeed,view.outro,view.spectator);
+    view.routePreview=&preview_;
+    if (view.outro.active) {
+        const auto target=OutroCameraTarget(route_,view.outro);
+        if (!outroCameraCaptured_) {
+            outroCameraStart_=hadCamera?lastCameraAnchor_:route_.PositionAt(
+                view.outro.frozenSongSeconds,core::RouteEndPolicy::Extend);
+            outroCameraCaptured_=true;
+        }
+        const double t=view.outro.cameraProgress;
+        view.cameraAnchor={outroCameraStart_.x+(target.x-outroCameraStart_.x)*t,
+                           outroCameraStart_.y+(target.y-outroCameraStart_.y)*t};
+    } else {
+        outroCameraCaptured_=false;
+        view.cameraAnchor=camera_.Follow(preview_.marker,step,now,
+            view.paused || quitConfirmation,view.skin.cameraLagMs);
+    }
+    lastCameraAnchor_=view.cameraAnchor;
     view.hasCameraAnchor = true;
     return view;
 }

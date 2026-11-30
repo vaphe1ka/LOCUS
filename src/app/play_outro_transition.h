@@ -9,26 +9,36 @@
 
 namespace locus::app {
 
-// Presentation-only post-judgement phase. The audio clock is NOT stopped;
-// only note input stops. The camera freezes at the last judged song time,
-// preserving its velocity-derived trailing offset while the avatar exits.
+// Presentation-only post-judgement phase. The transport keeps streaming.
+// The frame describes time/progress, not route geometry or skin dimensions.
 struct PlayOutroFrame {
     bool active = false;
-    core::GridPoint frozenCamera{};
     double frozenSongSeconds = 0.0;
-    float distancePx = 0.0f;
+    float departureProgress = 0.0f;
+    float cameraProgress = 0.0f;
     float blackOpacity = 0.0f;
     float resultBlackOpacity = 0.0f;
 };
 
-// Convert the accelerated screen-space departure to song time using the
-// same constant movement speed as the renderer. Traverse every authored
-// corner before extending the final straight segment beyond the route end.
-inline double OutroRouteSeconds(const PlayOutroFrame& frame,float speed,
-                                double rate) noexcept {
-    return frame.frozenSongSeconds+
-        (speed>0.0f && rate>0.0 ? frame.distancePx*rate/speed : 0.0);
+// A short lookahead can be smaller than the early hit window. Still
+// traverse the authored final corner and leave a finite outgoing tail.
+inline double OutroTailHorizon(const core::TimedRoute& route,double clickSeconds,
+                               double lookaheadSeconds) noexcept {
+    const double horizon=std::max(0.001,lookaheadSeconds);
+    const double last=route.Turns().empty()?clickSeconds:route.Turns().back().songSeconds;
+    return std::max(horizon,last-clickSeconds+std::min(horizon,0.05));
 }
+
+inline double OutroRouteSeconds(const PlayOutroFrame& frame,double horizon) noexcept {
+    return frame.frozenSongSeconds+frame.departureProgress*horizon;
+}
+
+inline core::GridPoint OutroCameraTarget(const core::TimedRoute& route,
+                                        const PlayOutroFrame& frame) noexcept {
+    const double last=route.Turns().empty()?frame.frozenSongSeconds:route.Turns().back().songSeconds;
+    return route.PositionAt(std::max(last,frame.frozenSongSeconds),core::RouteEndPolicy::Extend);
+}
+
 inline constexpr double kPlayOutroSeconds = 0.96;
 inline constexpr double kResultsRevealSeconds = 0.34;
 
@@ -53,17 +63,12 @@ public:
         return paused_ ? pausedAt_ : now;
     }
 
-    void Begin(const core::Chart& chart, double songSeconds,
-               double offsetSeconds, double now) {
+    void Begin(double songSeconds, double now) noexcept {
         if (active_ || !std::isfinite(songSeconds)) return;
-        core::TimedRoute route;
-        if (!route.Compile(chart, offsetSeconds)) return;
-        anchorSongSeconds_ = std::clamp(songSeconds,
-            route.StartSeconds(), route.EndSeconds());
-        anchor_ = route.PositionAt(anchorSongSeconds_);
-        start_ = now;
-        active_ = true;
-        resultsAt_ = -1.0;
+        anchorSongSeconds_=songSeconds;
+        start_=now;
+        active_=true;
+        resultsAt_=-1.0;
     }
 
     bool Active() const noexcept { return active_; }
@@ -80,16 +85,14 @@ public:
         now = Time(now);
         if (active_) {
             result.active = true;
-            result.frozenCamera = anchor_;
             result.frozenSongSeconds = anchorSongSeconds_;
             const double t = std::clamp(
                 (now - start_) / kPlayOutroSeconds, 0.0, 1.0);
-            // Slow departure first, then rapid exit. Full opacity arrives
-            // only as the marker leaves the square.
-            result.distancePx = 660.0f *
-                static_cast<float>(EaseSmoothstep((t - 0.04) / 0.82));
-            result.blackOpacity =
-                static_cast<float>(EaseSmoothstep((t - 0.20) / 0.80));
+            // The marker reaches the fixed invisible tail tip before the
+            // results blackout. The camera reaches its own target earlier.
+            result.departureProgress=static_cast<float>(EaseSmoothstep(t/0.80));
+            result.cameraProgress=static_cast<float>(EaseSmoothstep(t/0.32));
+            result.blackOpacity=static_cast<float>(EaseSmoothstep((t-0.80)/0.20));
         } else if (resultsAt_ >= 0.0) {
             const double t = (now - resultsAt_) / kResultsRevealSeconds;
             result.resultBlackOpacity = static_cast<float>(1.0 - EaseSmoothstep(t));
@@ -103,7 +106,6 @@ private:
     double pausedAt_ = 0.0;
     double start_ = 0.0;
     double resultsAt_ = -1.0;
-    core::GridPoint anchor_{};
     double anchorSongSeconds_ = 0.0;
 };
 

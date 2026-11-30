@@ -337,10 +337,10 @@ void DrawTimedRouteJunctions(const RoutePreviewFrame& preview,
     // nearest upcoming event LAST, after every farther one.
     for (const auto& turn : preview.turnsFarToNear) {
         const float proximity = ScoredPathOpacity(
-            turn.songSeconds - preview.songSeconds,
+            preview.FadeAhead(turn.songSeconds),
             preview.horizonSeconds, skin.fadePower);
         const float opacity = proximity * skin.pathOpacity *
-            ModVisibility(preview,turn.songSeconds-preview.songSeconds);
+            ModVisibility(preview,preview.FadeAhead(turn.songSeconds));
         if (opacity <= 0.0005f) continue;
         const Vector2 point = canvas.Position(turn.position);
         const float radius = std::min(

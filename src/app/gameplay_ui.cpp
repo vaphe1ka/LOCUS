@@ -47,9 +47,6 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
     // Both route and marker use the SAME camera transform. The follower
     // only uses the player's current position and is updated by
     // PlayPresentation, not during rendering. Freeze during the outro.
-    const double displaySeconds = gameplay.outro.active
-        ? OutroRouteSeconds(gameplay.outro,gameplay.skin.baseSpeedPxPerSecond,
-                            gameplay.practiceSpeed) : gameplay.songSeconds;
     // A normal PLAY frame borrows the immutable compiled route. The fallback
     // is for separately rendered transition frames that have no controller.
     core::TimedRoute transientRoute;
@@ -61,14 +58,13 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
     if (!route) return;
     RoutePreviewFrame standalone;
     if (!gameplay.routePreview)
-        PrepareRoutePreview(*route,displaySeconds,gameplay.skin.lookaheadMs,
-            standalone,gameplay.judge.Mods(),gameplay.practiceSpeed,gameplay.outro.active
-                ? core::RouteEndPolicy::Extend : core::RouteEndPolicy::Clamp);
+        PrepareGameplayRoutePreview(*route,gameplay.songSeconds,gameplay.skin.lookaheadMs,
+            standalone,gameplay.judge.Mods(),gameplay.practiceSpeed,gameplay.outro,gameplay.spectator);
     const RoutePreviewFrame& preview = gameplay.routePreview
         ? *gameplay.routePreview : standalone;
     const float step = StepForTimedRoute(
         gameplay.skin.baseSpeedPxPerSecond, *route, gameplay.practiceSpeed);
-    GameplayCamera camera(gameplay.outro.active ? gameplay.outro.frozenCamera : preview.marker,step);
+    GameplayCamera camera(gameplay.outro.active?OutroCameraTarget(*route,gameplay.outro):preview.marker,step);
     if (gameplay.hasCameraAnchor) camera.world = gameplay.cameraAnchor;
     const auto canvas = camera.Canvas();
 
@@ -89,15 +85,18 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
         ribbon?*ribbon:standaloneRibbon);
     locus::app::DrawTimedRouteJunctions(
         preview, canvas, gameplay.skin);
-    const float markerRadius = gameplay.skin.playerRadius;
-    if (gameplay.skin.playerGlow)
-        DrawCircleV(marker, markerRadius * 1.65f,
-                    locus::app::WithOpacity(gameplay.skin.player, 0.22f));
-    DrawCircleV(marker, markerRadius, gameplay.skin.player);
-    DrawCircleV(marker, markerRadius * 0.33f, gameplay.skin.playerCore);
-    if (gameplay.showHitFlash) {
-        locus::app::DrawPlayerHitFlash(
-            marker, markerRadius, gameplay.hitFlash.Sample(now), gameplay.skin);
+    const float visibility=gameplay.outro.active
+        ? (gameplay.outro.departureProgress>=1.0f?0.0f:ScoredPathOpacity(
+            preview.FadeAhead(preview.songSeconds),preview.horizonSeconds,gameplay.skin.fadePower))
+        : 1.0f;
+    const float markerRadius=gameplay.skin.playerRadius*visibility;
+    if (visibility>0.0f) {
+        if (gameplay.skin.playerGlow)
+            DrawCircleV(marker,markerRadius*1.65f,WithOpacity(gameplay.skin.player,0.22f*visibility));
+        DrawCircleV(marker,markerRadius,WithOpacity(gameplay.skin.player,visibility));
+        DrawCircleV(marker,markerRadius*0.33f,WithOpacity(gameplay.skin.playerCore,visibility));
+        if (gameplay.showHitFlash && !gameplay.outro.active)
+            DrawPlayerHitFlash(marker,markerRadius,gameplay.hitFlash.Sample(now),gameplay.skin);
     }
     EndScissorMode();
 

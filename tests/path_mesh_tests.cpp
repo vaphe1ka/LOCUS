@@ -114,6 +114,31 @@ int main() {
                 Near(preparedRibbon.back().tick,
                      compatibilityRibbon.back().tick),
                 "preselected preview equals standalone ribbon rendering");
+    {
+        app::PlayOutroTransition outro;
+        outro.Begin(1.975,10.0);
+        auto frame=outro.Frame(10.0);
+        app::RoutePreviewFrame start, moving, done;
+        app::PrepareGameplayRoutePreview(compiledRoute,1.975,800.0f,start,0,1.0,frame);
+        frame.departureProgress=0.5f;
+        app::PrepareGameplayRoutePreview(compiledRoute,3.0,800.0f,moving,0,1.0,frame);
+        const auto before=app::BuildScoredPathRibbon(start,canvas,defaults);
+        const auto after=app::BuildScoredPathRibbon(moving,canvas,defaults);
+        ok &= Check(!before.empty() && !after.empty() &&
+                    Near(before.back().tick,after.back().tick) &&
+                    Near(before.back().center.x,after.back().center.x) &&
+                    Near(before.back().center.y,after.back().center.y) &&
+                    after.front().halfWidth<before.front().halfWidth &&
+                    after.front().opacity<before.front().opacity &&
+                    Near(after.back().opacity,0.0),
+                    "outro trims a fixed tapered ribbon instead of regrowing it");
+        frame.departureProgress=1.0f;
+        app::PrepareGameplayRoutePreview(compiledRoute,4.0,800.0f,done,0,1.0,frame);
+        ok &= Check(done.spans.empty() && done.turnsFarToNear.empty() &&
+                    Near(done.marker.x,start.spans.back().to.x) &&
+                    Near(done.marker.y,start.spans.back().to.y),
+                    "marker reaches exactly the invisible frozen tip");
+    }
     const float near = app::ScoredPathOpacity(0.0, 1.6, defaults.fadePower);
     const float far = app::ScoredPathOpacity(1.55, 1.6, defaults.fadePower);
     ok &= Check(Near(app::ScoredTurnSize(near), 1.0) &&

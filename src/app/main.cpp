@@ -938,8 +938,9 @@ int main(int argc, char** argv) try {
                 activeSkin.baseSpeedPxPerSecond, input.baseSpeedDelta);
             const float nextPreview = locus::app::AdjustPreviewTimeMs(
                 activeSkin.lookaheadMs, input.previewTimeDelta);
-            const bool speedChanged = nextSpeed != activeSkin.baseSpeedPxPerSecond;
-            const bool previewChanged = nextPreview != activeSkin.lookaheadMs;
+            const bool canAdjust=!presentation.Outro().Active();
+            const bool speedChanged = canAdjust && nextSpeed != activeSkin.baseSpeedPxPerSecond;
+            const bool previewChanged = canAdjust && nextPreview != activeSkin.lookaheadMs;
             if (speedChanged || previewChanged) {
                 activeSkin.baseSpeedPxPerSecond = nextSpeed;
                 activeSkin.lookaheadMs = nextPreview;

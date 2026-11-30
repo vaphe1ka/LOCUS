@@ -84,8 +84,7 @@ void PlayScreenActions::Update(const FrameInput& input, double now) {
     if (context_.game.IsSpectator() && (!audioFinished || !context_.game.SpectatorEventsDone() || dragging_)) return;
     if (ChartReadyForResults(context_.judge, audioFinished)) {
         const auto transport = Transport(now);
-        context_.outro.Begin(context_.judge.EffectiveChart(), transport.songSeconds,
-                             transport.offsetSeconds, now);
+        context_.outro.Begin(transport.songSeconds,now);
     }
 }
 

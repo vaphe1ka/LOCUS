@@ -68,7 +68,7 @@ cumulative run positions and explicit turn events. No gameplay corner is
 projected onto the nearest editor tick. `PositionAt` is logarithmic in
 the number of events and `Window` visits only visible runs. `PlayPresentation`
 compiles once per chart activation and lends the immutable route to camera,
-path mesh and junction renderer. The outro freezes the same song timestamp.
+path mesh and junction renderer. The outro captures the completion timestamp without recompiling the chart. The visible tail has a fixed endpoint and fade origin; the camera settles independently at the final click, while the avatar follows the remaining exact-time route and shrinks with the ribbon before the results blackout.
 Difficulty V4 uses exact timestamps and key masks for physical strain; its independent READ diagnostic approximates local geometry and never contributes to overall.
 
 The world-space scale still uses ticks-per-beat as a *unit conversion*:
