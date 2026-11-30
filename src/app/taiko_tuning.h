@@ -70,18 +70,27 @@ inline std::string FormatTaikoValue(double value) {
     }
     return text;
 }
-inline std::optional<double> ParseTaikoValue(std::string text) {
+inline constexpr int kTaikoSliderScale=100;
+inline constexpr int kTaikoSliderMax=static_cast<int>(core::TaikoWeights::maxValue*kTaikoSliderScale);
+
+// Range widgets emit integer ticks; convert before checking the shared
+// coefficient bound. Manual entry retains arbitrary fractional precision.
+inline std::optional<double> ParseTaikoValue(std::string text,bool slider=false) {
     std::replace(text.begin(),text.end(),',','.');
     std::istringstream in(text);
     in.imbue(std::locale::classic());
     double value=0;
     in>>std::noskipws>>value;
-    if (!in || !in.eof() || !std::isfinite(value) || value<0 ||
-        value>core::TaikoWeights::maxValue) return {};
+    if (!in || !in.eof() || !std::isfinite(value)) return {};
+    if (slider) {
+        if (value!=std::floor(value)) return {};
+        value/=kTaikoSliderScale;
+    }
+    if (value<0 || value>core::TaikoWeights::maxValue) return {};
     return value;
 }
-inline int TaikoSliderMax(core::TaikoWeight key) {
-    return static_cast<int>(std::lround(200*core::TaikoWeights::Default(key)));
+inline int TaikoSliderPosition(double value) {
+    return static_cast<int>(std::lround(kTaikoSliderScale*value));
 }
 
 enum class TaikoEditKind { Style, Grid, Repeat, Expand, Reset, Weight, Previous, Next };

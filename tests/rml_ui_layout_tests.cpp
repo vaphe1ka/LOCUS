@@ -1077,6 +1077,11 @@ int main(int argc, char** argv) {
         } listener(global);
         globalDoc->AddEventListener("change",&listener);
         auto* slider=element("slider-0");
+        ok &= Check(slider->GetAttribute<int>("max",0)==1000 &&
+            ParseTaikoValue("10")==10. && !ParseTaikoValue("10.001") &&
+            ParseTaikoValue("1000",true)==10. && !ParseTaikoValue("1001",true) &&
+            !ParseTaikoValue("1.5",true),
+            "all weights use 0..10 coefficients with 1000 integer slider ticks");
         slider->Focus();
         context->ProcessKeyDown(Rml::Input::KI_RIGHT,0);
         context->ProcessKeyUp(Rml::Input::KI_RIGHT,0);
@@ -1103,11 +1108,23 @@ int main(int argc, char** argv) {
         ok &= Check(!global.TakeTaikoEdit(),"numeric field owns keyboard accelerators");
         global.Change(number,"2.673");
         edit=global.TakeTaikoEdit();
-        ok &= Check(edit && edit->value==2.673,"manual coefficient exceeds range");
+        ok &= Check(edit && edit->value==2.673,"manual coefficient retains fractional precision");
         if (edit) tuning.Apply(*importView.taiko,*edit);
         global.Sync(importView);
         ok &= Check(importView.taiko->weights.Value(TaikoWeight::Stream)==2.673,
-            "manual coefficient is not clamped to slider");
+            "manual coefficient is not rounded to slider ticks");
+        global.Change(number,"10.001");
+        ok &= Check(!global.TakeTaikoEdit(),"manual input above ten is rejected");
+        global.Click(approve);
+        ok &= Check(global.TakeChoice()==ConfirmationChoice::None,"out-of-range input blocks approval");
+        global.Change(number,"10");
+        edit=global.TakeTaikoEdit();
+        ok &= Check(edit && edit->value==10.,"manual maximum is accepted");
+        if(edit) tuning.Apply(*importView.taiko,*edit);
+        global.Sync(importView);
+        global.Change(slider,"1000");
+        edit=global.TakeTaikoEdit();
+        ok &= Check(edit && edit->value==10.,"raw slider maximum converts to ten");
         global.Change(number,"nan");
         ok &= Check(!global.TakeTaikoEdit(),"nonfinite input rejected");
         global.Click(approve);

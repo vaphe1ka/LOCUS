@@ -187,9 +187,9 @@ press **S** (style), **G** (grid), **R** (motif repeats), then **Y** to import.
 **N / Esc** cancels. The editor remembers the last accepted configuration for
 the next batch in the same session. Cancel discards edits to that configuration.
 
-**Adjust weights** opens the following Musical controls. Sliders cover zero to
-twice the default coefficient in 0.01 increments. Editable numeric fields accept
-finite values from 0 to 1000, including values outside the slider. The default
+**Adjust weights** opens the following Musical controls. Every slider covers
+0 to 10 in 0.01 increments. Editable numeric fields accept finite values
+in the same range, including finer fractional precision. The default
 appears in parentheses. Single-coefficient terms show their actual value (e.g.
 cardinal jack 2.00, diagonal jack 2.80, cardinal reversal 1.40, diagonal reversal
 2.60, overall comfort 1.20); composite terms use a relative multiplier (default

@@ -119,7 +119,7 @@ void PatternDistribution() {
     for (int i=0;i<32;++i) map.notes.push_back({i*400,i%3==1,false});
     const auto normal=Convert(map);
     Check(std::none_of(normal.begin(),normal.end(),IsDiagonal));
-    w.Set(TaikoWeight::RateDiagonals,100.);
+    w.Set(TaikoWeight::RateDiagonals,10.);
     const auto frequent=Convert(map,options);
     Check(std::any_of(frequent.begin(),frequent.end(),IsDiagonal));
     for (auto& hit:map.notes) hit.strong=true;
@@ -155,6 +155,15 @@ void ConversionWeights() {
     const auto original=Convert(map);
     Check(std::any_of(original.begin(),original.end(),IsDiagonal));
     TaikoOptions settings;
+    for (int i=0;i<TaikoWeights::count;++i) {
+        const auto key=static_cast<TaikoWeight>(i);
+        settings.weights.Set(key,1000.);
+        Check(settings.weights.Value(key)==10.);
+        settings.weights.Set(key,-1.);
+        Check(settings.weights.Value(key)==0.);
+        settings.weights.Set(key,TaikoWeights::Default(key));
+    }
+    Check(settings.weights==kDefaultTaikoWeights && !settings.weights.HasDistribution());
     settings.weights.Set(TaikoWeight::Diagonals,-1);
     const auto singles=Convert(map,settings);
     Check(std::none_of(singles.begin(),singles.end(),IsDiagonal));

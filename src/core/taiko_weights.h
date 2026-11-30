@@ -22,8 +22,8 @@ public:
     bool HasDistribution() const noexcept { return activeRates_!=0; }
     unsigned ForbiddenEvents() const noexcept { return forbiddenRates_; }
     double EventCost(int event) const noexcept { return eventCosts_[event]; }
-    // Numeric safety bound, NOT the slider range. Prevent nonfinite search costs.
-    static constexpr double maxValue=1000.;
+    // One coefficient range for the generator, manual input and sliders.
+    static constexpr double maxValue=10.;
     static constexpr double Default(TaikoWeight key) noexcept {
         switch (key) {
             case TaikoWeight::StrongHits: return 4.5;
