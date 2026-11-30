@@ -1,4 +1,5 @@
 #include "app/library_browser.h"
+#include "app/library_difficulty.h"
 #include "app/async_library_refresh.h"
 #include "app/library_file_actions.h"
 #include "app/library_virtual_list.h"
@@ -106,6 +107,39 @@ int main() {
     ui.mods.Toggle(locus::core::RateMod::DoubleTime);
     ok &= Check(ui.SelectedDifficulty(library)->overall == demoNormal->overall,
                 "disabling mods restores the native catalog difficulty");
+    {
+        SongSelectUi selected;
+        LibraryDifficultyWorker worker;
+        const auto awaitRating=[&]() {
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(3);
+            do {
+                worker.Sync(library,selected,true);
+                if (!worker.Pending()) return worker.Rating().has_value();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            } while (std::chrono::steady_clock::now()<deadline);
+            return false;
+        };
+        worker.Sync(library,selected,true);
+        ok &= Check(worker.Rating() && worker.Rating()->overall==demoNormal->overall,
+                    "headless rating service publishes base difficulty immediately");
+        selected.mods.SetRatePercent(150);
+        worker.Sync(library,selected,true);
+        selected.mods.SetRatePercent(50);
+        worker.Sync(library,selected,true);
+        ok &= Check(!worker.Rating() && worker.Pending(),
+                    "superseded modified rating is not shown");
+        const auto slow=selected.SelectedDifficulty(library);
+        ok &= Check(awaitRating() && slow && worker.Rating()->overall==slow->overall,
+                    "worker publishes only the latest requested rate");
+        selected.mods.SetRatePercent(100);
+        worker.Sync(library,selected,true);
+        ok &= Check(!worker.Pending() && worker.Rating() &&
+                    worker.Rating()->overall==demoNormal->overall,
+                    "normal rate restores immediate rating without waiting for worker");
+        worker.Sync(library,selected,false);
+        ok &= Check(!worker.Pending() && !worker.Rating(),
+                    "empty search retires the displayed difficulty");
+    }
 
     ok &= Check(ImportLibraryChart(library, ui, easy, menuStatus) &&
                 library.Songs().size() == 1 && library.ChartCount() == 1 &&

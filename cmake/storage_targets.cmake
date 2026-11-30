@@ -47,8 +47,9 @@ target_link_libraries(locus_song_library PUBLIC locus_chart_storage PRIVATE mini
 
 add_library(locus_library_selection STATIC
     src/app/library_selection.cpp
+    src/app/library_difficulty.cpp
 )
-target_link_libraries(locus_library_selection PUBLIC locus_song_library)
+target_link_libraries(locus_library_selection PUBLIC locus_song_library PRIVATE Threads::Threads)
 
 foreach(module IN ITEMS locus_file_io locus_chart_storage locus_song_library locus_library_selection)
     set_target_properties(${module} PROPERTIES CXX_EXTENSIONS OFF)

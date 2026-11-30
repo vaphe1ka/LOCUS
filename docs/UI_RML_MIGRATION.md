@@ -209,3 +209,7 @@ again. Reverse match positions and the aggregate chart count are computed
 on query changes only. Keyboard movement traverses cached matching charts,
 not the expanded DOM projection; multi-step movement never builds temporary
 trees, and moving backwards enters the previous set at its last difficulty.
+
+The exact rating worker and its identity/cache are owned by the headless
+library module, not by the RmlUi presenter. Headless regression coverage
+checks superseded rates, base-rate restoration and empty selections.

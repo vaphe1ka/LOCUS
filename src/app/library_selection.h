@@ -82,26 +82,6 @@ struct LibraryTreeCache {
     std::size_t Find(int song, int chart) const noexcept;
 };
 
-// Only the selected difficulty is materialized for modified ratings. The
-// catalog itself remains compact, and rate adjustment never reparses a file.
-struct SelectedRateDifficultyCache {
-    const SongLibrary* source = nullptr;
-    std::uint64_t revision = 0;
-    int song = -1, chart = -1;
-    int rate = 0;
-    core::ModFlags transforms=0;
-    std::uint32_t seed=0;
-    bool attemptedLoad = false;
-    std::optional<core::LoadedChart> payload;
-    std::optional<core::ChartDifficulty> rating;
-};
-
-// Shared exact-rate evaluator. The caller owns an isolated cache and may
-// run this off the frame thread using a copied compact catalog record.
-std::optional<core::ChartDifficulty> EvaluateSelectedRateDifficulty(
-    SelectedRateDifficultyCache& cache,const LibraryChart* selected,bool demo,
-    int rate,core::ModFlags transforms,std::uint32_t seed);
-
 struct SongSelectUi {
     core::PlayMods mods;
     bool modsOpen=false;
@@ -135,8 +115,8 @@ struct SongSelectUi {
     // Retain a visible selection, or choose the first matching difficulty.
     bool ReconcileFilteredSelection(const SongLibrary& songs);
     const LibraryChart* Selected(const SongLibrary& songs) const;
+    // Synchronous diagnostic/reference calculation; UI uses LibraryDifficultyWorker.
     std::optional<core::ChartDifficulty> SelectedDifficulty(const SongLibrary& songs) const;
-    mutable SelectedRateDifficultyCache rateDifficulty;
 };
 
 // Immutable, unmodified built-in chart rating shared by summary and rows.

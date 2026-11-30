@@ -10,7 +10,6 @@
 #include <RmlUi/Core/Event.h>
 #include "raylib.h"
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <iomanip>
 #include <locale>
@@ -84,9 +83,7 @@ void NativePlayUi::Attach(Rml::ElementDocument* document) noexcept {
     lastSummaryKey_.reset();
     lastNotice_.clear();
     lastFilter_.reset();
-    selectedRating_.reset();
-    displayedRatingKey_.reset();
-    ratingPending_=false;
+    ratingWorker_.ResetView();
     focusSelectedRow_=false;
     ensureSelectionVisible_=false;
     treePointerCaptured_=treePointerDragged_=false;
@@ -365,82 +362,8 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
 }
 
 std::string NativePlayUi::SelectedStarText() const {
-    return selectedRating_?StarText(selectedRating_->overall):ratingPending_?"★ …":"★ --";
-}
-
-bool NativePlayUi::SyncSelectedRating(const SongLibrary& library,const SongSelectUi& ui,
-                                      bool hasSelection) {
-    const int rate=ui.mods.RatePercent();
-    const auto transforms=ui.mods.flags & (core::ModBit(core::PlayMod::Mirror)|core::ModBit(core::PlayMod::Random));
-    const auto seed=core::HasMod(transforms,core::PlayMod::Random)?ui.mods.randomSeed:0;
-    std::optional<RatingKey> desired;
-    if (hasSelection) desired=RatingKey{&library,library.Revision(),ui.selectedSong,ui.selectedChart,rate,transforms,seed};
-    bool changed=desired!=displayedRatingKey_;
-    if (changed) {
-        displayedRatingKey_=desired;
-        selectedRating_.reset();
-        ratingPending_=false;
-    }
-    if (ratingWorker_.valid() &&
-        ratingWorker_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
-        try {
-            ratingCache_=ratingWorker_.get();
-        } catch (...) {
-            ratingCache_={};
-        }
-        completedRatingKey_=workerRatingKey_;
-        workerRatingKey_.reset();
-    }
-    if (!desired) return changed;
-    if (rate==100 && !transforms) {
-        if (changed) {
-            if (const auto* chart=ui.Selected(library)) selectedRating_=chart->difficulty;
-            else if (ui.selectedSong==0) selectedRating_=DemoChartDifficulty();
-        }
-        return changed;
-    }
-    if (completedRatingKey_==desired) {
-        if (changed || ratingPending_) {
-            selectedRating_=ratingCache_.rating;
-            ratingPending_=false;
-            return true;
-        }
-        return false;
-    }
-    if (!ratingPending_) { ratingPending_=true; changed=true; }
-    if (ratingWorker_.valid()) return changed;
-    // Coalesce intermediate slider/selection changes while a job is running.
-    // Reuse the previous job's validated payload for the same catalog entry.
-    if (ratingCache_.source!=&library || ratingCache_.revision!=library.Revision() ||
-        ratingCache_.song!=ui.selectedSong || ratingCache_.chart!=ui.selectedChart) {
-        ratingCache_={};
-        ratingCache_.source=&library;
-        ratingCache_.revision=library.Revision();
-        ratingCache_.song=ui.selectedSong;
-        ratingCache_.chart=ui.selectedChart;
-    }
-    try {
-        std::optional<LibraryChart> compact;
-        if (!ratingCache_.attemptedLoad)
-            if (const auto* chart=ui.Selected(library)) compact=*chart;
-        const bool demo=ui.selectedSong==0;
-        workerRatingKey_=desired;
-        completedRatingKey_.reset();
-        ratingWorker_=std::async(std::launch::async,
-            [cache=std::move(ratingCache_),compact=std::move(compact),demo,rate,transforms,seed]() mutable {
-                EvaluateSelectedRateDifficulty(cache,compact?&*compact:nullptr,demo,rate,transforms,seed);
-                return std::move(cache);
-            });
-        ratingCache_={};
-    } catch (...) {
-        ratingCache_={};
-        completedRatingKey_=desired;
-        workerRatingKey_.reset();
-        ratingPending_=false;
-        selectedRating_.reset();
-        return true;
-    }
-    return changed;
+    const auto& rating=ratingWorker_.Rating();
+    return rating?StarText(rating->overall):ratingWorker_.Pending()?"★ …":"★ --";
 }
 
 void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
@@ -470,7 +393,7 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
         : nullptr;
     const LibraryChart* chart = ui.Selected(library);
     const bool hasSelection=!LibraryTreeRows(library,ui).empty();
-    const auto rating=hasSelection?selectedRating_:std::nullopt;
+    const auto rating=hasSelection?ratingWorker_.Rating():std::nullopt;
     SetText("mods-rating",SelectedStarText());
     if (auto* edit=document_->GetElementById("edit")) {
         if (hasSelection) edit->RemoveAttribute("disabled");
@@ -506,7 +429,7 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
     SetText("chart-title", !hasSelection?"":chart?chart->metadata.title:"ORIGINAL");
     SetText("rating",SelectedStarText());
     SetText("chart-notes", rating ? std::to_string(rating->notes) + " EVENTS / " +
-        std::to_string(rating->keyPresses) + " KEYS" : ratingPending_?"CALCULATING DIFFICULTY...":hasSelection?"RATING UNAVAILABLE - RESCAN":"");
+        std::to_string(rating->keyPresses) + " KEYS" : ratingWorker_.Pending()?"CALCULATING DIFFICULTY...":hasSelection?"RATING UNAVAILABLE - RESCAN":"");
     SetText("metric-speed", metric(&core::ChartDifficulty::speed));
     SetText("metric-rhythm", metric(&core::ChartDifficulty::rhythm));
     SetText("metric-coord", metric(&core::ChartDifficulty::coordination));
@@ -684,7 +607,7 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
         ui.mods.rateMod, ui.mods.halfTimePercent, ui.mods.doubleTimePercent,
         ui.mods.daycore, ui.mods.nightcore, ui.mods.flags, ui.mods.randomSeed,
         ui.modsOpen,hasSelection};
-    const bool ratingChanged=SyncSelectedRating(library,ui,hasSelection);
+    const bool ratingChanged=ratingWorker_.Sync(library,ui,hasSelection);
     const bool summaryChanged=ratingChanged || !lastSummaryKey_ || *lastSummaryKey_!=summary || lastNotice_!=ui.notice;
     if (summaryChanged) {
         UpdateSummary(library,ui);

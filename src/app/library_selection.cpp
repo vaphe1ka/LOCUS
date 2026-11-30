@@ -292,57 +292,6 @@ const core::ChartDifficulty& DemoChartDifficulty() {
     return rating;
 }
 
-std::optional<core::ChartDifficulty> SongSelectUi::SelectedDifficulty(
-        const SongLibrary& songs) const {
-    const auto* selected = Selected(songs);
-    auto& cache = rateDifficulty;
-    const int rate = mods.RatePercent();
-    const auto transforms=mods.flags & (core::ModBit(core::PlayMod::Mirror)|core::ModBit(core::PlayMod::Random));
-    const auto seed=core::HasMod(transforms,core::PlayMod::Random)?mods.randomSeed:0;
-    if (cache.source != &songs || cache.revision != songs.Revision() ||
-        cache.song != selectedSong || cache.chart != selectedChart) {
-        cache = {};
-        cache.source = &songs;
-        cache.revision = songs.Revision();
-        cache.song = selectedSong;
-        cache.chart = selectedChart;
-    }
-    if (rate == 100 && !transforms) {
-        if (selected) return selected->difficulty;
-        if (selectedSong != 0) return std::nullopt;
-        return DemoChartDifficulty();
-    }
-    return EvaluateSelectedRateDifficulty(cache,selected,selectedSong==0,rate,transforms,seed);
-}
-
-std::optional<core::ChartDifficulty> EvaluateSelectedRateDifficulty(
-    SelectedRateDifficultyCache& cache,const LibraryChart* selected,bool demo,
-    int rate,core::ModFlags transforms,std::uint32_t seed) {
-    if (cache.rate == rate && cache.transforms==transforms && cache.seed==seed) return cache.rating;
-    cache.rate = rate;
-    cache.transforms=transforms;
-    cache.seed=seed;
-    cache.rating.reset();
-    if (!cache.attemptedLoad) {
-        cache.attemptedLoad = true;
-        core::LoadedChart payload;
-        if (demo) {
-            payload.route = core::MakeDemoChart();
-            cache.payload = std::move(payload);
-        } else if (selected) {
-            std::string error;
-            if (selected->CopyPayload(payload,error)) cache.payload = std::move(payload);
-        }
-    }
-    if (cache.payload) {
-        if (transforms) {
-            const auto transformed=core::TransformModChart(cache.payload->route,transforms,seed);
-            cache.rating=core::CalculateChartDifficulty(transformed,cache.payload->offsetSeconds,nullptr,0.0,rate/100.0);
-        } else cache.rating=core::CalculateChartDifficulty(cache.payload->route,cache.payload->offsetSeconds,nullptr,0.0,rate/100.0);
-    }
-    return cache.rating;
-}
-
 LibrarySelectionBookmark CaptureLibrarySelection(
     const SongLibrary& library, const SongSelectUi& ui) {
     LibrarySelectionBookmark result;
