@@ -16,6 +16,16 @@
 
 namespace locus::app {
 namespace {
+// A path identifies a candidate for reuse, not its contents. Compare the
+// actual encoded bytes before keeping the old decoder (and its PCM).
+std::shared_ptr<const EncodedMusicSource> ReadCurrentAudio(
+        const std::wstring& path,const std::shared_ptr<const EncodedMusicSource>& prior,
+        std::string& error,const std::atomic<bool>* stop=nullptr) {
+    auto source=ReadEncodedMusic(path,error,stop);
+    if (source && prior && source->format==prior->format && source->bytes==prior->bytes)
+        return prior;
+    return source;
+}
 void CommitDifficulty(core::LoadedChart prepared,const std::wstring& audioPath,
                       LocalMusic* replacement,const LibraryPlaybackContext& context,double now) {
     // Prepare all allocating metadata before transferring decoder ownership.
@@ -65,8 +75,12 @@ bool ActivateLibraryDifficulty(const LibraryChart& selected,
         return false;
     }
     const std::wstring audioPath = selected.audioFile.wstring();
-    const bool loadAudio = RequiresLibraryAudioLoad(
-        selected, context.loadedAudioPath, context.song.Ready());
+    const auto prior=RequiresLibraryAudioLoad(
+        selected,context.loadedAudioPath,context.song.Ready())
+        ? nullptr : context.song.EncodedSource();
+    auto source=ReadCurrentAudio(audioPath,prior,error);
+    if (!source) return false;
+    const bool loadAudio=source!=prior;
 
     // Prepare the decoder independently: failed decoding cannot tear down
     // the previous song or invalidate a preview currently bound to it.
@@ -74,7 +88,7 @@ bool ActivateLibraryDifficulty(const LibraryChart& selected,
     double duration = context.song.DurationSeconds();
     if (loadAudio) {
         replacement.SetVolume(context.song.Volume());
-        if (!replacement.LoadFromFile(audioPath)) {
+        if (!replacement.LoadPrepared(audioPath,std::move(source))) {
             error = replacement.Error();
             return false;
         }
@@ -181,9 +195,11 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
                 if (stop->load(std::memory_order_relaxed)) return outcome;
                 if (!request.chart.CopyPayload(outcome.chart,outcome.error)) return outcome;
                 if (stop->load(std::memory_order_relaxed)) return outcome;
-                outcome.audio=request.audio?request.audio:
-                    ReadEncodedMusic(request.chart.audioFile.wstring(),outcome.error,stop.get());
-                if (request.decodePitch && outcome.audio && !stop->load(std::memory_order_relaxed))
+                outcome.audio=ReadCurrentAudio(request.chart.audioFile.wstring(),
+                    request.audio,outcome.error,stop.get());
+                // A changed file also invalidates previously decoded PCM.
+                if (request.pitch && (request.decodePitch || outcome.audio!=request.audio) &&
+                    outcome.audio && !stop->load(std::memory_order_relaxed))
                     outcome.pcm=DecodePitchAudio(outcome.audio->bytes,outcome.audio->format.c_str(),outcome.error);
                 return outcome;
             });
