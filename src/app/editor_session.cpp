@@ -16,6 +16,30 @@
 
 namespace locus::app {
 
+EditorRenderClock ProjectEditorRenderClock(const core::ChartEditor& editor,
+    const EditorUiState& ui,const ChartClockFrame& audio) noexcept {
+    EditorRenderClock frame;
+    frame.playing=audio.playing;
+    frame.paused=audio.paused;
+    frame.practiceRate=audio.practiceRate;
+    const bool exactFocus=std::isfinite(ui.focusSongSeconds);
+    frame.songSeconds=audio.playing ? audio.visualSeconds :
+        exactFocus ? ui.focusSongSeconds :
+        editor.AudioSecondsAtBeat(editor.SelectedBeat());
+    // Changing the focused difficulty projects its local ruler into exact
+    // shared song time, without rounding it to a different authored tick.
+    const auto& data=editor.Data();
+    frame.tick=audio.playing || exactFocus
+        ? core::TempoBeatAtSeconds(data.route,data.offsetSeconds,frame.songSeconds)*
+          data.route.ticksPerBeat
+        : static_cast<double>(editor.SelectedBeat());
+    return frame;
+}
+
+EditorRenderClock EditorSession::SampleRenderClock(double now) const noexcept {
+    return ProjectEditorRenderClock(editor_,ui_,playback_.Snapshot(now));
+}
+
 bool PrepareEditorTest(const core::LoadedChart& source, double audioSeconds,
                        double durationSeconds, EditorTestPlan& plan,
                        std::string& error) {

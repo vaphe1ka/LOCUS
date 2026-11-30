@@ -585,14 +585,11 @@ int main(int argc, char** argv) try {
                     !displayedResult && judge.Failed() ? chartTitle + " / FAILED" :
                     !displayedResult && locus::core::HasMod(judge.Mods(),locus::core::PlayMod::Autoplay) ? chartTitle + " / AUTOPLAY (NOT SAVED)" : chartTitle, historicalResult, libraryUi,onlineResult.verifiedScore.get());
             else if (state.screen == Screen::Editor) {
-                nativeMenu.UpdateEditor(editorUi, input, editor.Data().title,
-                    editor.Dirty(), chartPlayback.Speed(),
-                    chartPlayback.Playing() && !chartPlayback.Paused(),
-                    std::llround(1000.0*(chartPlayback.Playing()
-                        ? chartPlayback.VisualAudioSeconds(MonotonicSeconds())
-                        : std::isfinite(editorUi.focusSongSeconds) ? editorUi.focusSongSeconds
-                            : editor.AudioSecondsAtBeat(editor.SelectedBeat()))),
-                    editor, settings, editorSet.FrameView());
+                const auto clock=editorSession.SampleRenderClock(MonotonicSeconds());
+                nativeMenu.UpdateEditor(editorUi,input,editor.Data().title,
+                    editor.Dirty(),clock.practiceRate,clock.playing&&!clock.paused,
+                    std::llround(clock.songSeconds*1000.0),
+                    editor,settings,editorSet.FrameView());
             } else if (state.screen == Screen::Settings) {
                 const bool exclusiveKeyboard=locus::app::SettingsOwnsKeyboard(settingsUi);
                 menuEvents=locus::app::ApplySettingsKeyboard(input,settings,settingsUi,
@@ -1099,29 +1096,10 @@ int main(int argc, char** argv) try {
             gameplay.spectatorSeconds=playActions.TimelineSeconds(renderNow);
             gameplay.spectatorDuration=playActions.TimelineDuration();
         }
-        // The editor and COMPARE pane routes all see the same one clock
-        // snapshot; no transport sampling happens inside drawing methods.
-        locus::app::EditorRenderClock editorClock;
-        if (state.screen == Screen::Editor) {
-            const auto audioFrame = chartPlayback.Snapshot(renderNow);
-            editorClock.playing = audioFrame.playing;
-            editorClock.paused = audioFrame.paused;
-            editorClock.practiceRate = audioFrame.practiceRate;
-            const bool preservedFocusTime =
-                std::isfinite(editorUi.focusSongSeconds);
-            editorClock.songSeconds = audioFrame.playing
-                ? audioFrame.visualSeconds
-                : preservedFocusTime ? editorUi.focusSongSeconds
-                    : editor.AudioSecondsAtBeat(editor.SelectedBeat());
-            // A focus click never seeks. Keep the exact shared millisecond
-            // even while stopped; the newly focused chart's authored cursor
-            // is only a nearest-tick projection for note editing.
-            editorClock.tick = audioFrame.playing || preservedFocusTime
-                ? locus::core::TempoBeatAtSeconds(
-                    editor.Data().route, editor.Data().offsetSeconds,
-                    editorClock.songSeconds) * editor.Data().route.ticksPerBeat
-                : static_cast<double>(editor.SelectedBeat());
-        }
+        // One post-update clock feeds the entire editor render frame.
+        const auto editorClock=state.screen==Screen::Editor
+            ? editorSession.SampleRenderClock(renderNow)
+            : locus::app::EditorRenderClock{};
         const locus::app::EditorSetView emptyEditorSetView;
         const auto& editorSetView=state.screen==Screen::Editor
             ? editorSet.FrameView():emptyEditorSetView;

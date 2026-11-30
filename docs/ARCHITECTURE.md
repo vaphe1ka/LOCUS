@@ -188,3 +188,8 @@ Audio output profile discovery is isolated in `AudioOutputMonitor` (transport
 target). Windows endpoint notifications wake a COM worker; the main thread
 consumes a nonblocking change snapshot. `SettingsRuntime` resolves the stored
 calibration and cancels stale edits; `GameSession` snapshots it on attempt start.
+
+`EditorSession::SampleRenderClock` is the editor's single projection of an
+audio snapshot into display seconds and local chart ticks. Native input-time
+presentation and the post-update render pass use the same policy; a render
+frame shares its result across all comparison panes and the ruler.

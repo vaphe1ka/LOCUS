@@ -7,6 +7,7 @@
 #include "app/chart_editor_ui.h"
 #include "app/editor_set_controller.h"
 #include "app/editor_comparison.h"
+#include "app/editor_session.h"
 #include "app/local_music.h"
 #include "app/home_brand_assets.h"
 #include "app/game_settings.h"
@@ -26,16 +27,6 @@ struct UiFont {
     bool owned = false;
 };
 UiFont LoadUiFont();
-
-// One editor transport state used by all comparison panes, song-time
-// readout and beat ruler. Prepared before entering the renderer.
-struct EditorRenderClock {
-    double songSeconds = 0.0;
-    double tick = 0.0;
-    double practiceRate = 1.0;
-    bool playing = false;
-    bool paused = false;
-};
 
 // Purely presentational frame: no app state, song library or editor mutation.
 void RenderFrame(const AppState& state, bool debugScreens, Font font,

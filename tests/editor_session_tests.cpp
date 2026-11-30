@@ -115,6 +115,23 @@ int main() {
     ok &= Check(editor.SetSongDuration(16.0) &&
                 editor.SelectBeat(14), "prepare stopped editor at nonzero time");
     ui.focusSongSeconds = 7.125;
+    const auto focused=session.SampleRenderClock(4.9);
+    ok &= Check(!focused.playing && focused.songSeconds==7.125 &&
+                std::abs(focused.tick-14.25)<1e-9 &&
+                editor.SelectedBeat()==14,
+                "render clock preserves fractional shared focus time");
+    app::ChartClockFrame audio;
+    audio.judgeSeconds=4.0;
+    audio.visualSeconds=4.125;
+    audio.practiceRate=.5;
+    audio.playing=true;
+    audio.paused=true;
+    const auto playing=app::ProjectEditorRenderClock(editor,ui,audio);
+    ok &= Check(playing.playing && playing.paused && playing.practiceRate==.5 &&
+                playing.songSeconds==4.125 &&
+                std::abs(playing.tick-8.25)<1e-9 &&
+                editor.SelectedBeat()==14,
+                "preview render clock uses visual audio sample over exact focus and judgement");
     session.ApplyControls({}, 5.0);
     ok &= Check(std::abs(ui.focusSongSeconds - 7.125) < 1e-9 &&
                 editor.SelectedBeat() == 14 && !playback.Playing(),
@@ -125,6 +142,9 @@ int main() {
     ok &= Check(editor.SelectedBeat() == 15 &&
                 std::isnan(ui.focusSongSeconds),
                 "explicit cursor navigation releases focus anchor normally");
+    const auto snapped=session.SampleRenderClock(5.1);
+    ok &= Check(snapped.tick==15 && snapped.songSeconds==editor.AudioSecondsAtBeat(15),
+                "render clock falls back to selected tick after navigation");
     // Clicking an already-selected beat must also release the carried exact
     // cursor (otherwise the time would appear stuck between ticks).
     editor.SelectBeat(14);

@@ -15,6 +15,7 @@ namespace locus::app {
 class ChartPlayback;
 class LocalMusic;
 class GameSession;
+struct ChartClockFrame;
 
 // Validation is independent of raylib's audio device. A failed plan never
 // modifies the output or the active chart; gameplay commits only after it
@@ -38,6 +39,19 @@ struct EditorTestTarget {
     bool& customChart;
 };
 
+// The note ruler, native time readout and all comparison panes share one
+// presentation clock. The authored selected tick is never mutated by sampling.
+struct EditorRenderClock {
+    double songSeconds=0.0;
+    double tick=0.0;
+    double practiceRate=1.0;
+    bool playing=false;
+    bool paused=false;
+};
+
+EditorRenderClock ProjectEditorRenderClock(const core::ChartEditor& editor,
+    const EditorUiState& ui,const ChartClockFrame& audio) noexcept;
+
 // Coordinates ROUTE editor input and its independent audio preview, without
 // owning the editor document, the music decoder or the GUI screen.
 // The caller retains control of native file pickers and navigation.
@@ -52,6 +66,7 @@ public:
           status_(status) {}
     ~EditorSession();
 
+    EditorRenderClock SampleRenderClock(double now) const noexcept;
     EditorUiAction ApplyControls(const EditorControls& input, double now);
     bool BeginTest(EditorTestTarget target, double now, std::string& error);
     void UpdatePreview(double now);
