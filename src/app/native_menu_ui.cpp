@@ -863,13 +863,47 @@ MenuEvents NativeMenuUi::Update(const SongLibrary& library, SongSelectUi& ui,
     }
     playPresenter_.BeginFrame(library,ui,lastDensity_);
     playPresenter_.Sync();
-    // The library presenter owns Enter (including keypad Enter). RmlUi
-    // must not also activate the focused row or action on the same press.
+    // The library presenter owns Enter (including keypad Enter). A modal
+    // also owns Tab and text/arrow events: never route them to the library.
+    const bool modsWereOpen = ui.modsOpen;
+    auto* overlay = document_->GetElementById("mods-overlay");
+    auto* close = document_->GetElementById("mods-close");
     // Apply rebuilt history row geometry before hit-testing mouse events.
-    PumpInput(true, true, false);
+    PumpInput(!modsWereOpen, true, false);
+    if (modsWereOpen) {
+        if (!ui.modsOpen) {
+            // A pointer dismissal must not activate the now-hidden button
+            // or fall through to a library shortcut in the same frame.
+            SuppressGlobalMenuShortcuts(input);
+        } else {
+            FocusRmlModalControlIfOutside(overlay,close);
+            auto* focus = context_->GetFocusElement();
+            if (IsKeyPressed(KEY_TAB)) {
+                MoveRmlModalFocus(overlay,focus,
+                    IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT));
+            } else if (RmlFocusWithin(overlay,focus) &&
+                       focus->GetTagName()=="input") {
+                // Preserve native range-widget keyboard handling without
+                // forwarding Tab or typed characters to the background.
+                const int modifiers = Modifiers();
+                for (const int key : {KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_HOME,KEY_END}) {
+                    if (!IsKeyPressed(key) && !IsKeyPressedRepeat(key)) continue;
+                    const auto code = ToRmlKey(key);
+                    context_->ProcessKeyDown(code,modifiers);
+                    context_->ProcessKeyUp(code,modifiers);
+                }
+            } else if (IsKeyPressed(KEY_SPACE)) {
+                input.startPressed=true;
+            }
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) ||
+                IsMouseButtonReleased(MOUSE_BUTTON_LEFT))
+                input.startPressed=false;
+        }
+    }
     playPresenter_.ProcessKeyboard(input);
     playPresenter_.Sync();
     context_->Update();
+    if (ui.modsOpen) FocusRmlModalControlIfOutside(overlay,close);
     return playPresenter_.EndFrame();
 }
 

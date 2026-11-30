@@ -174,3 +174,7 @@ contract, releasing focus even when closed by an external model transition.
 Removed PLAY model fields for the retired fixed eight-row browser, slider drag,
 search editing and history scroll. Native viewport geometry owns scrolling;
 the selection model owns only catalog identity, filters and revisions.
+
+PLAY modifiers trap Tab within the active overlay, activate its focused
+button on Enter/Space and retain native range keyboard controls. Dismissal
+consumes background shortcuts before the library becomes interactive again.

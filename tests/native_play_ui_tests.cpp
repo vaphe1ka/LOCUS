@@ -149,6 +149,17 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         ok &= Check(dc && dc->Focus() &&
             RmlFocusWithin(overlay,context->GetFocusElement()),
             "modifier button owns focus while overlay is open");
+        FrameInput modalEnter;
+        modalEnter.startPressed=true;
+        modalEnter.openEditorPressed=true;
+        presenter.ProcessKeyboard(modalEnter);
+        ok &= Check(selection.mods.RatePercent()==75 &&
+                    !selection.mods.PitchFollowsRate(75) &&
+                    !modalEnter.startPressed && !modalEnter.openEditorPressed,
+                    "Enter toggles focused pitch button and consumes library shortcuts");
+        ok &= Check(MoveRmlModalFocus(overlay,dc,false) &&
+                    RmlFocusWithin(overlay,context->GetFocusElement()),
+                    "modifier tab navigation remains inside overlay");
         selection.mods={};
         selection.modsOpen=false;
         presenter.Sync();

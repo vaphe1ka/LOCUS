@@ -486,6 +486,9 @@ void NativePlayUi::ProcessKeyboard(FrameInput& input) {
     if (!context) return;
     if (currentUi_->modsOpen) {
         if (input.backPressed || input.cancelLibrarySearch) currentUi_->modsOpen=false;
+        else if (input.startPressed)
+            ActivateRmlModalButton(document_->GetElementById("mods-overlay"),
+                                   context->GetFocusElement());
         SuppressGlobalMenuShortcuts(input);
         input.backPressed=false;
         return;
