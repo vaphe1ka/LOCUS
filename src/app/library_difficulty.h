@@ -9,7 +9,7 @@
 
 namespace locus::app {
 
-// Only speed and physical route transforms affect the difficulty model.
+// Only speed and Random affect intrinsic ratings. Mirror is invariant.
 // Audio pitch, visual and judgement variants do not change this key.
 struct DifficultyModifiers {
     int rate=100;

@@ -1,4 +1,6 @@
 #include "app/library_difficulty.h"
+#include "app/song_library_internal.h"
+#include "app/song_set_manifest.h"
 
 #include <algorithm>
 #include <chrono>
@@ -16,12 +18,16 @@ DifficultyModifiers DifficultyModifiers::From(const core::PlayMods& mods) noexce
 
 namespace {
 std::optional<core::ChartDifficulty> Calculate(const LibraryChart* selected,bool demo,
-                                               DifficultyModifiers modifiers) {
+                                               DifficultyModifiers modifiers,
+                                               const SongSetManifest* manifest=nullptr) {
     core::LoadedChart payload;
     if (demo) payload.route=core::MakeDemoChart();
     else {
         std::string error;
-        if (!selected || !selected->CopyPayload(payload,error)) return std::nullopt;
+        if (!selected) return std::nullopt;
+        const bool loaded=manifest?detail::MaterializeIndexedChart(*selected,*manifest,payload,error)
+                                  :selected->CopyPayload(payload,error);
+        if (!loaded) return std::nullopt;
     }
     const auto calculate=[&](const core::Chart& route) {
         return core::CalculateChartDifficulty(route,payload.offsetSeconds,nullptr,0.0,modifiers.rate/100.0);
@@ -138,8 +144,9 @@ bool LibraryDifficultyWorker::Sync(const SongLibrary& library,SongSelectUi& ui) 
         worker_=std::async(std::launch::async,[records=std::move(records),stop,modifiers]() {
             Outcome outcome;
             outcome.values.resize(records.size()+1);
-            const auto add=[&](auto& values,const LibraryChart* chart,bool demo) {
-                try { values.push_back(Calculate(chart,demo,modifiers)); }
+            const auto add=[&](auto& values,const LibraryChart* chart,bool demo,
+                               const SongSetManifest* manifest=nullptr) {
+                try { values.push_back(Calculate(chart,demo,modifiers,manifest)); }
                 catch (...) { values.push_back(std::nullopt); }
                 if (!values.back()) ++outcome.failed;
             };
@@ -147,10 +154,23 @@ bool LibraryDifficultyWorker::Sync(const SongLibrary& library,SongSelectUi& ui) 
             add(outcome.values[0],nullptr,true);
             for (std::size_t i=0;i<records.size();++i) {
                 auto& values=outcome.values[i+1];
-                values.reserve(records[i].size());
-                for (const auto& chart:records[i]) {
+                if (stop->load(std::memory_order_relaxed)) return outcome;
+                const auto& charts=records[i];
+                values.reserve(charts.size());
+                if (charts.empty()) continue;
+                // The scanner groups by parent directory. Load the authoritative
+                // manifest once, but retain each chart's independent fingerprint
+                // and gameplay revision checks in MaterializeIndexedChart.
+                SongSetManifest manifest;
+                std::string error;
+                if (!LoadSongSetManifest(charts.front().file.parent_path()/L"set.locus.json",manifest,error)) {
+                    values.resize(charts.size());
+                    outcome.failed+=charts.size();
+                    continue;
+                }
+                for (const auto& chart:charts) {
                     if (stop->load(std::memory_order_relaxed)) return outcome;
-                    add(values,&chart,false);
+                    add(values,&chart,false,&manifest);
                 }
             }
             return outcome;
