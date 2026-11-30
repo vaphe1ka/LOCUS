@@ -6,7 +6,7 @@ project(LOCUS VERSION 0.1.0 LANGUAGES C CXX)
 option(LOCUS_BUILD_TESTS "Build and register tests with CTest" OFF)
 option(LOCUS_BUILD_APP "Build the desktop game and application-side tests" ON)
 option(LOCUS_BUILD_BENCHMARKS "Build optional headless route preview profiler" OFF)
-option(LOCUS_ENABLE_RMLUI "Use responsive RmlUi for non-gameplay UI screens" ON)
+option(LOCUS_ENABLE_RMLUI "Required RmlUi desktop interface" ON)
 
 # The core configuration never fetches graphics, font or audio libraries.
 include(cmake/core_dependencies.cmake)
@@ -204,6 +204,9 @@ if(NOT LOCUS_BUILD_APP)
     return()
 endif()
 
+if(NOT LOCUS_ENABLE_RMLUI)
+    message(FATAL_ERROR "The desktop application requires RmlUi. For a headless build use LOCUS_BUILD_APP=OFF.")
+endif()
 include(cmake/dependencies.cmake)
 include(cmake/storage_targets.cmake)
 include(cmake/runtime_targets.cmake)
@@ -217,7 +220,6 @@ add_executable(locus
     src/app/app_frame_renderer.cpp
     src/app/image_asset_texture.cpp
     src/app/app_input.cpp
-    src/app/menu_controller.cpp
     src/app/gameplay_ui.cpp
     src/app/gameplay_hud.cpp
     src/app/native_close.cpp
@@ -228,7 +230,7 @@ add_executable(locus
     src/app/skin_menu_draw.cpp
 )
 target_link_libraries(locus PRIVATE locus_skin_profiles locus_player_profile locus_account)
-target_link_libraries(locus PRIVATE locus_listen_session)
+target_link_libraries(locus PRIVATE locus_listen_session locus_settings_input)
 target_link_libraries(locus PRIVATE locus_screen_flow locus_session_actions locus_play_presentation locus_library_activation locus_library_browser locus_brand_assets locus_menu_canvas locus_native_input)
 target_link_libraries(locus PRIVATE locus_platform_dialogs locus_game_settings locus_skin_model locus_editor_comparison locus_editor_controls locus_editor_canvas locus_editor_document locus_editor_workspace locus_editor_session locus_editor_discard)
 target_link_libraries(locus PRIVATE locus_transport locus_game_session locus_result_store locus_path_mesh locus_route_renderer)
@@ -724,7 +726,7 @@ if(LOCUS_BUILD_TESTS)
     add_executable(locus_game_settings_tests
         tests/game_settings_tests.cpp
     )
-    target_link_libraries(locus_game_settings_tests PRIVATE locus_game_settings)
+    target_link_libraries(locus_game_settings_tests PRIVATE locus_game_settings locus_settings_input)
     target_compile_features(locus_game_settings_tests PRIVATE cxx_std_17)
     target_link_libraries(locus_game_settings_tests PRIVATE
         locus_core raylib nlohmann_json::nlohmann_json

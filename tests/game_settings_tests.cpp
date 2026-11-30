@@ -1,4 +1,5 @@
 #include "app/game_settings.h"
+#include "app/settings_input.h"
 
 #include <chrono>
 #include <filesystem>
@@ -18,6 +19,61 @@ bool Check(bool ok, const char* label) {
 
 int main() {
     bool ok = true;
+    {
+        GameSettings settings;
+        SettingsUi ui;
+        FrameInput input;
+        input.openEditorPressed=input.closeRequested=true;
+        ok &= Check(!SettingsOwnsKeyboard(ui) &&
+            !ApplySettingsKeyboard(input,settings,ui,{}).saveSettings &&
+            input.openEditorPressed && input.closeRequested,"idle Settings leaves navigation alone");
+        ui.calibrationOpen=true;
+        input.arrowPressed[1]=true;
+        input.arrowCapturedAt[1]=123.456;
+        const auto tap=ApplySettingsKeyboard(input,settings,ui,{});
+        ok &= Check(tap.calibrationTap && tap.calibrationTapAt==123.456 &&
+            input.closeRequested && !input.openEditorPressed && !input.arrowPressed[1],
+            "calibration preserves exact tap time and native close, consumes shortcuts");
+        ui.calibrationExpired=true;
+        input.arrowPressed[1]=true;
+        ok &= Check(!ApplySettingsKeyboard(input,settings,ui,{}).calibrationTap,
+            "expired calibration ignores taps");
+        SettingsKeyboardInput escape;escape.escape=true;
+        ok &= Check(ApplySettingsKeyboard(input,settings,ui,escape).calibrationStop &&
+            !ui.calibrationOpen,"escape stops calibration");
+        ui.editingGlobalOffset=true;
+        ui.globalOffsetBuffer="-";
+        SettingsKeyboardInput text;text.text="12x3";
+        ApplySettingsKeyboard(input,settings,ui,text);
+        ok &= Check(ui.globalOffsetBuffer=="-123","offset accepts only signed decimal text");
+        SettingsKeyboardInput enter;enter.enter=true;
+        ok &= Check(ApplySettingsKeyboard(input,settings,ui,enter).saveSettings &&
+            settings.globalOffsetMs==-123 && !ui.editingGlobalOffset,"valid offset commits");
+        ui.editingGlobalOffset=true;ui.globalOffsetBuffer="1001";
+        ok &= Check(!ApplySettingsKeyboard(input,settings,ui,enter).saveSettings &&
+            ui.editingGlobalOffset && ui.noticeError && settings.globalOffsetMs==-123,
+            "invalid offset preserves saved value");
+        ApplySettingsKeyboard(input,settings,ui,escape);
+        ui.capturing=static_cast<int>(GameAction::Left);
+        SettingsKeyboardInput key;key.binding={KEY_LEFT_CONTROL};
+        ApplySettingsKeyboard(input,settings,ui,key);
+        ok &= Check(ui.capturing>=0,"modifier alone does not bind");
+        key.binding={KEY_A};
+        ok &= Check(ApplySettingsKeyboard(input,settings,ui,key).saveSettings &&
+            ui.capturing==-1 && settings.Key(GameAction::Left)==KEY_A,
+            "gameplay capture commits valid key");
+        ui.capturing=static_cast<int>(GameAction::Up);
+        key.binding={KEY_A};
+        ok &= Check(!ApplySettingsKeyboard(input,settings,ui,key).saveSettings &&
+            ui.capturing>=0 && ui.noticeError && settings.Key(GameAction::Up)==KEY_J,
+            "duplicate binding does not commit");
+        ApplySettingsKeyboard(input,settings,ui,escape);
+        ok &= Check(ui.capturing==-1,"escape cancels ordinary capture");
+        ui.capturing=static_cast<int>(GameAction::Pause);
+        escape.binding={KEY_ESCAPE};
+        ok &= Check(ApplySettingsKeyboard(input,settings,ui,escape).saveSettings &&
+            ui.capturing==-1,"escape remains bindable to pause");
+    }
     GameSettings options;
     std::string error;
     ok &= Check(options.Valid(error) &&

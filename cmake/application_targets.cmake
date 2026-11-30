@@ -44,6 +44,9 @@ add_library(locus_menu_canvas STATIC
 )
 target_link_libraries(locus_menu_canvas PUBLIC locus_brand_assets locus_game_settings locus_library_selection locus_result_store)
 
+# Exclusive Settings keyboard policy is reusable by headless desktop tests.
+add_library(locus_settings_input STATIC src/app/settings_input.cpp)
+target_link_libraries(locus_settings_input PUBLIC locus_game_settings)
 add_library(locus_native_input STATIC
     src/app/native_key_capture.cpp
 )
@@ -58,7 +61,7 @@ target_link_libraries(locus_skin_profiles PUBLIC locus_skin_model locus_chart_st
 if(WIN32)
     target_link_libraries(locus_native_input PRIVATE user32)
 endif()
-foreach(module IN ITEMS locus_screen_flow locus_session_actions locus_play_presentation locus_library_activation locus_library_browser locus_brand_assets locus_menu_canvas locus_native_input locus_listen_session locus_skin_profiles)
+foreach(module IN ITEMS locus_screen_flow locus_session_actions locus_play_presentation locus_library_activation locus_library_browser locus_brand_assets locus_menu_canvas locus_settings_input locus_native_input locus_listen_session locus_skin_profiles)
     set_target_properties(${module} PROPERTIES CXX_EXTENSIONS OFF)
     if(MSVC)
         target_compile_options(${module} PRIVATE /W4 /permissive- /utf-8)

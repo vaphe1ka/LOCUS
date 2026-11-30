@@ -31,6 +31,7 @@
 #include "app/image_asset_texture.h"
 #include "app/results_background.h"
 #include "app/menu_controller.h"
+#include "app/settings_input.h"
 #include "app/editor_session.h"
 #include "app/editor_file_actions.h"
 #include "app/editor_set_controller.h"
@@ -90,7 +91,6 @@ namespace {
 using locus::app::AppState;
 using locus::app::FrameInput;
 using locus::app::MenuEvents;
-using locus::app::HandleMenuInput;
 using locus::app::Screen;
 using locus::app::EditorPending;
 using locus::app::kSmokeFrames;
@@ -643,18 +643,13 @@ int main(int argc, char** argv) try {
                     editor, settings, editorSet.FrameView());
             } else if (state.screen == Screen::Settings &&
                      nativeMenu.SettingsAvailable()) {
-                const bool exclusiveKeyboard =
-                    settingsUi.capturing >= 0 ||
-                    settingsUi.editingGlobalOffset ||
-                    settingsUi.calibrationOpen;
-                menuEvents = HandleMenuInput(state, input, library, libraryUi,
-                    settings, settingsUi, draftSkin, skinUi, homeUi, inputNow, true);
+                const bool exclusiveKeyboard=locus::app::SettingsOwnsKeyboard(settingsUi);
+                menuEvents=locus::app::ApplySettingsKeyboard(input,settings,settingsUi,
+                    locus::app::PollSettingsKeyboard(settingsUi));
                 nativeMenu.UpdateSettings(settings, settingsUi, input,
                     menuEvents, exclusiveKeyboard);
-            } else
+            }
 #endif
-                menuEvents = HandleMenuInput(state, input, library, libraryUi,
-                    settings, settingsUi, draftSkin, skinUi, homeUi, inputNow);
         }
         if (onlineAccount && state.screen == Screen::Home) {
             if (menuEvents.accountAction == locus::app::account::Action::SignIn)

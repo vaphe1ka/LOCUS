@@ -116,9 +116,9 @@
 
 ### T11. Владение UI, фокус и настройки управления
 
-**Состояние.** RmlUi host и отдельные presenter, semantic actions, фокус/модалки, remappable PLAY/MENUS/EDITOR, виртуальные списки. Esc в PLAY пауза, выход с подтверждением. Fallback сохраняется.
+**Состояние.** RmlUi host и отдельные presenter, semantic actions, фокус/модалки, remappable PLAY/MENUS/EDITOR, виртуальные списки. Esc в PLAY пауза, выход с подтверждением. RmlUi обязателен для desktop. Старый диспетчер ввода удалён; рисование переходных кадров ещё использует legacy.
 
-**Приёмка / оставшееся.** Tab/Shift+Tab, Enter, Esc, колесо, мышь на всех нативных экранах. Text/rebind/calibration приоритетны; dismiss popup не ставит ноту; Unicode и символы разметки буквальны. Подсказки соответствуют биндам. Для удаления fallback сначала доказать паритет и проверить запуск без RmlUi.
+**Приёмка / оставшееся.** Tab/Shift+Tab, Enter, Esc, колесо, мышь на всех нативных экранах. Text/rebind/calibration приоритетны; dismiss popup не ставит ноту; Unicode и символы разметки буквальны. Подсказки соответствуют биндам. Для удаления оставшегося legacy-рендеринга проверить паритет и корректность переходов между документами RmlUi; headless-сборка остаётся отдельной.
 
 [UI contract](UI_RML_MIGRATION.md), [design review](../design/ui/v2/REVIEW.md).
 

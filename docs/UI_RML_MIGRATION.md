@@ -56,10 +56,13 @@ The normal desktop RmlUi build requires every screen document, including
 PROFILE, ONLINE and the separate confirmation context. Initialization is
 all-or-nothing: a missing document or font produces a startup error and
 releases graphics resources before closing the window, rather than silently
-switching individual screens to raylib menus. Disabling LOCUS_ENABLE_RMLUI
-still selects the explicit legacy build during migration; the portable core
-configuration does not fetch either graphics library. The old fallback code
-has not yet been removed.
+switching individual screens to raylib menus. RmlUi is now mandatory for the
+desktop build; use LOCUS_BUILD_APP=OFF for a headless portable core. The legacy
+menu input dispatcher has been removed. Settings key capture, signed offset
+editing and calibration use an exclusive keyboard policy with the original
+gameplay key timestamps; RmlUi owns all Settings button clicks. Some legacy
+drawing is still used during screen transitions until those transitions are
+migrated to native document rendering.
 
 ## Validation and remaining work
 
