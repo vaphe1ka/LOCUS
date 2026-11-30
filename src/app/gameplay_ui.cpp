@@ -48,7 +48,8 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
     // only uses the player's current position and is updated by
     // PlayPresentation, not during rendering. Freeze during the outro.
     const double displaySeconds = gameplay.outro.active
-        ? gameplay.outro.frozenSongSeconds : gameplay.songSeconds;
+        ? OutroRouteSeconds(gameplay.outro,gameplay.skin.baseSpeedPxPerSecond,
+                            gameplay.practiceSpeed) : gameplay.songSeconds;
     // A normal PLAY frame borrows the immutable compiled route. The fallback
     // is for separately rendered transition frames that have no controller.
     core::TimedRoute transientRoute;
@@ -60,7 +61,9 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
     if (!route) return;
     RoutePreviewFrame standalone;
     if (!gameplay.routePreview)
-        PrepareRoutePreview(*route, displaySeconds, gameplay.skin.lookaheadMs,
+        PrepareRoutePreview(*route, gameplay.outro.active
+            ? std::min(displaySeconds,route->EndSeconds()) : displaySeconds,
+            gameplay.skin.lookaheadMs,
                             standalone,gameplay.judge.Mods(),gameplay.practiceSpeed);
     const RoutePreviewFrame& preview = gameplay.routePreview
         ? *gameplay.routePreview : standalone;
@@ -87,7 +90,12 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
         ribbon?*ribbon:standaloneRibbon);
     locus::app::DrawTimedRouteJunctions(
         preview, canvas, gameplay.skin);
-    if (gameplay.outro.active) {
+    // A single extension is legal only beyond the authored endpoint.
+    // Before then the ordinary ribbon and marker follow the real route.
+    const float pastEnd=gameplay.outro.active ? OutroPastEndPx(gameplay.outro,
+        route->EndSeconds(),gameplay.skin.baseSpeedPxPerSecond,
+        gameplay.practiceSpeed) : 0.0f;
+    if (pastEnd>0.0f) {
         Vector2 direction{};
         constexpr float d = 0.70710678f;
         using Heading = locus::core::Heading;
@@ -102,12 +110,12 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
             case Heading::UpLeft: direction = {-d, -d}; break;
         }
         DrawSoftRouteLine(marker,
-                   {marker.x + direction.x * 900.0f,
-                    marker.y + direction.y * 900.0f},
+                   {marker.x + direction.x * (pastEnd+900.0f),
+                    marker.y + direction.y * (pastEnd+900.0f)},
                    std::max(1.0f, gameplay.skin.pathWidth * 0.7f),
                    locus::app::WithOpacity(gameplay.skin.trajectory, 0.65f));
-        marker.x += direction.x * gameplay.outro.distancePx;
-        marker.y += direction.y * gameplay.outro.distancePx;
+        marker.x += direction.x * pastEnd;
+        marker.y += direction.y * pastEnd;
     }
     const float markerRadius = gameplay.skin.playerRadius;
     if (gameplay.skin.playerGlow)

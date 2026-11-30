@@ -22,6 +22,21 @@ struct PlayOutroFrame {
     float resultBlackOpacity = 0.0f;
 };
 
+// Convert the accelerated screen-space departure to song time using the
+// same constant movement speed as the renderer. Traverse every authored
+// corner before extending the final straight segment beyond the route end.
+inline double OutroRouteSeconds(const PlayOutroFrame& frame,float speed,
+                                double rate) noexcept {
+    return frame.frozenSongSeconds+
+        (speed>0.0f && rate>0.0 ? frame.distancePx*rate/speed : 0.0);
+}
+inline float OutroPastEndPx(const PlayOutroFrame& frame,double routeEnd,
+                            float speed,double rate) noexcept {
+    if (speed<=0.0f || rate<=0.0) return 0.0f;
+    return static_cast<float>(std::max(0.0,
+        (OutroRouteSeconds(frame,speed,rate)-routeEnd)*speed/rate));
+}
+
 inline constexpr double kPlayOutroSeconds = 0.96;
 inline constexpr double kResultsRevealSeconds = 0.34;
 
@@ -54,8 +69,8 @@ public:
         anchorSongSeconds_ = std::clamp(songSeconds,
             route.StartSeconds(), route.EndSeconds());
         anchor_ = route.PositionAt(anchorSongSeconds_);
-        // A final note can score early: depart in the LAST authored
-        // direction, even before its exact timestamp reaches the avatar.
+        // A final note can score early. This heading is used ONLY after
+        // the avatar has traversed the entire authored route.
         outgoing_ = chart.turns.empty()
             ? chart.initialHeading : chart.turns.back().direction;
         start_ = now;

@@ -68,7 +68,8 @@ int main() {
     auto duringOutro = presentation.Prepare(view(8.0), true, false, 11.5);
     ok &= Check(duringOutro.outro.active &&
                 Near(duringOutro.outro.frozenSongSeconds, 1.5) &&
-                Near(duringOutro.cameraAnchor.x, beforeOutro.cameraAnchor.x),
+                Near(duringOutro.cameraAnchor.x, beforeOutro.cameraAnchor.x) &&
+                duringOutro.routePreview->songSeconds>1.5,
                 "outro freezes current beat and preserves camera lag");
 
     const float beforeModalDistance = duringOutro.outro.distancePx;

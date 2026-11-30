@@ -20,7 +20,24 @@ int main() {
     app::PlayOutroTransition earlyOutro;
     earlyOutro.Begin(early, 1.975, 0.0, 4.0);
     ck(earlyOutro.Frame(4.0).outgoing == core::Heading::Left,
-       "early final hit departs in authored outgoing direction");
+       "extension uses authored outgoing direction");
+    core::TimedRoute earlyRoute;
+    ck(earlyRoute.Compile(early,0.0),"compile early-hit route");
+    auto earlyFrame=earlyOutro.Frame(4.0);
+    earlyFrame.distancePx=1.0f;
+    const auto beforeTurn=app::OutroRouteSeconds(earlyFrame,100.0f,1.0);
+    ck(beforeTurn<2.0 && app::OutroPastEndPx(earlyFrame,earlyRoute.EndSeconds(),
+            100.0f,1.0)==0.0f &&
+       earlyRoute.PositionAt(beforeTurn).x>earlyRoute.PositionAt(1.975).x,
+       "early hit still travels along incoming route before turning");
+    earlyFrame.distancePx=10.0f;
+    ck(app::OutroRouteSeconds(earlyFrame,100.0f,1.0)>2.0 &&
+       earlyRoute.PositionAt(app::OutroRouteSeconds(earlyFrame,100.0f,1.0)).x<
+           earlyRoute.PositionAt(2.0).x,
+       "outro crosses the exact final turn instead of branching");
+    earlyFrame.distancePx=10000.0f;
+    ck(app::OutroPastEndPx(earlyFrame,earlyRoute.EndSeconds(),100.0f,1.0)>0.0f,
+       "straight extension only begins beyond authored endpoint");
     app::PlayOutroTransition outro;
     outro.Begin(chart, 1.625, 0.0, 5.0);
     const auto a = outro.Frame(5.0);
