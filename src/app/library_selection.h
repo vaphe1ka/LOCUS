@@ -73,17 +73,12 @@ struct SelectedRateDifficultyCache {
 struct SongSelectUi {
     core::PlayMods mods;
     bool modsOpen=false;
-    int modSliderDrag=-1;
     void ToggleMod(core::PlayMod mod) noexcept;
     // 0 = the built-in demo, 1..N = permanent user Songs.
     int selectedSong = 0;
     int selectedChart = 0;
-    int firstVisibleSong = 0;
-    int firstVisibleChart = 0;
-    int treeScroll = 0;
     bool treeChartFocused = false;
     std::string search;
-    bool editingSearch = false;
     mutable LibrarySearchCache searchCache;
     mutable LibraryTreeCache treeCache;
     RunKey resultKey;
@@ -91,7 +86,6 @@ struct SongSelectUi {
     std::vector<RunResult> results;
     bool resultsLoading = false;
     std::uint64_t resultsRevision = 0;
-    int resultScroll = 0;
     // The run history is replaced atomically on selection/load, never edited
     // per frame. This lets UI consumers detect changes in O(1) time.
     void ReplaceResults(RunKey key, std::vector<RunResult> loaded,
@@ -105,14 +99,10 @@ struct SongSelectUi {
     void SelectChart(int index, const SongLibrary& songs);
     void MoveChart(int delta, const SongLibrary& songs);
     void MoveTree(int delta, const SongLibrary& songs);
-    void ScrollTree(int delta, const SongLibrary& songs);
     const LibraryChart* Selected(const SongLibrary& songs) const;
     std::optional<core::ChartDifficulty> SelectedDifficulty(const SongLibrary& songs) const;
     mutable SelectedRateDifficultyCache rateDifficulty;
 };
-
-// Legacy fallback scroll window; native presenters use measured viewports.
-constexpr int kLibraryTreeVisibleRows = 8;
 
 // Borrowed until the next structural projection change. Copy an individual
 // row before changing selection/search/catalog, never keep a row reference.

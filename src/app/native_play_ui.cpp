@@ -143,7 +143,6 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
             const auto value = search->GetValue();
             if (value == currentUi_->search) return;
             currentUi_->search = value;
-            currentUi_->treeScroll = 0;
             if (auto* scroll = document_->GetElementById("tree-scroll"))
                 scroll->SetScrollTop(0);
             // The host's post-input Sync processes a whole burst of text

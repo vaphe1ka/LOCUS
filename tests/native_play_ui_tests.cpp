@@ -1,5 +1,6 @@
 #include "app/native_play_ui.h"
 #include "app/rml_native_files.h"
+#include "app/rml_modal_focus.h"
 #include "app/ui_scale.h"
 #include "rml_test_support.h"
 #include <RmlUi/Core/Context.h>
@@ -144,9 +145,16 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         ok &= Check(dc && selection.mods.RatePercent()==75 &&
             selection.mods.PitchFollowsRate(75) && selection.mods.flags==0,
             "DC activates HT with local pitch variant only");
+        auto* overlay=document->GetElementById("mods-overlay");
+        ok &= Check(dc && dc->Focus() &&
+            RmlFocusWithin(overlay,context->GetFocusElement()),
+            "modifier button owns focus while overlay is open");
         selection.mods={};
         selection.modsOpen=false;
         presenter.Sync();
+        context->Update();
+        ok &= Check(!RmlFocusWithin(overlay,context->GetFocusElement()),
+                    "external overlay close retires hidden modifier focus");
         presenter.EndFrame();
 
         // Real pointer hit-testing of a saved result after layout, not

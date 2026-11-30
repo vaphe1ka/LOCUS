@@ -124,29 +124,12 @@ std::size_t FindLibraryTreeRow(const std::vector<LibraryTreeEntry>& rows,
         ? static_cast<std::size_t>(found-rows.begin()) : rows.size();
 }
 
-namespace {
-void KeepTreeSelectionVisible(SongSelectUi& ui, const SongLibrary& songs) {
-    const auto& rows = LibraryTreeRows(songs, ui);
-    const int maxScroll = std::max(
-        0, static_cast<int>(rows.size()) - kLibraryTreeVisibleRows);
-    ui.treeScroll = std::clamp(ui.treeScroll, 0, maxScroll);
-    const auto index = FindLibraryTreeRow(rows,ui.selectedSong,
-                                         ui.treeChartFocused ? ui.selectedChart : -1);
-    if (index == rows.size()) return;
-    const int i = static_cast<int>(index);
-    if (i < ui.treeScroll) ui.treeScroll = i;
-    if (i >= ui.treeScroll + kLibraryTreeVisibleRows)
-        ui.treeScroll = i - kLibraryTreeVisibleRows + 1;
-}
-} // namespace
-
 void SongSelectUi::ReplaceResults(RunKey key,
                                   std::vector<RunResult> loaded,
                                   std::string gameplayRevision) {
     resultKey = std::move(key);
     resultGameplayRevision = std::move(gameplayRevision);
     results = std::move(loaded);
-    resultScroll = 0;
     ++resultsRevision;
 }
 
@@ -154,7 +137,6 @@ void SongSelectUi::SelectSong(int index, const SongLibrary& songs) {
     selectedSong = std::clamp(index, 0,
                              static_cast<int>(songs.Songs().size()));
     selectedChart = 0;
-    firstVisibleChart = 0;
     treeChartFocused = false;
     // A difficulty-title search must not silently select a hidden sibling.
     if (!search.empty()) {
@@ -164,7 +146,6 @@ void SongSelectUi::SelectSong(int index, const SongLibrary& songs) {
             rows[parent+1].song == selectedSong)
             selectedChart = rows[parent+1].chart;
     }
-    KeepTreeSelectionVisible(*this, songs);
 }
 void SongSelectUi::MoveSong(int delta, const SongLibrary& songs) {
     SelectSong(selectedSong + delta, songs);
@@ -176,7 +157,6 @@ void SongSelectUi::SelectChart(int index, const SongLibrary& songs) {
     const int count = song ? static_cast<int>(song->charts.size()) : 1;
     selectedChart = std::clamp(index, 0, std::max(0, count - 1));
     treeChartFocused = true;
-    KeepTreeSelectionVisible(*this, songs);
 }
 void SongSelectUi::MoveChart(int delta, const SongLibrary& songs) {
     if (!delta) return;
@@ -212,11 +192,6 @@ void SongSelectUi::MoveTree(int delta, const SongLibrary& songs) {
         if (selectedSong != target.song) SelectSong(target.song,songs);
         SelectChart(target.chart,songs);
     }
-}
-void SongSelectUi::ScrollTree(int delta, const SongLibrary& songs) {
-    const auto& rows = LibraryTreeRows(songs, *this);
-    treeScroll = std::clamp(treeScroll + delta, 0,
-        std::max(0, static_cast<int>(rows.size()) - kLibraryTreeVisibleRows));
 }
 const LibraryChart* SongSelectUi::Selected(const SongLibrary& songs) const {
     if (selectedSong <= 0 ||

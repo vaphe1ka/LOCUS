@@ -85,11 +85,10 @@ int main() {
     // an unbounded number of run records every frame.
     const RunKey firstRunKey{"first-set", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"};
     const RunKey secondRunKey{"other-set", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"};
-    ui.resultScroll = 4;
     ui.ReplaceResults(firstRunKey, {});
     ok &= Check(ui.resultsRevision == 1 && ui.resultKey == firstRunKey &&
-                ui.resultScroll == 0 && ui.results.empty(),
-                "results replacement advances revision and resets history scroll");
+                ui.results.empty(),
+                "results replacement advances revision and replaces history");
     ui.ReplaceResults(secondRunKey, {});
     ok &= Check(ui.resultsRevision == 2 && ui.resultKey == secondRunKey,
                 "same list content for another chart still invalidates results UI");
@@ -397,7 +396,6 @@ int main() {
     ok &= Check(LibraryTreeRows(library, ui).empty(),
                 "unmatched song query yields empty scroll tree");
     ui.search.clear();
-    ui.treeScroll = 0;
 
     ui.MoveTree(-1, library);
     ok &= Check(ui.selectedSong == 1 && ui.selectedChart == 0 &&

@@ -170,3 +170,7 @@ presenter regression checks their row geometry and real pointer activation.
 PLAY compares typed summary/history revisions instead of serializing cache
 keys each frame. Its modifiers overlay uses the shared native modal visibility
 contract, releasing focus even when closed by an external model transition.
+
+Removed PLAY model fields for the retired fixed eight-row browser, slider drag,
+search editing and history scroll. Native viewport geometry owns scrolling;
+the selection model owns only catalog identity, filters and revisions.
