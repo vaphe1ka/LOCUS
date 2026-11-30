@@ -10,6 +10,9 @@
 #include <RmlUi/Core/StyleTypes.h>
 #include "app/rml_ui_text.h"
 #include "app/native_catalog_ui.h"
+#include "app/native_settings_ui.h"
+#include "app/menu_controller.h"
+#include "app/menu_ui.h"
 #include "app/ui_scale.h"
 #include "app/rml_modal_focus.h"
 #include "app/rml_confirmation.h"
@@ -312,31 +315,47 @@ int main(int argc, char** argv) {
             ok &= Check(!locus::app::RmlFocusWithin(modal,context->GetFocusElement()),
                         "closing calibration releases focus before hiding");
         }
-        // Reproduce the runtime-generated binding markup: its buttons
-        // and action labels must both remain visible and the row must
-        // expand to the available right panel width.
-        if (auto* list = settingsDoc->GetElementById("bind-list")) {
-            list->SetInnerRML(
-                "<div class='binding-row' id='test-binding-row'>"
-                "<div class='binding-label'>Pause / Menu</div>"
-                "<button class='binding-key'>"
-                "<span class='button-label'>ESC</span></button></div>");
+        // Exercise the production presenter, not a copied markup fixture.
+        {
+            using namespace locus::app;
+            NativeSettingsUi presenter;
+            GameSettings settings;
+            SettingsUi ui;
+            FrameInput input;
+            MenuEvents events;
+            presenter.Attach(settingsDoc);
+            presenter.BeginFrame(settings,ui,input,events);
+            presenter.Sync();
             context->Update();
-            auto* bindingRow = settingsDoc->GetElementById("test-binding-row");
-            if (bindingRow && right)
-                ok &= Check(bindingRow->GetOffsetWidth() >
-                            right->GetOffsetWidth() * 0.65f,
-                            "SETTINGS binding rows fill the scroll panel");
-            else
-                ok &= Check(false, "SETTINGS dynamic binding row parses");
-            ok &= Check(HasButtonLabels(list),
-                        "SETTINGS generated binding buttons have labels");
-            if (auto* label = settingsDoc->GetElementById("test-binding-row")) {
-                auto* child = label->GetChild(0);
-                ok &= Check(child && child->GetDisplay() == Rml::Style::Display::Block &&
-                            child->GetOffsetWidth() > 30.0f,
-                            "SETTINGS binding name is a block flex item with nonzero width");
-            }
+            auto* list=settingsDoc->GetElementById("bind-list");
+            auto* bindingRow=list ? list->GetChild(0) : nullptr;
+            auto* button=bindingRow ? bindingRow->GetChild(1) : nullptr;
+            ok &= Check(bindingRow && right &&
+                        bindingRow->GetOffsetWidth()>right->GetOffsetWidth()*.65f &&
+                        HasButtonLabels(list),
+                        "production settings rows fill the panel with explicit labels");
+            auto* name=bindingRow ? bindingRow->GetChild(0) : nullptr;
+            ok &= Check(name && name->GetDisplay()==Rml::Style::Display::Block &&
+                        name->GetOffsetWidth()>30.0f,
+                        "production binding name has nonzero block layout");
+            ok &= Check(button && button->Focus(),"binding accepts keyboard focus");
+            ui.capturing=0;
+            presenter.Sync();
+            context->Update();
+            ok &= Check(button && list->GetChild(0)->GetChild(1)==button &&
+                        button->IsClassSet("capturing") &&
+                        context->GetFocusElement()==button,
+                        "capturing a key retains row and focus");
+            settings.keys[0]=KEY_W;
+            ui.capturing=-1;
+            presenter.Sync();
+            context->Update();
+            ok &= Check(button && list->GetChild(0)->GetChild(1)==button &&
+                        !button->IsClassSet("capturing") &&
+                        context->GetFocusElement()==button,
+                        "rebinding updates the existing button rather than rebuilding the list");
+            presenter.EndFrame();
+            presenter.Attach(nullptr);
         }
         if (left && right) {
             ok &= Check(right->GetAbsoluteLeft() > left->GetAbsoluteLeft() &&

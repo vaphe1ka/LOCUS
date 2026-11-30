@@ -22,7 +22,7 @@ int GlobalBindingIndex(int group, int local) {
 
 void NativeSettingsUi::Attach(Rml::ElementDocument* document) noexcept {
     document_ = document;
-    bindingSignature_.clear();
+    lastCapture_=-1;
     textCache_.clear();
     lastPage_ = -1;
     lastGroup_ = -1;
@@ -55,38 +55,47 @@ void NativeSettingsUi::SetText(const char* id, const std::string& value) {
 }
 void NativeSettingsUi::UpdateBindings() {
     if (!document_ || !settings_ || !ui_) return;
-    std::ostringstream html, signature;
-    const int group = ui_->bindingGroup;
-    const int count = SettingsBindingCount(group);
-    signature << group << ':' << ui_->capturing << ':';
-    for (int local = 0; local < count; ++local) {
-        const int index = GlobalBindingIndex(group, local);
-        const bool game = index < kGameActionCount;
-        const std::string name = game
-            ? ActionName(static_cast<GameAction>(index))
-            : ShortcutName(static_cast<ShortcutAction>(index - kGameActionCount));
-        const std::string key = ui_->capturing == index ? "PRESS KEY..."
-            : game ? KeyboardKeyName(settings_->Key(static_cast<GameAction>(index)))
-            : KeyboardChordName(settings_->Shortcut(
-                static_cast<ShortcutAction>(index - kGameActionCount)));
-        signature << index << '/' << key << ';';
-        html << "<div class='binding-row'><div class='binding-label'>"
-             << EscapeRml(name) << "</div><button class='binding-key"
-             << (ui_->capturing == index ? " capturing" : "")
-             << "' data-action='bind' data-index='" << index << "'>"
-             << "<span class='button-label'>" << EscapeRml(key)
-             << "</span></button></div>";
-    }
-    if (signature.str() != bindingSignature_) {
-        if (auto* list = document_->GetElementById("bind-list"))
-            list->SetInnerRML(html.str());
-        bindingSignature_ = signature.str();
-        if (group != lastGroup_) {
-            if (auto* scroll = document_->GetElementById("bind-scroll"))
-                scroll->SetScrollTop(0.0f);
-            lastGroup_ = group;
+    auto* list=document_->GetElementById("bind-list");
+    if (!list) return;
+    const int group=ui_->bindingGroup;
+    const int count=SettingsBindingCount(group);
+    const bool rebuild=group!=lastGroup_;
+    if (rebuild) {
+        std::ostringstream html;
+        for (int local=0;local<count;++local) {
+            const int index=GlobalBindingIndex(group,local);
+            const std::string name=index<kGameActionCount
+                ? ActionName(static_cast<GameAction>(index))
+                : ShortcutName(static_cast<ShortcutAction>(index-kGameActionCount));
+            html << "<div class='binding-row'><div class='binding-label'>"
+                 << EscapeRml(name) << "</div><button class='binding-key'"
+                 << " data-action='bind' data-index='" << index << "'>"
+                 << "<span class='button-label'>...</span></button></div>";
         }
+        list->SetInnerRML(html.str());
+        if (auto* scroll=document_->GetElementById("bind-scroll"))
+            scroll->SetScrollTop(0.0f);
+        lastGroup_=group;
     }
+    // A rebind updates only the affected label and capturing class. Idle
+    // frames do not format key names, allocate markup, or touch the DOM.
+    for (int local=0;local<count;++local) {
+        const int index=GlobalBindingIndex(group,local);
+        const bool game=index<kGameActionCount;
+        const KeyChord chord=game ? KeyChord{settings_->Key(static_cast<GameAction>(index))}
+            : settings_->Shortcut(static_cast<ShortcutAction>(index-kGameActionCount));
+        const bool capturing=ui_->capturing==index;
+        if (!rebuild && chord==bindingSnapshot_[index] &&
+            capturing==(lastCapture_==index)) continue;
+        auto* row=list->GetChild(local);
+        auto* button=row ? row->GetChild(1) : nullptr;
+        if (!button) continue;
+        button->SetClass("capturing",capturing);
+        UpdateRmlText(button,capturing ? "PRESS KEY..." :
+            game ? KeyboardKeyName(chord.key) : KeyboardChordName(chord));
+        bindingSnapshot_[index]=chord;
+    }
+    lastCapture_=ui_->capturing;
 }
 void NativeSettingsUi::Sync() {
     if (!document_ || !settings_ || !ui_) return;

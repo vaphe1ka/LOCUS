@@ -1,11 +1,12 @@
 #pragma once
 
+#include "app/game_settings.h"
+#include <array>
 #include <string>
 #include <unordered_map>
 
 namespace Rml { class ElementDocument; class Event; }
 namespace locus::app {
-struct GameSettings;
 struct SettingsUi;
 struct FrameInput;
 struct MenuEvents;
@@ -30,7 +31,8 @@ private:
     FrameInput* input_ = nullptr;
     MenuEvents* events_ = nullptr;
     std::unordered_map<std::string, std::string> textCache_;
-    std::string bindingSignature_;
+    std::array<KeyChord,kGameActionCount+kShortcutActionCount> bindingSnapshot_{};
+    int lastCapture_=-1;
     int lastPage_ = -1;
     int lastGroup_ = -1;
     bool lastCalibration_ = false;

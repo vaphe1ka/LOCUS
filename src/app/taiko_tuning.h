@@ -93,7 +93,7 @@ inline int TaikoSliderPosition(double value) {
     return static_cast<int>(std::lround(kTaikoSliderScale*value));
 }
 
-enum class TaikoEditKind { Style, Grid, Repeat, Expand, Reset, Weight, Previous, Next };
+enum class TaikoEditKind { Style, Grid, Repeat, Expand, Reset, Weight };
 struct TaikoEdit {
     TaikoEditKind kind;
     int index=0;
@@ -102,16 +102,14 @@ struct TaikoEdit {
 
 struct TaikoTuningView {
     bool expanded=false;
-    int selected=0; // Compact fallback edits one weight at a time.
     void Apply(core::TaikoOptions& options,TaikoEdit edit) {
-        if (edit.kind==TaikoEditKind::Reset) { options={}; selected=0; return; }
+        if (edit.kind==TaikoEditKind::Reset) { options={}; return; }
         if (edit.kind==TaikoEditKind::Style) {
             switch (options.style) {
                 case core::TaikoStyle::Musical: options.style=core::TaikoStyle::Flow; break;
                 case core::TaikoStyle::Flow: options.style=core::TaikoStyle::Classic; break;
                 case core::TaikoStyle::Classic: options.style=core::TaikoStyle::Musical; break;
             }
-            selected=0;
             return;
         }
         if (edit.kind==TaikoEditKind::Grid) {
@@ -131,10 +129,6 @@ struct TaikoTuningView {
                 options.weights.Set(kTaikoControls[edit.index].key,edit.value);
             return;
         }
-        const int count=core::TaikoWeights::count;
-        do {
-            selected=(selected+(edit.kind==TaikoEditKind::Previous ? count-1 : 1))%count;
-        } while (!HasTaikoControl(options.style,selected));
     }
 };
 }

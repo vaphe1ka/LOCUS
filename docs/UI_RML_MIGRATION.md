@@ -115,3 +115,9 @@ implement full OpenType shaping, bidirectional layout or platform IME
 composition/candidate positioning. Physical input and rendering tests on
 Windows remain necessary; valid metadata must never be rejected just because
 a glyph is unavailable.
+
+Settings binding rows are generated only on group changes; rebind/capture
+updates existing buttons and preserves focus. The production presenter is
+linked into the RML layout test rather than duplicating its markup.
+Taiko tuning uses only direct semantic weight edits, with no legacy compact
+selector or separate numeric range for manual fields.
