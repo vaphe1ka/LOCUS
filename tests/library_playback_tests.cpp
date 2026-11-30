@@ -270,9 +270,36 @@ int main() {
             local.SourceRevision()==revision,
             "latest prepared chart commits using the already decoded audio");
         if (state!=app::AsyncLibraryPlay::State::Activated) std::cerr<<error<<'\n';
-        ok &= Check(loader.Request(difficulty,3,ctx,error,false,10) &&
-            loader.Poll(&difficulty,3,ctx,0.0,error,10)==app::AsyncLibraryPlay::State::Pending &&
-            loader.Poll(&difficulty,3,ctx,0.0,error,11)==app::AsyncLibraryPlay::State::Idle,
+        // Replacing audio in place must not silently reuse the old decoder,
+        // even when the file size and timestamp are unchanged.
+        const auto audioStamp=fs::last_write_time(audio,ec);
+        { std::ofstream out(audio,std::ios::binary|std::ios::trunc); out<<"changed wav"; }
+        fs::last_write_time(audio,audioStamp,ec);
+        ok &= Check(!ec && loader.Request(difficulty,3,ctx,error),
+                    "same-path audio replacement fixture");
+        state=app::AsyncLibraryPlay::State::Pending;
+        const auto replacementUntil=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while (state==app::AsyncLibraryPlay::State::Pending &&
+               std::chrono::steady_clock::now()<replacementUntil) {
+            state=loader.Poll(&difficulty,3,ctx,0.0,error);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        const auto replacementSource=local.EncodedSource();
+        ok &= Check(state==app::AsyncLibraryPlay::State::Activated &&
+            replacementSource && replacementSource!=source &&
+            replacementSource->bytes.size()==source->bytes.size() &&
+            replacementSource->bytes!=source->bytes && local.SourceRevision()!=revision,
+            "changed audio bytes force decoder replacement on the same path");
+        fs::remove(audio,ec);
+        ok &= Check(!ec && !app::ActivateLibraryDifficulty(difficulty,ctx,0.0,error) &&
+            local.EncodedSource()==replacementSource && !error.empty(),
+            "missing audio fails without replacing the current decoder");
+        { std::ofstream out(audio,std::ios::binary); out<<"invalid wav"; }
+        fs::last_write_time(audio,audioStamp,ec);
+        ok &= Check(!ec,"restore original fixture");
+        ok &= Check(loader.Request(difficulty,4,ctx,error,false,10) &&
+            loader.Poll(&difficulty,4,ctx,0.0,error,10)==app::AsyncLibraryPlay::State::Pending &&
+            loader.Poll(&difficulty,4,ctx,0.0,error,11)==app::AsyncLibraryPlay::State::Idle,
             "disk mutation cancels a launch even before catalog revision advances");
     }
     backend.duration=3.010;
