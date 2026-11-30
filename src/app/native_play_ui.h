@@ -28,6 +28,8 @@ public:
     void ProcessKeyboard(FrameInput& input);
     void FocusSelectedDifficulty();
     void DragScroll(float x,float y,bool pressed,bool held);
+    struct TreePointerDispatch { bool nativeButtons=true; bool clickOnRelease=false; };
+    TreePointerDispatch RouteTreePointer(float x,float y,bool pressed,bool held,bool released);
     MenuEvents EndFrame() noexcept;
 
 private:
@@ -62,6 +64,9 @@ private:
     std::future<SelectedRateDifficultyCache> ratingWorker_;
     bool ratingPending_=false;
     bool focusSelectedRow_ = false;
+    bool ensureSelectionVisible_ = false;
+    bool treePointerCaptured_ = false, treePointerDragged_ = false;
+    float treePointerX_ = 0.0f, treePointerY_ = 0.0f, treePointerLastY_ = 0.0f;
     bool dragScroll_ = false;
     float dragY_ = 0.0f;
     std::optional<std::uint64_t> lastResultsRevision_;

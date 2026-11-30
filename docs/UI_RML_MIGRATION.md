@@ -197,3 +197,8 @@ Modified ratings are calculated by a single asynchronous worker using a
 copied compact catalog entry and one retained chart payload. Intermediate
 slider requests coalesce; results publish only for the current catalog,
 chart, rate and transform identity. Unmodified ratings remain immediate.
+
+PLAY also supports left-button drag scrolling: a small motion remains a tap,
+a pan captures the gesture through release, and the real native scrollbar
+keeps its own input. Selection visibility is retried after layout when a
+new virtual list initially has stale scroll extents.

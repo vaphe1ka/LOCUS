@@ -364,6 +364,20 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
                     ChartRow(tree,1,0)->IsClassSet("active") &&
                     context->GetFocusElement()==ChartRow(tree,1,0),
                     "pack activation selects and focuses first visible difficulty");
+        auto* treeViewport=document->GetElementById("tree-scroll");
+        if (treeViewport) {
+            const float x=treeViewport->GetAbsoluteLeft()+20;
+            const float y=treeViewport->GetAbsoluteTop()+20;
+            const auto down=presenter.RouteTreePointer(x,y,true,true,false);
+            const auto tap=presenter.RouteTreePointer(x,y,false,false,true);
+            ok &= Check(!down.nativeButtons && !tap.nativeButtons && tap.clickOnRelease,
+                        "library row tap dispatches exactly one delayed native click");
+            presenter.RouteTreePointer(x,y,true,true,false);
+            const auto move=presenter.RouteTreePointer(x,y+30,false,true,false);
+            const auto release=presenter.RouteTreePointer(x,y+30,false,false,true);
+            ok &= Check(!move.nativeButtons && !release.nativeButtons && !release.clickOnRelease,
+                        "dragging the list never activates a chart on release");
+        } else ok &= Check(false,"tree viewport exists for pointer capture");
         presenter.EndFrame();
         presenter.Attach(nullptr);
         document->RemoveEventListener("click",&listener);

@@ -88,6 +88,8 @@ void NativePlayUi::Attach(Rml::ElementDocument* document) noexcept {
     displayedRatingKey_.reset();
     ratingPending_=false;
     focusSelectedRow_=false;
+    ensureSelectionVisible_=false;
+    treePointerCaptured_=treePointerDragged_=false;
     dragScroll_=false;
     lastResultsRevision_.reset();
     treeOffsets_.clear();
@@ -203,9 +205,45 @@ void NativePlayUi::DragScroll(float x,float y,bool pressed,bool held) {
         dragY_=y;
     }
     if (dragScroll_) {
+        focusSelectedRow_=ensureSelectionVisible_=false;
         viewport->SetScrollTop(viewport->GetScrollTop()+dragY_-y);
         dragY_=y;
     }
+}
+
+NativePlayUi::TreePointerDispatch NativePlayUi::RouteTreePointer(
+        float x,float y,bool pressed,bool held,bool released) {
+    auto* viewport=document_?document_->GetElementById("tree-scroll"):nullptr;
+    // The scrollbar keeps its native press/drag behavior; only the list
+    // content delays its click until we can distinguish it from a pan.
+    const bool inside=viewport && x>=viewport->GetAbsoluteLeft() &&
+        x<viewport->GetAbsoluteLeft()+viewport->GetClientWidth() &&
+        y>=viewport->GetAbsoluteTop() &&
+        y<viewport->GetAbsoluteTop()+viewport->GetClientHeight();
+    const bool allowed=viewport && currentUi_ && !currentUi_->modsOpen;
+    if (pressed) {
+        treePointerCaptured_=allowed && inside;
+        treePointerDragged_=false;
+        treePointerX_=x;
+        treePointerY_=treePointerLastY_=y;
+    }
+    if (!treePointerCaptured_) return {};
+    if (!allowed) {
+        if (released || !held) treePointerCaptured_=false;
+        return {false,false};
+    }
+    const float threshold=5.0f*std::max(0.1f,lastDensity_);
+    if (!treePointerDragged_ &&
+        std::hypot(x-treePointerX_,y-treePointerY_)>=threshold)
+        treePointerDragged_=true;
+    if (treePointerDragged_) {
+        focusSelectedRow_=ensureSelectionVisible_=false;
+        viewport->SetScrollTop(viewport->GetScrollTop()+treePointerLastY_-y);
+        treePointerLastY_=y;
+    }
+    const bool click=released && !treePointerDragged_ && inside;
+    if (released || (!held && !pressed)) treePointerCaptured_=false;
+    return {false,click};
 }
 
 void NativePlayUi::ProcessEvent(Rml::Event& event) {
@@ -219,6 +257,7 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
             if (currentUi_->modsOpen) return;
             if (auto* field=dynamic_cast<Rml::ElementFormControlInput*>(target)) {
                 auto& bound=target->GetId()=="library-min"?currentUi_->filter.minimumDifficulty:currentUi_->filter.maximumDifficulty;
+                focusSelectedRow_=false;
                 const bool valid=ParseDifficultyBound(field->GetValue(),bound);
                 field->SetClass("invalid",!valid);
             }
@@ -239,6 +278,7 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
             const auto value = search->GetValue();
             if (value == currentUi_->search) return;
             currentUi_->search = value;
+            focusSelectedRow_=false;
             if (auto* scroll = document_->GetElementById("tree-scroll"))
                 scroll->SetScrollTop(0);
             // The host's post-input Sync processes a whole burst of text
@@ -619,18 +659,22 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
         treeFirst_ = treeEnd_ = static_cast<std::size_t>(-1);
     }
     auto* scroll = document_->GetElementById("tree-scroll");
-    if ((selectionChanged || structureChanged) && scroll && scroll->GetClientHeight() > 0.0f) {
+    if (selectionChanged || structureChanged) ensureSelectionVisible_=hasSelection;
+    if (ensureSelectionVisible_ && scroll && scroll->GetClientHeight()>0.0f) {
         const auto index=ui.treeCache.Find(ui.selectedSong,ui.selectedChart);
         if (index < entries.size()) {
             const float start = treeOffsets_[index];
             const float bottom = treeOffsets_[index+1]-6.0f;
             const float viewportStart = LibraryScrollDp(scroll->GetScrollTop(),lastDensity_);
             const float height = LibraryScrollDp(scroll->GetClientHeight(),lastDensity_);
-            if (start < viewportStart)
-                scroll->SetScrollTop(LibraryScrollPixels(start,lastDensity_));
-            else if (bottom > viewportStart+height)
-                scroll->SetScrollTop(LibraryScrollPixels(bottom-height,lastDensity_));
-        }
+            const float desired=start<viewportStart?start:
+                bottom>viewportStart+height?bottom-height:viewportStart;
+            scroll->SetScrollTop(LibraryScrollPixels(desired,lastDensity_));
+            // The old virtual spacer height may clamp the first request
+            // after a filter/expansion change. Retry after RmlUi layout.
+            const float actual=LibraryScrollDp(scroll->GetScrollTop(),lastDensity_);
+            ensureSelectionVisible_=std::abs(actual-desired)>2.0f;
+        } else ensureSelectionVisible_=false;
     }
     lastSelectedSong_ = ui.selectedSong;
     lastSelectedChart_ = ui.selectedChart;
@@ -716,7 +760,17 @@ void NativePlayUi::ProcessKeyboard(FrameInput& input) {
         // Song/chart rows are selection, not action buttons. Once selected,
         // Enter starts the active difficulty (also after keyboard navigation).
         // An explicit action button, such as Edit, still owns its activation.
-        if (action != "song" && action != "chart") {
+        if (action=="song" || action=="chart") {
+            const int song=focus->GetAttribute<int>("data-song",-1);
+            const int chart=focus->GetAttribute<int>("data-chart",-1);
+            if (song>=0) {
+                if (action=="song" || currentUi_->selectedSong!=song)
+                    currentUi_->SelectSong(song,*currentLibrary_);
+                if (action=="chart" && chart>=0)
+                    currentUi_->SelectChart(chart,*currentLibrary_);
+                focusSelectedRow_=true;
+            }
+        } else {
             if (!pending_.playSelected && !pending_.editSelected &&
                 pending_.viewResultIndex < 0 && !pending_.refresh &&
                 !focus->HasAttribute("disabled")) focus->Click();

@@ -868,13 +868,21 @@ MenuEvents NativeMenuUi::Update(const SongLibrary& library, SongSelectUi& ui,
     const bool modsWereOpen = ui.modsOpen;
     auto* overlay = document_->GetElementById("mods-overlay");
     auto* close = document_->GetElementById("mods-close");
-    // Apply rebuilt history row geometry before hit-testing mouse events.
-    PumpInput(!modsWereOpen, true, false);
-    if (!modsWereOpen) {
-        const auto mouse=GetMousePosition();
-        playPresenter_.DragScroll(mouse.x,mouse.y,IsMouseButtonPressed(MOUSE_BUTTON_RIGHT),
-                                 IsMouseButtonDown(MOUSE_BUTTON_RIGHT));
+    // Resolve real viewport geometry before distinguishing a row tap
+    // from a drag. A delayed tap produces one native click on release.
+    context_->Update();
+    const auto mouse=GetMousePosition();
+    const auto treePointer=playPresenter_.RouteTreePointer(mouse.x,mouse.y,
+        IsMouseButtonPressed(MOUSE_BUTTON_LEFT),IsMouseButtonDown(MOUSE_BUTTON_LEFT),
+        IsMouseButtonReleased(MOUSE_BUTTON_LEFT));
+    DispatchInput(!modsWereOpen,treePointer.nativeButtons,true,false);
+    if (treePointer.clickOnRelease) {
+        context_->ProcessMouseButtonDown(0,Modifiers());
+        context_->ProcessMouseButtonUp(0,Modifiers());
+        input.startPressed=false;
     }
+    playPresenter_.DragScroll(mouse.x,mouse.y,IsMouseButtonPressed(MOUSE_BUTTON_RIGHT),
+                             IsMouseButtonDown(MOUSE_BUTTON_RIGHT));
     if (modsWereOpen) {
         if (!ui.modsOpen) {
             // A pointer dismissal must not activate the now-hidden button
