@@ -21,6 +21,26 @@ namespace locus::app {
 namespace fs = std::filesystem;
 using namespace detail;
 
+namespace {
+bool ManifestMatchesSong(const SongSetManifest& manifest,const LibrarySong& song) {
+    const std::string background=song.backgroundImage.empty()
+        ? std::string() : song.backgroundImage.filename().u8string();
+    return manifest.id==song.id && manifest.title==song.title &&
+        manifest.artist==song.artist && manifest.mapper==song.mapper &&
+        manifest.tags==song.tags && manifest.previewStartMs==song.previewStartMs &&
+        manifest.tempoMap==song.tempoMap && manifest.backgroundFile==background &&
+        manifest.audioFile==song.audioFile.filename().u8string();
+}
+bool ReadCurrentManifest(const LibrarySong& song,SongSetManifest& manifest,std::string& error) {
+    if (!LoadSongSetManifest(song.folder/L"set.locus.json",manifest,error)) return false;
+    if (!ManifestMatchesSong(manifest,song)) {
+        error="Song Set changed on disk; refresh the library.";
+        return false;
+    }
+    return true;
+}
+}
+
 namespace detail {
 // Recheck the authoritative on-disk difficulties under the Song Set lock
 // before publishing new shared BPM/offset. No cached validation may be
@@ -80,6 +100,10 @@ bool SongLibrary::SetSongTempoMap(
     }
     if (!core::ValidTempoMap(markers, error)) return false;
     auto& song = songs_[static_cast<std::size_t>(songIndex)];
+    FolderWriteLock lock;
+    if (!lock.Acquire(song.folder,error)) return false;
+    SongSetManifest manifest;
+    if (!ReadCurrentManifest(song,manifest,error)) return false;
     if (song.tempoMap == markers) {
         error.clear();
         return true;
@@ -88,20 +112,8 @@ bool SongLibrary::SetSongTempoMap(
         core::LoadedChart candidate = *currentDraft;
         if (!ApplySongTiming(candidate,markers,error)) return false;
     }
-    FolderWriteLock lock;
-    if (!lock.Acquire(song.folder, error)) return false;
     if (!SameSongSetFiles(song, error)) return false;
-
-    SongSetManifest manifest;
     const auto file = song.folder / L"set.locus.json";
-    if (!LoadSongSetManifest(file, manifest, error)) return false;
-    const auto diskMap = !manifest.tempoMap.empty()
-        ? manifest.tempoMap
-        : std::vector<core::TempoMarker>{{song.offsetMs, song.bpm}};
-    if (manifest.id != song.id || diskMap != song.tempoMap) {
-        error = "Song Set timing changed on disk; refresh the library.";
-        return false;
-    }
     // Validate one file at a time under the lock. Publish only summaries,
     // after the shared manifest has been durably written.
     struct Adjusted { core::ChartDifficulty rating; std::string revision; };
@@ -154,28 +166,16 @@ bool SongLibrary::SetSongMetadata(
         return false;
     }
     auto& song = songs_[static_cast<std::size_t>(songIndex)];
+    FolderWriteLock lock;
+    if (!lock.Acquire(song.folder,error)) return false;
+    SongSetManifest manifest;
+    if (!ReadCurrentManifest(song,manifest,error)) return false;
     if (song.title == title && song.artist == artist &&
         song.mapper == mapper && song.tags == tags) {
         error.clear();
         return true;
     }
-    FolderWriteLock lock;
-    if (!lock.Acquire(song.folder, error)) return false;
-    SongSetManifest manifest;
     const fs::path path = song.folder / L"set.locus.json";
-    if (!LoadSongSetManifest(path, manifest, error)) return false;
-    const std::string background = song.backgroundImage.empty()
-        ? std::string() : song.backgroundImage.filename().u8string();
-    // Reject stale metadata; never overwrite concurrent timing/art edits.
-    if (manifest.id != song.id || manifest.title != song.title ||
-        manifest.artist != song.artist || manifest.mapper != song.mapper ||
-        manifest.tags != song.tags || manifest.previewStartMs != song.previewStartMs ||
-        manifest.tempoMap != song.tempoMap ||
-        manifest.backgroundFile != background ||
-        manifest.audioFile != song.audioFile.filename().u8string()) {
-        error = "Song Set changed on disk; refresh the library.";
-        return false;
-    }
     manifest.title = title;
     manifest.artist = artist;
     manifest.mapper = mapper;
@@ -200,15 +200,12 @@ bool SongLibrary::SetPreviewStartMs(int songIndex, int timeMs,
         return false;
     }
     auto& song = songs_[static_cast<std::size_t>(songIndex)];
-    if (timeMs == song.previewStartMs) { error.clear(); return true; }
     FolderWriteLock lock;
-    if (!lock.Acquire(song.folder, error)) return false;
+    if (!lock.Acquire(song.folder,error)) return false;
     SongSetManifest manifest;
+    if (!ReadCurrentManifest(song,manifest,error)) return false;
+    if (timeMs == song.previewStartMs) { error.clear(); return true; }
     const fs::path path = song.folder / L"set.locus.json";
-    if (!LoadSongSetManifest(path, manifest, error)) return false;
-    if (manifest.id != song.id) {
-        error = "Song Set changed on disk; refresh the library."; return false;
-    }
     manifest.previewStartMs = timeMs;
     if (!ReplaceSongSetManifest(path, manifest, error)) return false;
     song.previewStartMs = timeMs;
@@ -230,11 +227,7 @@ bool SongLibrary::SetBackgroundImage(int songIndex, const fs::path& source,
     if (!lock.Acquire(song.folder, error)) return false;
     SongSetManifest manifest;
     const fs::path metadataPath = song.folder / L"set.locus.json";
-    if (!LoadSongSetManifest(metadataPath, manifest, error)) return false;
-    if (manifest.id != song.id) {
-        error = "Song Set changed on disk; refresh the library.";
-        return false;
-    }
+    if (!ReadCurrentManifest(song,manifest,error)) return false;
     const std::string oldFile = manifest.backgroundFile;
     fs::path published;
     if (!source.empty()) {
@@ -249,12 +242,15 @@ bool SongLibrary::SetBackgroundImage(int songIndex, const fs::path& source,
             std::to_string(stamp) + extension;
         published = song.folder / fs::u8path(manifest.backgroundFile);
         std::error_code copyError;
-        if (!fs::copy_file(source, published, fs::copy_options::none,
-                           copyError) || copyError ||
-            !ValidateImageAssetFile(published, error)) {
+        // A failed exclusive copy does not establish ownership of its
+        // destination. Never remove an existing file after a collision.
+        if (!fs::copy_file(source,published,fs::copy_options::none,copyError) || copyError) {
+            error="Cannot copy Song Set background: "+copyError.message();
+            return false;
+        }
+        if (!ValidateImageAssetFile(published,error)) {
             std::error_code cleanup;
-            fs::remove(published, cleanup);
-            if (error.empty()) error = "Cannot copy Song Set background.";
+            fs::remove(published,cleanup);
             return false;
         }
     } else manifest.backgroundFile.clear();

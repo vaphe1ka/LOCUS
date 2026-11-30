@@ -633,6 +633,8 @@ int main(int argc,char** argv) {
     ok &= Check(metadata.previewStartMs == 0 &&
                 library.Songs()[0].previewStartMs == 0,
                 "new Song Sets default preview start to time zero");
+    SongLibrary stalePreview(root);
+    ok &= Check(stalePreview.Refresh(note),"independent stale preview fixture");
     ok &= Check(library.SetPreviewStartMs(0, 12500, error) &&
                 library.Songs()[0].previewStartMs == 12500 &&
                 LoadSongSetManifest(
@@ -642,6 +644,14 @@ int main(int argc,char** argv) {
                 Read(easyInstalled) == originalChartBytes &&
                 library.Revision() == 6,
                 "preview timestamp is atomic and does not rewrite chart timing");
+    const auto staleRevision=stalePreview.Revision();
+    ok &= Check(!stalePreview.SetPreviewStartMs(0,0,error) &&
+                !stalePreview.SetPreviewStartMs(0,9000,error) &&
+                !stalePreview.SetSongTempoMap(0,stalePreview.Songs()[0].tempoMap,nullptr,error) &&
+                stalePreview.Revision()==staleRevision &&
+                LoadSongSetManifest(easyInstalled.parent_path()/"set.locus.json",metadata,error) &&
+                metadata.previewStartMs==12500,
+                "stale manifest writes and apparent no-ops cannot overwrite current metadata");
     // A song's BPM/offset are single manifest properties. All difficulties
     // are reprojected in memory by exact note timestamps, and raw installed chart
     // files remain byte-for-byte unchanged (recoverable if migration fails).
@@ -751,6 +761,8 @@ int main(int argc,char** argv) {
     };
     Write(sourceCover, std::string(
         reinterpret_cast<const char*>(imageHeader), sizeof imageHeader));
+    SongLibrary staleArtwork(root);
+    ok &= Check(staleArtwork.Refresh(note),"independent stale artwork fixture");
     ok &= Check(library.SetBackgroundImage(0, sourceCover, error) &&
                 !library.Songs()[0].backgroundImage.empty() &&
                 fs::exists(library.Songs()[0].backgroundImage) &&
@@ -766,6 +778,11 @@ int main(int argc,char** argv) {
                   library.Songs()[0].backgroundImage,
                 "image reference persists across library scan");
     const auto activeArtwork = library.Songs()[0].backgroundImage;
+    ok &= Check(!staleArtwork.SetBackgroundImage(0,{},error) &&
+                fs::exists(activeArtwork) &&
+                LoadSongSetManifest(easyInstalled.parent_path()/"set.locus.json",metadata,error) &&
+                metadata.backgroundFile==activeArtwork.filename().u8string(),
+                "stale artwork clear cannot delete another editor's published file");
     ok &= Check(!library.SetBackgroundImage(0, audio, error) &&
                 library.Songs()[0].backgroundImage == activeArtwork,
                 "invalid image leaves existing artwork unchanged");
