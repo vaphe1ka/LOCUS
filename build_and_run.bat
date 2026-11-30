@@ -224,7 +224,15 @@ if not exist "%VSWHERE%" (
     echo [LOCUS] vswhere missing; Ninja requires Visual Studio C++ Build Tools.
     exit /b 1
 )
-for /f "usebackq delims=" %%V in (`"%VSWHERE%" -latest -products * -version "[17.0,18.0)" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS_INSTALL=%%V"
+rem Invoke vswhere directly: FOR /F command substitution launches another
+rem cmd.exe and can strip quotes around a spaced executable path.
+"%VSWHERE%" -latest -products * -version "[17.0,18.0)" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath > "%LOG_DIR%\vswhere-path.txt" 2> "%LOG_DIR%\vswhere.log"
+if errorlevel 1 (
+    echo [LOCUS] Visual Studio discovery failed.
+    call :show_log "vswhere.log"
+    exit /b 1
+)
+for /f "usebackq delims=" %%V in ("%LOG_DIR%\vswhere-path.txt") do set "VS_INSTALL=%%V"
 if not defined VS_INSTALL (
     echo [LOCUS] Visual Studio 2022 x64 compiler not found.
     exit /b 1
