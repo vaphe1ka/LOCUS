@@ -65,7 +65,7 @@ void NativeResultsUi::Sync() {
     if (!document_ || !grades_ || !history_) return;
     SetText("results-song", selected_ ? selected_->songTitle : chartTitle_);
     SetText("results-chart", selected_ ? selected_->chartTitle : chartTitle_);
-    SetText("results-date", selected_
+    SetText("results-date", selected_ && selected_->completedAtMs>0
         ? FormatRunTimestamp(selected_->completedAtMs) : "");
     const double accuracy=verified_?verified_->accuracyPercent:selected_ ? selected_->accuracyPercent : grades_->AccuracyPercent();
     SetText("results-accuracy", Percent(accuracy));
@@ -119,7 +119,7 @@ void NativeResultsUi::Sync() {
     SetText("results-practice", detail);
     const auto pp=selected_?RunPerformance(*selected_):std::nullopt;
     SetText("results-performance",verified_?timing(verified_->pp,false," PP / SERVER VERIFIED"):
-        pp ? timing(*pp,false," PP (V1 / LOCAL)") : "");
+        pp ? timing(*pp,false," PP (V2 / LOCAL)") : "");
     SetText("results-replay-status",history_->replayNotice);
     if (auto* error=document_->GetElementById("results-replay-status"))
         error->SetProperty("display",history_->replayNotice.empty() ? "none" : "block");

@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <deque>
+#include <future>
 #include <optional>
 #include <string>
 #include <vector>
@@ -55,6 +57,38 @@ private:
 bool CaptureCompletedRun(const RunResultsStore& store,
                          const CompletedRunContext& completion,
                          RunResult& saved, std::string& error);
+
+// Immutable completion input. The replay is moved out of the judge and
+// the optional chart is a snapshot, never a borrowed active editor object.
+struct RunSaveJob {
+    std::uint64_t ticket=0;
+    RunResult record;
+    std::optional<core::ReplayTrace> replay;
+    std::optional<core::Chart> chart;
+    double offsetSeconds=0.0;
+};
+struct RunSaveOutcome {
+    std::uint64_t ticket=0;
+    std::optional<RunResult> saved;
+    std::string error;
+};
+
+// One writer, bounded FIFO. The main thread only submits and polls.
+// Normal shutdown drains accepted attempts rather than cancelling writes.
+class AsyncRunWriter {
+public:
+    explicit AsyncRunWriter(const RunResultsStore& store) : store_(store) {}
+    ~AsyncRunWriter();
+    bool Submit(RunSaveJob job,std::string& error);
+    std::optional<RunSaveOutcome> Poll();
+    void Finish();
+private:
+    static RunSaveOutcome Execute(const RunResultsStore& store,RunSaveJob job);
+    RunResultsStore store_;
+    std::deque<RunSaveJob> pending_;
+    std::future<RunSaveOutcome> worker_;
+    std::uint64_t runningTicket_=0;
+};
 
 std::string FormatRunMods(const RunResult& result);
 std::string FormatRunTimestamp(std::int64_t unixMs);

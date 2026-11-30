@@ -12,6 +12,7 @@
 #include <ctime>
 #include <fstream>
 #include <iomanip>
+#include <iostream>
 #include <limits>
 #include <sstream>
 #include <system_error>
@@ -161,6 +162,79 @@ bool CaptureCompletedRun(const RunResultsStore& store,
     if (!record || !store.Save(*record,error,completion.replay)) return false;
     saved=std::move(*record);
     return true;
+}
+
+AsyncRunWriter::~AsyncRunWriter() {
+    try { Finish(); } catch (...) {}
+}
+
+bool AsyncRunWriter::Submit(RunSaveJob job,std::string& error) {
+    if (pending_.size()+(worker_.valid()?1:0)>=16) {
+        error="Result writer is busy; storage backlog is full.";
+        return false;
+    }
+    try {
+        if (!job.record.completedAtMs) job.record.completedAtMs=ClockMs();
+        pending_.push_back(std::move(job));
+        error.clear();
+        return true;
+    } catch (const std::exception& e) { error=e.what(); return false; }
+}
+
+RunSaveOutcome AsyncRunWriter::Execute(const RunResultsStore& store,RunSaveJob job) {
+    RunSaveOutcome outcome;
+    outcome.ticket=job.ticket;
+    try {
+        auto& record=job.record;
+        if (job.chart) {
+            try {
+                auto difficulty=core::CalculatePerformanceDifficulty(*job.chart,job.offsetSeconds,
+                    static_cast<int>(std::lround(record.practiceRate*100)),record.modFlags,record.modSeed);
+                if (difficulty && difficulty->keyPresses==static_cast<std::size_t>(record.notesJudged))
+                    record.performanceDifficulty=std::move(difficulty);
+            } catch (...) {
+                // A failed optional PP computation must not lose the attempt.
+            }
+        }
+        if (store.Save(record,outcome.error,job.replay?&*job.replay:nullptr))
+            outcome.saved=std::move(record);
+    } catch (const std::exception& e) { outcome.error=e.what(); }
+    catch (...) { outcome.error="Unexpected result writer failure."; }
+    return outcome;
+}
+
+std::optional<RunSaveOutcome> AsyncRunWriter::Poll() {
+    if (worker_.valid()) {
+        if (worker_.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return {};
+        try { return worker_.get(); }
+        catch (...) { return RunSaveOutcome{runningTicket_,{},"Result worker failed."}; }
+    }
+    if (pending_.empty()) return {};
+    auto job=std::move(pending_.front());
+    pending_.pop_front();
+    runningTicket_=job.ticket;
+    try {
+        worker_=std::async(std::launch::async,[store=store_,job=std::move(job)]() mutable {
+            return Execute(store,std::move(job));
+        });
+    } catch (...) { return RunSaveOutcome{runningTicket_,{},"Cannot start result writer."}; }
+    return {};
+}
+
+void AsyncRunWriter::Finish() {
+    const auto report=[](const RunSaveOutcome& outcome) {
+        if (!outcome.saved)
+            std::cerr<<"RESULT_NOT_SAVED "<<outcome.error<<'\\n';
+    };
+    if (worker_.valid()) {
+        try { report(worker_.get()); }
+        catch (...) { std::cerr<<"RESULT_WRITER_FAILED\\n"; }
+    }
+    while (!pending_.empty()) {
+        auto job=std::move(pending_.front());
+        pending_.pop_front();
+        report(Execute(store_,std::move(job)));
+    }
 }
 
 std::string FormatRunCombo(const RunResult& result) {

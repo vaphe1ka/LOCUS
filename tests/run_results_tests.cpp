@@ -433,6 +433,41 @@ int main(int argc, char** argv) {
                     locus::app::RunPerformance(saved.front())==locus::app::RunPerformance(rated),
                     "difficulty inputs and derived PP round trip");
     }
+    {
+        locus::app::AsyncRunWriter writer(store);
+        auto record=first;
+        record.songSetId="async-result-set";
+        record.id.clear();
+        record.performanceDifficulty.reset();
+        record.grades={2,0,0,0};
+        record.notesJudged=2;
+        record.statistics.reset();
+        record.completedAtMs=0;
+        locus::core::Chart chart;
+        chart.turns={{2,locus::core::Heading::Up,1000},{4,locus::core::Heading::Right,2000}};
+        locus::core::TurnJudge judge(chart);
+        judge.BeginReplayCapture();
+        judge.PressHeading(locus::core::Heading::Up,1.0);
+        judge.PressHeading(locus::core::Heading::Right,2.0);
+        auto replay=judge.TakeCompletedReplay();
+        ok &= Check(writer.Submit({41,record,std::move(replay),chart,0.0},error),
+                    "async writer accepts immutable completed attempt");
+        record.chartTitle="Second attempt";
+        ok &= Check(writer.Submit({42,record,{},chart,0.0},error),
+                    "async writer retains FIFO rather than dropping a completion");
+        std::optional<locus::app::RunSaveOutcome> outcome;
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while (!outcome && std::chrono::steady_clock::now()<deadline) {
+            outcome=writer.Poll();
+            if (!outcome) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        ok &= Check(outcome && outcome->ticket==41 && outcome->saved &&
+                    outcome->saved->hasReplay && outcome->saved->performanceDifficulty &&
+                    outcome->saved->completedAtMs>0,"worker computes PP and commits replay before publishing");
+        writer.Finish();
+        const auto records=store.Load({record.songSetId,record.difficultyId},error);
+        ok &= Check(records.size()==2 && error.empty(),"normal shutdown drains every accepted completion");
+    }
     // The JSON history stays small: replay payloads live in sidecars.
     fs::remove_all(root, ec);
     return ok ? 0 : 1;

@@ -357,6 +357,7 @@ int main(int argc, char** argv) try {
     const locus::app::RunResultsStore resultsStore(userData / L"Results",localPlayer.id);
     locus::app::AsyncResultHistory historyReader(userData / L"Results",localPlayer.id);
     locus::app::AsyncPlayerSummary playerSummary(resultsStore);
+    locus::app::AsyncRunWriter resultWriter(resultsStore);
     // Online is explicitly enabled by the operator/developer. No default
     // public endpoint, and no network worker for an offline installation.
     // Construct before the account worker: even exceptional teardown
@@ -396,6 +397,8 @@ int main(int argc, char** argv) try {
     std::optional<locus::app::RunResult> displayedResult;
     std::optional<locus::app::RunResult> replaySource; // spectator is never a new attempt
     bool historicalResult = false;
+    std::uint64_t nextSaveTicket=0;
+    std::optional<std::uint64_t> displayedSaveTicket;
     // Cached on result selection, not searched across the library per frame.
     // Historical scores identify their own Song Set, never the most recently
     // played chart (which may be an entirely different song).
@@ -410,6 +413,22 @@ int main(int argc, char** argv) try {
     };
 
     while (state.running) {
+        if (auto outcome=resultWriter.Poll()) {
+            if (outcome->saved) {
+                playerSummary.Invalidate();
+                libraryUi.resultKey={};
+            } else {
+                libraryUi.notice="RESULT NOT SAVED: "+outcome->error;
+                std::cerr<<libraryUi.notice<<'\\n';
+            }
+            if (displayedSaveTicket==outcome->ticket && state.screen==Screen::Results && !historicalResult) {
+                displayedSaveTicket.reset();
+                if (outcome->saved) {
+                    displayedResult=std::move(*outcome->saved);
+                    libraryUi.replayNotice=displayedResult->hasReplay?"":"RESULT SAVED / REPLAY NOT AVAILABLE";
+                } else libraryUi.replayNotice=libraryUi.notice;
+            }
+        }
         settingsRuntime.PollAudioOutput();
         if (editorSet.PollImport()) libraryRefresh.Request(library,menuStatus);
         if(state.screen==Screen::Editor||editorPublication.Active())editorPublication.Tick(onlineAccount.get());
@@ -593,6 +612,7 @@ int main(int argc, char** argv) try {
             displayedResultBackgroundPath = locus::app::BackgroundForSavedResult(
                 library.Songs(), *displayedResult);
             historicalResult = true;
+            displayedSaveTicket.reset();
             libraryUi.replayNotice.clear();
             input.requestedScreen = Screen::Results;
             input.startPressed = false;
@@ -826,6 +846,7 @@ int main(int argc, char** argv) try {
             if (state.screen == Screen::Play) {
                 if (!replaySource) gameSession.ClearReplay();
                 libraryUi.replayNotice.clear();
+                displayedSaveTicket.reset();
                 displayedResult.reset();
                 displayedResultBackgroundPath.clear();
                 historicalResult = false;
@@ -836,6 +857,7 @@ int main(int argc, char** argv) try {
                 replaySource.reset();
             } else if (previousScreen == Screen::Results &&
                        state.screen != Screen::Results) {
+                displayedSaveTicket.reset();
                 displayedResult.reset();
                 displayedResultBackgroundPath.clear();
                 historicalResult = false;
@@ -994,37 +1016,31 @@ int main(int argc, char** argv) try {
                     gameSession.VariablePracticeRate(), judge.Statistics(),
                     judge.CompletedReplay(), gameSession.IsReplay(), judge.Mods(), judge.ModSeed()
                 };
-                if (!completion.editorTest && !completion.launchedFromEditor &&
-                    !completion.spectator && !completion.variablePracticeRate &&
-                    completion.key.songSetId!="builtin-demo" && !judge.Failed()) {
-                    try {
-                        completion.performanceDifficulty=locus::core::CalculatePerformanceDifficulty(
-                            activeChart,scoredTransport.offsetSeconds,
-                            static_cast<int>(std::lround(scoredTransport.practiceSpeed*100.0)),
-                            judge.Mods(),judge.ModSeed());
-                        if (completion.performanceDifficulty &&
-                            completion.performanceDifficulty->keyPresses!=completion.scorableCount)
-                            completion.performanceDifficulty.reset();
-                    } catch (const std::exception& e) {
-                        std::cerr<<"PERFORMANCE_UNAVAILABLE "<<e.what()<<'\n';
-                    }
-                }
-                locus::app::RunResult record;
                 std::string error;
-                if (locus::app::CaptureCompletedRun(
-                        resultsStore, completion, record, error)) {
-                    if (!record.hasReplay) {
-                        libraryUi.notice = "RESULT SAVED / REPLAY NOT AVAILABLE";
-                        std::cerr << libraryUi.notice << '\n';
+                try {
+                    if (auto record=locus::app::BuildCompletedRun(completion,error)) {
+                        locus::app::RunSaveJob job;
+                        job.ticket=++nextSaveTicket;
+                        job.record=*record;
+                        job.replay=judge.TakeCompletedReplay();
+                        if (!completion.variablePracticeRate &&
+                            completion.key.songSetId!="builtin-demo" && !judge.Failed()) {
+                            job.chart=activeChart;
+                            job.offsetSeconds=scoredTransport.offsetSeconds;
+                        }
+                        displayedResult=std::move(*record); // immediate grades/telemetry
+                        displayedResultBackgroundPath=playedBackgroundPath;
+                        historicalResult=false;
+                        if (resultWriter.Submit(std::move(job),error)) {
+                            displayedSaveTicket=nextSaveTicket;
+                            libraryUi.replayNotice="SAVING RESULT...";
+                        }
                     }
-                    playerSummary.Invalidate();
-                    displayedResult = record;
-                    displayedResultBackgroundPath = playedBackgroundPath;
-                    historicalResult = false;
-                    libraryUi.resultKey = {}; // Reload history on return.
-                } else if (!error.empty()) {
-                    libraryUi.notice = "RESULT NOT SAVED: " + error;
-                    std::cerr << libraryUi.notice << '\n';
+                } catch (const std::exception& e) { error=e.what(); }
+                if (!error.empty()) {
+                    libraryUi.notice="RESULT NOT SAVED: "+error;
+                    libraryUi.replayNotice=libraryUi.notice;
+                    std::cerr<<libraryUi.notice<<'\\n';
                 }
             }
         } else if (state.screen == Screen::Results && !historicalResult) {
@@ -1163,6 +1179,7 @@ int main(int argc, char** argv) try {
         onlineRun.Release();
     }
     onlineAccount.reset(); // Cancel and join before destroying the UI/window.
+    resultWriter.Finish(); // Accepted completions are durable before normal exit.
     playerSummary.CancelAndJoin();
     historyReader.CancelAndJoin(); // Both readers finish before teardown.
     libraryRefresh.CancelAndJoin(); // No worker survives application teardown.
