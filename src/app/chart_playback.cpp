@@ -2,16 +2,18 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace locus::app {
 
 void ChartPlayback::Configure(
     double bpm, double offsetSeconds,
-    const std::vector<core::TempoMarker>& map, int ticksPerBeat) noexcept {
+    const std::vector<core::TempoMarker>& map, int ticksPerBeat) {
+    auto prepared=map; // Allocate before mutating the live transport.
     Stop();
     bpm_ = bpm * ticksPerBeat;
     offsetSeconds_ = offsetSeconds;
-    tempoMap_ = map;
+    tempoMap_ = std::move(prepared);
     ticksPerBeat_ = ticksPerBeat;
 }
 

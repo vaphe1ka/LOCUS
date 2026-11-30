@@ -1,3 +1,5 @@
+#include "core/chart_difficulty.h"
+#include "core/performance.h"
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
@@ -715,7 +717,7 @@ int main(int argc, char** argv) {
         entry.revisionId="10000000-0000-0000-0000-000000000001";
         entry.title="<button data-action='online-download'>曲 & тест</button>";
         entry.artist="Artist";entry.difficulty="Hard";
-        entry.stars=3.25;entry.ranked=true;entry.difficultyVersion=4;entry.keyPresses=123;entry.audioDurationMs=3000;
+        entry.stars=3.25;entry.ranked=true;entry.difficultyVersion=locus::core::kChartDifficultyVersion;entry.keyPresses=123;entry.audioDurationMs=3000;
         page->items.push_back(entry);page->next=entry.revisionId;
         account::CatalogView catalog;
         catalog.phase=P::Succeeded;catalog.playerId="player-a";catalog.page=page;catalog.revision=7;
@@ -730,7 +732,7 @@ int main(int argc, char** argv) {
             account::RankingView rv;
             rv.phase=P::Succeeded;rv.playerId="player-a";rv.revision=1;
             auto data=std::make_shared<online::RankingPage>();
-            data->rankingVersion=data->performanceVersion=1;data->refreshedAt="2026-11-29T10:00:00Z";
+            data->rankingVersion=1;data->performanceVersion=locus::core::kPerformanceVersion;data->refreshedAt="2026-11-29T10:00:00Z";
             const std::string target="20000000-0000-0000-0000-000000000001";
             data->items.push_back({target,"Beta",39.5,2});rv.page=data;
             presenter.Sync(session,catalog,fetch,{}, {}, {}, {},{}, {},rv);
@@ -774,7 +776,7 @@ int main(int argc, char** argv) {
                 account::LeaderboardView view;
                 view.phase=P::Succeeded;view.playerId="player-a";view.revisionId=entry.revisionId;view.revision=1;
                 auto scores=std::make_shared<online::LeaderboardPage>();
-                scores->revisionId=entry.revisionId;scores->performanceVersion=1;
+                scores->revisionId=entry.revisionId;scores->performanceVersion=locus::core::kPerformanceVersion;
                 const std::string target="20000000-0000-0000-0000-000000000001";
                 scores->items.push_back({"attempt",target,"<b>Player</b>",12.5,99,10,100,0});
                 view.page=scores;presenter.Sync(session,catalog,fetch,{}, {}, {}, {},view);
@@ -795,7 +797,7 @@ int main(int argc, char** argv) {
                     pv.phase=P::Succeeded;pv.playerId="player-a";pv.targetId=target;pv.revision=1;
                     auto data=std::make_shared<online::PublicProfile>();
                     data->id=target;data->displayName="Beta";data->createdAt="2026-01-01T00:00:00Z";
-                    data->performanceVersion=1;data->rankedRevisions=1;
+                    data->performanceVersion=locus::core::kPerformanceVersion;data->rankedRevisions=1;
                     data->items.push_back({"attempt",entry.revisionId,"Song","Artist","Hard",12.5,99,10,100,0});
                     pv.profile=data;presenter.Sync(session,catalog,fetch,{}, {}, {}, {},view,pv);
                     auto* profileRows=onlineDoc->GetElementById("online-profile-rows");

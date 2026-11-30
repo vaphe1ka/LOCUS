@@ -27,7 +27,7 @@ public:
 
     void Configure(double bpm, double offsetSeconds,
                    const std::vector<core::TempoMarker>& map = {},
-                   int ticksPerBeat = 1) noexcept;
+                   int ticksPerBeat = 1);
     void Start(double monotonicSeconds);
     // Seek the audio clock; the caller owns any scoring reconstruction.
     bool StartAtAudioSeconds(double audioSeconds, double monotonicSeconds);
