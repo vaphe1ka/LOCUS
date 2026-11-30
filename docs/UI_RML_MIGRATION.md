@@ -152,3 +152,9 @@ SET tempo presentation borrows the authoritative tempo map (stack fallback for
 an implicit marker), caches formatted values, and retains existing input rows.
 Rejected edits are restored after blur even if the authoritative map did not
 change; focused native text remains untouched.
+
+Removed unused raylib menu widgets, text buffer, focus chain, animation
+tracks, editor glyph drawing and obsolete quit/editor modal hitboxes.
+The specialized Listen and gameplay pause controls retain their existing
+visual styles. Confirmation pointer tests now exercise actual RmlUi event
+routing in five viewport sizes (including portrait and high DPI).

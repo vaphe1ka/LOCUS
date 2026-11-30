@@ -988,6 +988,22 @@ int main(int argc, char** argv) {
         auto* approve = globalDoc->GetElementById("confirmation-approve");
         ok &= Check(global.Sync(quit) && !global.Sync(quit),
             "unchanged confirmation does not invalidate layout");
+        // Real RmlUi pointer dispatch, not a duplicate virtual hitbox table.
+        struct ConfirmClickListener final : Rml::EventListener {
+            locus::app::RmlConfirmation& host;
+            explicit ConfirmClickListener(locus::app::RmlConfirmation& h):host(h){}
+            void ProcessEvent(Rml::Event& event) override { host.Click(event.GetTargetElement()); }
+        } clickListener(global);
+        globalDoc->AddEventListener("click",&clickListener);
+        const auto clickAt=[&](int x,int y) {
+            context->ProcessMouseMove(x,y,0);
+            context->ProcessMouseButtonDown(0,0);
+            context->ProcessMouseButtonUp(0,0);
+        };
+        const auto clickCenter=[&](Rml::Element* element) {
+            if(element) clickAt(static_cast<int>(element->GetAbsoluteLeft()+element->GetOffsetWidth()*.5f),
+                static_cast<int>(element->GetAbsoluteTop()+element->GetOffsetHeight()*.5f));
+        };
         for (const auto& size : std::array<Rml::Vector2i,5>{{{800,450},{1920,810},{900,1200},{640,400},{1536,960}}}) {
             context->SetDimensions(size);
             context->SetDensityIndependentPixelRatio(locus::app::NativeUiDensity(size.x,size.y,size.x==900?2.0f:1.0f));
@@ -998,7 +1014,20 @@ int main(int argc, char** argv) {
                 panel->GetAbsoluteTop()+panel->GetOffsetHeight()<=size.y+1 &&
                 save && cancel && approve && LabelCentered(save) && LabelCentered(cancel) && LabelCentered(approve),
                 "global confirmation fits viewport with all three actions");
+            clickCenter(save);
+            ok &= Check(global.TakeChoice()==locus::app::ConfirmationChoice::Save,
+                "physical pointer activates native save in measured viewport");
+            clickCenter(approve);
+            ok &= Check(global.TakeChoice()==locus::app::ConfirmationChoice::Approve,
+                "physical pointer activates native approve in measured viewport");
+            clickCenter(cancel);
+            ok &= Check(global.TakeChoice()==locus::app::ConfirmationChoice::Cancel,
+                "physical pointer activates native cancel in measured viewport");
+            clickAt(1,1);
+            ok &= Check(global.TakeChoice()==locus::app::ConfirmationChoice::None,
+                "outside pointer cannot confirm or save");
         }
+        globalDoc->RemoveEventListener("click",&clickListener);
         global.FocusCancelIfOutside();
         ok &= Check(context->GetFocusElement()==cancel,"confirmation defaults to cancel");
         global.Click(skinDoc);

@@ -183,10 +183,7 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
                                     UiButtonVariant variant) {
                 // Hover styling only; hitboxes do not move.
                 const bool hover = CheckCollisionPointRec(pointer,bounds);
-                UiMotionFrame appearance{};
-                appearance.hover = hover ? 1.0f : 0.0f;
-                DrawUiThemedButton(font,bounds,caption,variant,{},appearance,
-                                   theme,19.0f);
+                DrawUiThemedButton(font,bounds,caption,variant,hover,theme,19.0f);
             };
             button(kPlayResumeButton,"Resume",UiButtonVariant::Blue);
             button(kPlayRetryButton,"Retry",UiButtonVariant::Neutral);

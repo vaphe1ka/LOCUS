@@ -1,8 +1,5 @@
 #include "app/ui_button.h"
-#include "app/ui_focus.h"
-#include "app/ui_motion.h"
 #include "app/ui_theme.h"
-#include "app/ui_widgets.h"
 #include "app/viewport.h"
 #include "app/play_modal_layout.h"
 #include "app/screen_flow.h"
@@ -182,78 +179,13 @@ int main() {
                 UiRoundness({0, 0, 160, 0}, theme.buttonRadiusPx) == 0.0f,
                 "pixel radii are independent of screen layout");
 
-    const auto primary = ApprovedButtonStyle(UiButtonVariant::Rose);
-    const auto editor = ApprovedButtonStyle(UiButtonVariant::Blue);
-    ok &= Check(primary.fill.r == theme.rose.r &&
-                primary.text.r == theme.onAccent.r &&
-                editor.fill.b == theme.softBlue.b,
-                "semantic button variants have consistent contrast");
-
-    const auto cool = ApprovedButtonStyle(UiButtonVariant::Cool);
-    const auto warm = ApprovedButtonStyle(UiButtonVariant::Warm);
-    const auto exitStyle = ApprovedButtonStyle(UiButtonVariant::Quiet);
-    ok &= Check(cool.fill.b > theme.surface.b &&
-                warm.fill.r > theme.surface.r &&
-                warm.fill.b > theme.surface.b &&
-                cool.selectedFill.b > cool.fill.b &&
-                warm.selectedFill.b > warm.fill.b &&
-                exitStyle.fill.a == 255 &&
-                exitStyle.stroke.a > 0 &&
-                exitStyle.text.r == theme.foreground.r,
-                "Home secondary actions and Exit have visible chrome");
-
-    UiMotionState animated;
-    animated.Update({true, false, false, false, false}, 10.0);
-    ok &= Check(Near(animated.Frame(10.0).hover, 0.0f) &&
-                animated.Frame(10.065).hover > 0.45f &&
-                animated.Frame(10.2).hover == 1.0f,
-                "hover easing uses wall-clock time and reaches target");
-    animated.Update({true, true, true, false, false}, 10.2);
-    ok &= Check(animated.Frame(10.24).press > 0.45f &&
-                animated.Frame(10.38).focus == 1.0f,
-                "press and keyboard focus animate independently");
-    animated.Update({false, false, false, false, true}, 10.4, true);
-    ok &= Check(animated.Frame(10.4).hover == 0.0f &&
-                animated.Frame(10.4).press == 0.0f &&
-                animated.Frame(10.4).focus == 0.0f,
-                "disabled or reduced-motion states are immediate");
-
-    UiDialogMotion dialog;
-    dialog.SetOpen(true, 20.0);
-    ok &= Check(dialog.Opacity(20.0) == 0.0f &&
-                dialog.Opacity(20.20) == 1.0f &&
-                dialog.OffsetY(20.20) == 0.0f,
-                "modal entrance is a presentation-only transition");
-    dialog.SetOpen(false, 20.20);
-    ok &= Check(Near(dialog.Opacity(20.34), 0.0f),
-                "modal exit reaches invisible state");
-    dialog.SetOpen(true, 21.0, true);
-    ok &= Check(dialog.Opacity(21.0) == 1.0f,
-                "reduced-motion modal is immediately visible");
-
-    UiFocusChain focus;
-    focus.Begin();
-    ok &= Check(focus.Add(10, {0, 0, 100, 40}) &&
-                focus.Add(20, {0, 50, 100, 40}, true) &&
-                focus.Add(30, {0, 100, 100, 40}) &&
-                !focus.Add(10, {0, 0, 100, 40}),
-                "stable focus IDs reject duplicates");
-    ok &= Check(focus.Move() && focus.Focused() == 10 &&
-                focus.Move() && focus.Focused() == 30 &&
-                focus.Move() && focus.Focused() == 10 &&
-                focus.Move(true) && focus.Focused() == 30,
-                "keyboard traversal wraps and skips disabled entries");
-    ok &= Check(!focus.Focus(20) &&
-                focus.Activate().has_value() &&
-                *focus.Activate() == 30 &&
-                UiPointerHit({0, 0, 100, 40}, {99, 39}) &&
-                !UiPointerHit({0, 0, 100, 40}, {100, 39}),
-                "keyboard activation and pointer hitboxes use fixed geometry");
-    focus.Begin();
-    focus.Add(10, {0, 0, 100, 40}, true);
-    focus.Validate();
-    ok &= Check(focus.Focused() == -1 && !focus.Activate().has_value(),
-                "focus clears when its element becomes disabled");
+    const auto resume=ApprovedButtonStyle(UiButtonVariant::Blue);
+    const auto retry=ApprovedButtonStyle(UiButtonVariant::Neutral);
+    const auto leave=ApprovedButtonStyle(UiButtonVariant::Quiet);
+    ok &= Check(resume.fill.b==theme.softBlue.b && resume.text.r==theme.onAccent.r &&
+                retry.fill.r==theme.surface.r && leave.stroke.a>0 &&
+                leave.text.r==theme.foreground.r,
+                "live pause overlay retains distinct button contrast");
 
     // Measurement is injected so Unicode clipping is verified headlessly.
     const auto monospaceWidth = [](const std::string& value) {
@@ -265,24 +197,6 @@ int main() {
                 UiFitText("short", 60.0f, monospaceWidth) == "short" &&
                 UiFitText("abcdef", 20.0f, monospaceWidth).empty(),
                 "menu text fits actual glyph width and preserves UTF-8");
-    UiTextBuffer input;
-    input.maxCodepoints = 3;
-    ok &= Check(input.Append("A") && input.Append("\xD0\xB1") &&
-                input.Append("\xD1\x8F") &&
-                !input.Append("z") && locus::core::utf8::Count(input.text) == 3,
-                "text model respects Unicode code-point limit");
-    input.Backspace();
-    ok &= Check(locus::core::utf8::Count(input.text) == 2 &&
-                locus::core::utf8::Valid(input.text),
-                "backspace never splits UTF-8 scalar");
-    ok &= Check(Near(UiSliderFraction(50, 0, 100), 0.5f) &&
-                UiSliderFraction(0, 10, 10) == 0.0f &&
-                Near(UiSliderFromPointer({10, 0, 200, 30},
-                         {160, 12}, 0, 100, 10), 80.0f) &&
-                UiSliderFromPointer({10, 0, 200, 30},
-                    {999, 12}, 0, 100, 10) == 100,
-                "slider mapping clamps and quantizes without moving hit area");
-
-    if (ok) std::cout << "UI_FOUNDATION_PASS theme motion focus text sliders\n";
+    if (ok) std::cout << "UI_FOUNDATION_PASS viewport pause theme text\n";
     return ok ? 0 : 1;
 }
