@@ -91,6 +91,7 @@ public:
     void SyncConfirmation(const ConfirmationView& view);
     ConfirmationChoice UpdateConfirmation(const ConfirmationView& view);
     void RenderConfirmation();
+    std::optional<TaikoEdit> TakeTaikoEdit() { return confirmation_.TakeTaikoEdit(); }
 
 private:
     enum class Page { None, Home, Play, Settings, Editor, Results, Skin, Profile, Online };

@@ -2,7 +2,7 @@
 
 #include "app/chart_editor_ui.h"
 #include "app/music_picker.h"
-#include "core/osu_taiko.h"
+#include "app/taiko_tuning.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -27,6 +27,7 @@ struct EditorSetRequest {
     int previewMs = 0;
     std::vector<std::filesystem::path> importPaths;
     core::TaikoOptions taiko;
+    TaikoTuningView tuning;
 };
 bool EditorSetNeedsConfirmation(const EditorSetRequest& request) noexcept;
 // Parse a whole-millisecond Song Set preview position without touching the chart.
@@ -83,9 +84,8 @@ public:
     const EditorSetRequest* Pending() const noexcept {
         return pending_ ? &*pending_ : nullptr;
     }
-    void Confirm(bool approve, bool cancel, bool alternate = false);
-    void ToggleTaikoGrid();
-    void ToggleTaikoVariation();
+    void Confirm(bool approve, bool cancel);
+    void EditTaiko(TaikoEdit edit);
     void CancelPending() noexcept { pending_.reset(); }
 
 private:
@@ -106,6 +106,7 @@ private:
     EditorSetContext ctx_;
     EditorSetPickers pickers_;
     std::optional<EditorSetRequest> pending_;
+    core::TaikoOptions lastTaiko_;
     PublishAction publishAction_;
     std::string publicationStatus_,publicationButton_="PUBLISH";
     bool publicationEnabled_=false;

@@ -205,7 +205,7 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& 
     if (!asset(first.audioFile,kMaxPackageAssetBytes,bytes) ||
         !Write(stage.path/manifest.audioFile,bytes,error)) return false;
     core::TaikoAudio audio;
-    if (options.style==core::TaikoStyle::Musical) {
+    if (options.UsesAudio()) {
         std::int64_t last=0;
         for (const auto& map:maps) last=std::max(last,map.notes.back().timeMs);
         audio=AnalyzeTaikoAudio(bytes,core::DetectMusicFileType(fs::u8path(manifest.audioFile).extension().wstring()),last);
@@ -239,7 +239,8 @@ bool SongLibrary::ImportOsuSet(const fs::path& source,const core::TaikoOptions& 
     for (const auto& map:maps) {
         core::LoadedChart chart;
         if (!core::ConvertOsuTaiko(map,options,chart,error,audio,guide)) return false;
-        if (&map==&maps.front() && maps.size()>1 && options.style!=core::TaikoStyle::Classic) {
+        if (&map==&maps.front() && maps.size()>1 && options.style!=core::TaikoStyle::Classic &&
+            options.weights.Percent(core::TaikoWeight::Guide)>0) {
             guide.reserve(map.notes.size());
             for (std::size_t i=0;i<map.notes.size();++i)
                 guide.push_back({map.notes[i],chart.route.turns[i].direction});

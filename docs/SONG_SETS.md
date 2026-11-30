@@ -184,7 +184,30 @@ required.
 In Song Setup choose **IMPORT**, select native mode-1 `.osu` or `.osz` files,
 and choose the conversion settings once for the batch. Click each setting or
 press **S** (style), **G** (grid), **R** (motif repeats), then **Y** to import.
-**N / Esc** cancels.
+**N / Esc** cancels. The editor remembers the last accepted configuration for
+the next batch in the same session. Cancel discards edits to that configuration.
+
+**Adjust weights** opens the following Musical controls. Each slider ranges from
+0% to 200% in five-point steps. 100% gives the default influence. Gesture weights
+express preferences. A gesture can still win when it fits the rhythm especially
+well. Zero diagonal accents gives a single-key chart. Zero mid-phrase gesture
+changes keeps each phrase on one gesture. Flow shows the controls it uses.
+Classic uses its fixed cycle and grouping pulse.
+
+| Group | Adjustable influences |
+| --- | --- |
+| Gesture preferences | Streams, pendulums, echoes and doublets, anchors, contours, gradual turns, two drum voices |
+| Accent sources | Diagonals, strong taiko hits, audio attacks, metrical accents, audio texture |
+| Hand comfort | Overall comfort, fast finger reuse, chord coordination, recovery, hand alternation, four-key balance |
+| Route readability | Repeated directions, immediate reversals, crossings and overlaps |
+| Phrase structure | Motif resemblance, mid-phrase gesture changes, easier difficulty guide |
+
+**Reset to defaults** restores Musical, automatic grouping, rotation and reflection,
+and every weight to 100%. Tab or Shift+Tab selects controls. The left and right
+arrow keys adjust the focused slider. All configurations preserve source hit times.
+When Musical considers changing gestures inside a phrase, a gap that is long
+relative to both neighbouring intervals favours the transition. Cutting between
+the taps of an isolated doublet costs extra.
 
 - **Musical** uses the source meter, timing changes, pauses, hit colours,
   strong hits and the recording. It groups hits into bounded phrases, recognises

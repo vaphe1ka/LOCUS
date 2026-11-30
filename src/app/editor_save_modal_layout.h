@@ -7,8 +7,17 @@
 namespace locus::app {
 // Shared virtual geometry for save/discard/cancel on editor drafts. Hit tests
 // convert physical pointer coordinates with the same viewport as rendering.
-inline constexpr Rectangle kTaikoGridButton{245,266,205,44};
-inline constexpr Rectangle kTaikoRepeatButton{465,266,250,44};
+inline constexpr Rectangle kTaikoStyleButton{510,107,220,30};
+inline constexpr Rectangle kTaikoGridButton{510,145,220,30};
+inline constexpr Rectangle kTaikoRepeatButton{510,183,220,30};
+inline constexpr Rectangle kTaikoExpandButton{230,226,245,32};
+inline constexpr Rectangle kTaikoResetButton{485,226,245,32};
+inline constexpr Rectangle kTaikoPreviousButton{230,302,55,32};
+inline constexpr Rectangle kTaikoNextButton{675,302,55,32};
+inline constexpr Rectangle kTaikoDecreaseButton{340,345,72,32};
+inline constexpr Rectangle kTaikoIncreaseButton{548,345,72,32};
+inline constexpr Rectangle kTaikoImportButton{230,411,245,38};
+inline constexpr Rectangle kTaikoCancelButton{485,411,245,38};
 inline constexpr Rectangle kEditorSaveDraftButton{191.0f, 331.0f, 178.0f, 53.0f};
 inline constexpr Rectangle kEditorDiscardDraftButton{391.0f, 331.0f, 178.0f, 53.0f};
 inline constexpr Rectangle kEditorCancelDraftButton{591.0f, 331.0f, 178.0f, 53.0f};

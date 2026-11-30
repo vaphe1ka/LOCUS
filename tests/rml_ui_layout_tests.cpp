@@ -3,6 +3,8 @@
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/ElementText.h>
+#include <RmlUi/Core/EventListener.h>
+#include <RmlUi/Core/Event.h>
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
 #include <RmlUi/Core/RenderInterface.h>
 #include <RmlUi/Core/StyleTypes.h>
@@ -1015,27 +1017,103 @@ int main(int argc, char** argv) {
         ok &= Check(global.TakeChoice()==locus::app::ConfirmationChoice::Approve,
             "clean deletion returns typed approval");
         auto importView=editorView;
-        importView.heading="TAIKO CONVERSION";
-        importView.firstOption="G / AUTO GRID";
-        importView.secondOption="R / ROTATE + MIRROR";
+        using namespace locus::app;
+        using namespace locus::core;
+        importView.taiko.emplace();
+        importView.heading="Taiko conversion";
+        importView.canSave=false;
+        importView.styleLabel="Musical";
+        importView.gridLabel="Automatic";
+        importView.repeatLabel="Rotate and mirror";
         global.Sync(importView);
-        context->SetDimensions({640,400});
         context->Update();
-        auto* pulse=globalDoc->GetElementById("confirmation-first");
-        auto* repeat=globalDoc->GetElementById("confirmation-second");
-        ok &= Check(pulse && repeat && LabelCentered(pulse) && LabelCentered(repeat),
-            "taiko settings render as centered buttons on a small viewport");
+        auto element=[&](const char* id) { return globalDoc->GetElementById(id); };
+        auto* pulse=element("taiko-grid");
+        auto* repeat=element("taiko-repeat");
+        auto* expand=element("taiko-expand");
+        auto* form=element("taiko-form");
+        auto* weights=element("taiko-weights");
+        ok &= Check(LabelCentered(pulse) && LabelCentered(repeat) &&
+            weights->GetDisplay()==Rml::Style::Display::None &&
+            save->GetDisplay()==Rml::Style::Display::None,
+            "taiko opens on labelled basic controls with just import/cancel in the footer");
         global.Click(pulse);
-        ok &= Check(global.TakeChoice()==locus::app::ConfirmationChoice::FirstOption,
-            "grid setting edits the pending import");
+        auto gridEdit=global.TakeTaikoEdit();
+        ok &= Check(gridEdit && gridEdit->kind==TaikoEditKind::Grid,"taiko grouping pulse");
         global.Click(repeat);
-        ok &= Check(global.TakeChoice()==locus::app::ConfirmationChoice::SecondOption,
-            "repeat setting edits the pending import");
-        importView.secondOption.clear();
+        auto repeatEdit=global.TakeTaikoEdit();
+        ok &= Check(repeatEdit && repeatEdit->kind==TaikoEditKind::Repeat,"taiko repeated motifs");
+        TaikoTuningView tuning;
+        global.Click(expand);
+        auto edit=global.TakeTaikoEdit();
+        ok &= Check(edit && edit->kind==TaikoEditKind::Expand,"open weight controls");
+        if (edit) tuning.Apply(*importView.taiko,*edit);
+        importView.expanded=tuning.expanded;
         global.Sync(importView);
+        for (const auto size:std::array<Rml::Vector2i,3>{{{640,400},{900,1200},{1920,1080}}}) {
+            context->SetDimensions(size);
+            context->SetDensityIndependentPixelRatio(NativeUiDensity(size.x,size.y,1));
+            context->Update();
+            ok &= Check(form->GetClientHeight()>0 && (size.y>size.x || form->GetScrollHeight()>form->GetClientHeight()) &&
+                approve->GetAbsoluteTop()>=form->GetAbsoluteTop()+form->GetClientHeight()-1 &&
+                cancel->GetAbsoluteTop()+cancel->GetOffsetHeight()<=size.y &&
+                global.Panel()->GetAbsoluteTop()>=0,
+                "expanded tuning scrolls with visible footer at every supported density");
+        }
+        struct RangeListener final : Rml::EventListener {
+            RmlConfirmation& host;
+            explicit RangeListener(RmlConfirmation& h):host(h) {}
+            void ProcessEvent(Rml::Event& e) override {
+                host.Change(e.GetTargetElement(),e.GetParameter<int>("value",0));
+            }
+        } listener(global);
+        globalDoc->AddEventListener("change",&listener);
+        auto* slider=element("slider-0");
+        slider->Focus();
+        context->ProcessKeyDown(Rml::Input::KI_RIGHT,0);
+        context->ProcessKeyUp(Rml::Input::KI_RIGHT,0);
+        edit=global.TakeTaikoEdit();
+        ok &= Check(edit && edit->kind==TaikoEditKind::Weight && edit->index==0 &&
+            edit->percent==105,"focused range emits a five-point adjustment");
+        if (edit) tuning.Apply(*importView.taiko,*edit);
+        global.Sync(importView);
+        ok &= Check(slider==element("slider-0") && context->GetFocusElement()==slider &&
+            importView.taiko->weights.Percent(TaikoWeight::Stream)==105,"editing keeps focus and slider identity");
+        slider->ScrollIntoView({Rml::ScrollAlignment::Nearest});
+        context->Update();
+        context->ProcessMouseMove(static_cast<int>(slider->GetAbsoluteLeft()+.8f*slider->GetOffsetWidth()),
+            static_cast<int>(slider->GetAbsoluteTop()+.5f*slider->GetOffsetHeight()),0);
+        context->ProcessMouseButtonDown(0,0);
+        context->ProcessMouseButtonUp(0,0);
+        edit=global.TakeTaikoEdit();
+        ok &= Check(edit && edit->index==0 && edit->percent>105,"pointer on the range track changes its weight");
+        if (edit) tuning.Apply(*importView.taiko,*edit);
+        global.Sync(importView);
+        importView.taiko->style=TaikoStyle::Flow;
+        importView.taiko->variation=TaikoVariation::Literal;
+        importView.taiko->grid=TaikoGrid::HalfSpeed;
+        global.Sync(importView);
+        context->Update();
+        ok &= Check(element("weight-6")->GetDisplay()==Rml::Style::Display::None,"flow hides the two-voice control");
+        importView.taiko->style=TaikoStyle::Classic;
+        importView.repeatLabel.clear();
+        importView.expanded=false;
+        global.Sync(importView);
+        context->Update();
         global.Click(repeat);
-        ok &= Check(global.TakeChoice()==locus::app::ConfirmationChoice::None,
-            "classic cycle ignores hidden repeat control");
+        ok &= Check(!global.TakeTaikoEdit() &&
+            expand->GetDisplay()==Rml::Style::Display::None,"classic hides unsupported controls");
+        global.Click(element("taiko-reset"));
+        edit=global.TakeTaikoEdit();
+        if (edit) tuning.Apply(*importView.taiko,*edit);
+        ok &= Check(edit && edit->kind==TaikoEditKind::Reset && *importView.taiko==TaikoOptions{},
+            "Reset from Classic restores all controls including hidden weights");
+        globalDoc->RemoveEventListener("change",&listener);
+        global.Sync({});
+        global.Sync(quit);
+        context->Update();
+        ok &= Check(form->GetDisplay()==Rml::Style::Display::None && LabelCentered(save),
+            "following global prompts contain only their own controls");
         global.FocusCancelIfOutside();
         ok &= Check(locus::app::RmlFocusWithin(global.Panel(),context->GetFocusElement()),
             "closing focus regression starts with a focused modal control");

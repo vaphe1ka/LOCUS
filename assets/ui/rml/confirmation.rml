@@ -9,9 +9,15 @@
     <div id="confirmation-heading" class="ui-modal-heading">UNSAVED CHANGES</div>
     <div id="confirmation-message" class="subline"></div>
     <div id="confirmation-notice" class="meta ui-confirmation-notice"></div>
-    <div id="confirmation-options" class="ui-modal-actions" style="display:none;">
-      <button id="confirmation-first" class="secondary" data-confirmation="first"></button>
-      <button id="confirmation-second" class="secondary" data-confirmation="second"></button>
+    <div id="taiko-form" style="display:none;">
+      <div class="taiko-setting"><span>Conversion style</span><button id="taiko-style" data-confirmation="style"></button></div>
+      <div class="taiko-setting"><span>Grouping pulse</span><button id="taiko-grid" data-confirmation="grid"></button></div>
+      <div id="taiko-repeat-row" class="taiko-setting"><span>Repeated motifs</span><button id="taiko-repeat" data-confirmation="repeat"></button></div>
+      <div class="taiko-tools">
+        <button class="secondary" id="taiko-expand" data-confirmation="expand"></button>
+        <button class="quiet" data-confirmation="reset" id="taiko-reset"><span class="button-label">Reset to defaults</span></button>
+      </div>
+      <div id="taiko-weights" style="display:none;"></div>
     </div>
     <div class="ui-modal-actions">
       <button id="confirmation-save" class="secondary" data-confirmation="save"><span class="button-label">S / SAVE</span></button>

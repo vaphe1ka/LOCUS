@@ -250,6 +250,7 @@ bool NativeMenuUi::Initialize() {
             (file.parent_path() / "confirmation.rml").generic_u8string());
         if (confirmationDocument_) {
             confirmationDocument_->AddEventListener("click", this);
+            confirmationDocument_->AddEventListener("change", this);
             confirmation_.Attach(confirmationDocument_);
             confirmationDocument_->Hide();
         }
@@ -265,7 +266,10 @@ bool NativeMenuUi::Initialize() {
 void NativeMenuUi::Shutdown() {
     confirmation_.Attach(nullptr);
     if (confirmationContext_) {
-        if (confirmationDocument_) confirmationDocument_->RemoveEventListener("click",this);
+        if (confirmationDocument_) {
+            confirmationDocument_->RemoveEventListener("click",this);
+            confirmationDocument_->RemoveEventListener("change",this);
+        }
         confirmationContext_->UnloadAllDocuments();
         Rml::RemoveContext("locus-confirmation");
         confirmationContext_ = nullptr;
@@ -427,6 +431,7 @@ void NativeMenuUi::ProcessEvent(Rml::Event& event) {
     if (!target) return;
     if (ShowingConfirmation()) {
         if (event.GetType()=="click") confirmation_.Click(target);
+        if (event.GetType()=="change") confirmation_.Change(target,event.GetParameter<int>("value",100));
         return;
     }
     if (visiblePage_ == Page::Home) {
@@ -1038,10 +1043,19 @@ ConfirmationChoice NativeMenuUi::UpdateConfirmation(const ConfirmationView& view
     if (wheel != 0) confirmationContext_->ProcessMouseWheel(-wheel,mods);
     auto* panel = confirmation_.Panel();
     auto* focus = confirmationContext_->GetFocusElement();
-    if (IsKeyPressed(KEY_TAB))
-        MoveRmlModalFocus(panel,focus,IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT));
-    else if (IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER))
+    if (IsKeyPressed(KEY_TAB)) {
+        if (MoveRmlModalFocus(panel,focus,IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT)) && view.taiko)
+            confirmationContext_->GetFocusElement()->ScrollIntoView({Rml::ScrollAlignment::Nearest});
+    } else if (IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER))
         ActivateRmlModalButton(panel,focus);
+    if (focus && focus->HasAttribute("data-weight")) {
+        for (const auto key:{KEY_LEFT,KEY_RIGHT}) {
+            if (!IsKeyPressed(key) && !IsKeyPressedRepeat(key)) continue;
+            const auto code=key==KEY_LEFT ? Rml::Input::KI_LEFT : Rml::Input::KI_RIGHT;
+            confirmationContext_->ProcessKeyDown(code,mods);
+            confirmationContext_->ProcessKeyUp(code,mods);
+        }
+    }
     const auto keyboard = ChooseConfirmation(view,IsKeyPressed(KEY_S),IsKeyPressed(KEY_Y),
         IsKeyPressed(KEY_N)||IsKeyPressed(KEY_ESCAPE));
     const auto pointer = confirmation_.TakeChoice();

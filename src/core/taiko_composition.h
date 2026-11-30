@@ -5,6 +5,13 @@
 
 namespace locus::core::taiko {
 
+// Compare a possible seam to its immediate neighbours in the source rhythm.
+// The ratio is tempo-independent and bounded; a uniform stream is neutral.
+inline double PhraseBoundaryEvidence(double before,double gap,double after,bool splitsDoublet) {
+    const double local=.5*(before+after);
+    return 2.*(gap-local)/std::max(1.,gap+local)-(splitsDoublet ? 2. : 0.);
+}
+
 // Candidate budget, not a rule about which patterns are playable.
 // Retain one balanced split and one strongest locally supported split.
 // The caller compares them with the unsplit phrase using the full objective.

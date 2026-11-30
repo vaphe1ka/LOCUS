@@ -13,28 +13,29 @@ inline ConfirmationView EditorConfirmationView(const EditorSetRequest* set,
     if (!set && !closePane && leave == EditorPending::None) return view;
     view.visible = true;
     if (set && set->action == EditorSetAction::ImportTaiko) {
-        view.heading="TAIKO CONVERSION";
-        view.canSave=true;
-        view.approveLabel="Y / IMPORT";
+        view.taiko=set->taiko;
+        view.expanded=set->tuning.expanded && set->taiko.style!=core::TaikoStyle::Classic;
+        view.heading="Taiko conversion";
+        view.approveLabel="Import";
         switch (set->taiko.style) {
             case core::TaikoStyle::Musical:
-                view.saveLabel="S / MUSICAL";
+                view.styleLabel="Musical";
                 view.message="Shape repeated rhythms, drum colours and audio accents into gestures.";
                 break;
             case core::TaikoStyle::Flow:
-                view.saveLabel="S / FLOW";
+                view.styleLabel="Flow";
                 view.message="Spread fast streams across fingers with fewer doubles and chords.";
                 break;
             case core::TaikoStyle::Classic:
-                view.saveLabel="S / CLASSIC";
+                view.styleLabel="Classic";
                 view.message="Use the original eight-direction grid cycle.";
                 break;
         }
-        view.firstOption=set->taiko.grid==core::TaikoGrid::Automatic ? "G / AUTO GRID" : "G / HALF GRID";
+        view.gridLabel=set->taiko.grid==core::TaikoGrid::Automatic ? "Automatic" : "Half speed";
         if (set->taiko.style!=core::TaikoStyle::Classic)
-            view.secondOption=set->taiko.variation==core::TaikoVariation::Transform ?
-                "R / ROTATE + MIRROR" : "R / LITERAL REPEATS";
-        view.notice="Click a setting to change it. Hit times stay fixed.";
+            view.repeatLabel=set->taiko.variation==core::TaikoVariation::Transform ?
+                "Rotate and mirror" : "Literal repeats";
+        view.cancelLabel="Cancel";
         return view;
     }
     view.canSave = !set || set->discardsDraft;

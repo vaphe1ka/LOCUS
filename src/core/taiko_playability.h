@@ -1,5 +1,6 @@
 #pragma once
 #include "core/route.h"
+#include "core/taiko_weights.h"
 #include "core/input_strain_primitives.h"
 #include <algorithm>
 #include <array>
@@ -26,13 +27,14 @@ inline double MetricalAccent(double beat,int meter,double neighbourBeats) noexce
 
 // All gaps below are seconds. The time constants set continuous cost
 // scales, never minimum permissible intervals.
-inline double ReadingTransition(unsigned previous,unsigned current,double gap) noexcept {
+inline double ReadingTransition(unsigned previous,unsigned current,double gap,
+                                const TaikoWeights& w=kDefaultTaikoWeights) noexcept {
     if (!previous || !current) return 0.0;
     const unsigned opposite=((previous<<2)|(previous>>2))&15u;
     const double urgency=.125/(gap+.025);
     const bool diagonal=input_strain::Bits(current)==2;
-    if (previous==current) return urgency*(diagonal ? 2.8 : 2.0);
-    if (opposite==current) return urgency*(diagonal ? 2.6 : 1.4);
+    if (previous==current) return w[TaikoWeight::Jacks]*urgency*(diagonal ? 2.8 : 2.0);
+    if (opposite==current) return w[TaikoWeight::Reversals]*urgency*(diagonal ? 2.6 : 1.4);
     // Other turns have a smaller perceptual cost; changing chord state
     // or sharing a key can still matter to the input model independently.
     return urgency*((diagonal || input_strain::Bits(previous)==2) ? .35 : .12);
@@ -85,7 +87,7 @@ struct ReadingState {
         return count==other.count && headings==other.headings && durations==other.durations;
     }
 
-    double Add(Heading h,std::int64_t outgoingMs) noexcept {
+    double Add(Heading h,std::int64_t outgoingMs,const TaikoWeights& w=kDefaultTaikoWeights) noexcept {
         const double duration=outgoingMs/1000.0;
         double predictability=0;
         // Discount only an actually repeated heading/rhythm sequence, not
@@ -105,7 +107,7 @@ struct ReadingState {
             predictability=std::max(predictability,similarity);
         }
         const double transition=count ? ReadingTransition(HeadingArrowMask(headings[0]),
-            HeadingArrowMask(h),durations[0]/1000.0) : 0;
+            HeadingArrowMask(h),durations[0]/1000.0,w) : 0;
         double clutter=0;
         if (duration>0) {
             const Point end=Vector(h,duration);
@@ -145,7 +147,7 @@ struct ReadingState {
         // Predictability helps both sources of ambiguity, but cannot erase
         // either. Clutter saturates so it cannot dominate the whole score.
         const double geometry=2.0*clutter/(1.0+clutter);
-        return (transition+geometry)*(1.0-.4*predictability);
+        return (transition+w[TaikoWeight::Overlap]*geometry)*(1.0-.4*predictability);
     }
 
 private:

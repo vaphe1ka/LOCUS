@@ -1,7 +1,8 @@
 #pragma once
 #include "app/confirmation_view.h"
 #include "app/rml_modal_focus.h"
-#include "app/rml_ui_text.h"
+#include "app/rml_taiko_tuning.h"
+#include <utility>
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
 
@@ -13,6 +14,8 @@ class RmlConfirmation {
 public:
     void Attach(Rml::ElementDocument* document) {
         document_ = document;
+        tuning_.Attach(document);
+        edit_.reset();
         view_ = {};
         choice_ = ConfirmationChoice::None;
         if (auto* layer = Element("confirmation-layer"))
@@ -23,17 +26,19 @@ public:
         // A new prompt may replace an existing one without a hidden frame.
         // Notice/status updates do not invalidate a user's focus.
         return view.visible == view_.visible && (!view.visible ||
-            (view.heading == view_.heading && view.message == view_.message &&
+            (view.heading == view_.heading && (view.message == view_.message || (view.taiko && view_.taiko)) &&
              view.approveLabel == view_.approveLabel));
     }
 
     bool Sync(const ConfirmationView& view) {
         if (!document_ || view == view_) return false;
         if (!SamePrompt(view)) {
+            edit_.reset();
             if (view.visible) document_->Focus();
             SetRmlModalVisibility(Element("confirmation-layer"),view.visible);
             choice_ = ConfirmationChoice::None;
         }
+        if (view.taiko || view_.taiko) tuning_.Sync(view,view_);
         if (view.visible) {
             if (view.heading != view_.heading || !view_.visible)
                 UpdateRmlText(Element("confirmation-heading"),view.heading);
@@ -47,15 +52,6 @@ public:
                 UpdateRmlText(Element("confirmation-save"),view.saveLabel);
             if (view.cancelLabel != view_.cancelLabel || !view_.visible)
                 UpdateRmlText(Element("confirmation-cancel"),view.cancelLabel);
-            if (view.firstOption!=view_.firstOption || view.secondOption!=view_.secondOption || !view_.visible) {
-                if (auto* row=Element("confirmation-options"))
-                    row->SetProperty("display",view.firstOption.empty() ? "none" : "flex");
-                UpdateRmlText(Element("confirmation-first"),view.firstOption);
-                if (auto* second=Element("confirmation-second")) {
-                    second->SetProperty("display",view.secondOption.empty() ? "none" : "inline-block");
-                    UpdateRmlText(second,view.secondOption);
-                }
-            }
             if (view.canSave != view_.canSave || !view_.visible)
                 if (auto* save = Element("confirmation-save")) {
                     if (!view.canSave && document_->GetContext()->GetFocusElement()==save)
@@ -79,11 +75,20 @@ public:
             target = target->GetParentNode();
         if (!target || target->HasAttribute("disabled")) return;
         const auto action = target->GetAttribute<Rml::String>("data-confirmation","");
-        if (action=="first" && !view_.firstOption.empty()) { choice_=ConfirmationChoice::FirstOption; return; }
-        if (action=="second" && !view_.secondOption.empty()) { choice_=ConfirmationChoice::SecondOption; return; }
+        if (view_.taiko) {
+            if (action=="style") edit_=TaikoEdit{TaikoEditKind::Style};
+            if (action=="grid") edit_=TaikoEdit{TaikoEditKind::Grid};
+            if (action=="repeat" && !view_.repeatLabel.empty()) edit_=TaikoEdit{TaikoEditKind::Repeat};
+            if (action=="expand" && view_.taiko->style!=core::TaikoStyle::Classic) edit_=TaikoEdit{TaikoEditKind::Expand};
+            if (action=="reset") edit_=TaikoEdit{TaikoEditKind::Reset};
+        }
         const auto choice = ChooseConfirmation(view_,action=="save",action=="approve",action=="cancel");
         if (choice != ConfirmationChoice::None) choice_ = choice;
     }
+    void Change(Rml::Element* target,int value) {
+        if (auto edit=tuning_.Change(target,value,view_)) edit_=edit;
+    }
+    std::optional<TaikoEdit> TakeTaikoEdit() { return std::exchange(edit_,std::nullopt); }
     ConfirmationChoice TakeChoice() noexcept {
         const auto result = choice_;
         choice_ = ConfirmationChoice::None;
@@ -95,6 +100,8 @@ private:
     }
     Rml::ElementDocument* document_ = nullptr;
     ConfirmationView view_;
+    RmlTaikoTuning tuning_;
+    std::optional<TaikoEdit> edit_;
     ConfirmationChoice choice_ = ConfirmationChoice::None;
 };
 } // namespace locus::app

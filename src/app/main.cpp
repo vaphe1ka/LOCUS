@@ -624,8 +624,10 @@ int main(int argc, char** argv) try {
                 // Even an unavailable editor document can use the common
                 // confirmation host. Never forward input behind a prompt.
                 nativeEditorConfirmation = nativeConfirmation;
-                if (nativeEditorConfirmation)
+                if (nativeEditorConfirmation) {
                     editorChoice = nativeMenu.UpdateConfirmation(confirmation);
+                    if (auto edit=nativeMenu.TakeTaikoEdit()) editorSet.EditTaiko(*edit);
+                }
             } else if (state.screen == Screen::Home && nativeMenu.HomeAvailable())
                 nativeMenu.UpdateHome(input, menuStatus, homeUi, menuEvents,
                     onlineAccount && onlineSession.phase==locus::app::account::SessionPhase::SignedIn);
@@ -871,17 +873,17 @@ int main(int argc, char** argv) try {
             locus::app::MenuActionHit(locus::app::kEditorSaveDraftButton,
                 GetMousePosition(), GetScreenWidth(), GetScreenHeight());
         const bool discardDraftClick = editorModalClick &&
-            locus::app::MenuActionHit(locus::app::kEditorDiscardDraftButton,
+            locus::app::MenuActionHit(confirmation.taiko ? locus::app::kTaikoImportButton : locus::app::kEditorDiscardDraftButton,
                 GetMousePosition(), GetScreenWidth(), GetScreenHeight());
         const bool cancelDraftClick = editorModalClick &&
-            locus::app::MenuActionHit(locus::app::kEditorCancelDraftButton,
+            locus::app::MenuActionHit(confirmation.taiko ? locus::app::kTaikoCancelButton : locus::app::kEditorCancelDraftButton,
                 GetMousePosition(), GetScreenWidth(), GetScreenHeight());
         if (!nativeEditorConfirmation)
             editorChoice = locus::app::ChooseConfirmation(confirmation,
                 IsKeyPressed(KEY_S) || saveDraftClick,
-                IsKeyPressed(KEY_Y) || (confirmation.canSave ? discardDraftClick : editorModalConfirm),
+                IsKeyPressed(KEY_Y) || ((confirmation.canSave || confirmation.taiko) ? discardDraftClick : editorModalConfirm),
                 IsKeyPressed(KEY_N) || IsKeyPressed(KEY_ESCAPE) ||
-                    (confirmation.canSave ? cancelDraftClick : editorModalCancel));
+                    ((confirmation.canSave || confirmation.taiko) ? cancelDraftClick : editorModalCancel));
         const Screen previousScreen = state.screen;
         if (previousScreen == Screen::Editor && editorSet.HasPending() &&
             !wasQuitConfirmation) {
@@ -895,21 +897,33 @@ int main(int argc, char** argv) try {
                 const bool gridChoice = editorSet.Pending()->action ==
                     locus::app::EditorSetAction::ImportTaiko;
                 if (gridChoice) {
-                    auto changeOption=[&](ConfirmationChoice choice, KeyboardKey key,Rectangle button) {
-                        return editorChoice==choice || IsKeyPressed(key) || (editorModalClick &&
-                            locus::app::MenuActionHit(button,GetMousePosition(),GetScreenWidth(),GetScreenHeight()));
+                    using namespace locus::app;
+                    auto hit=[&](Rectangle r) {
+                        return editorModalClick && MenuActionHit(r,GetMousePosition(),GetScreenWidth(),GetScreenHeight());
                     };
-                    if (changeOption(ConfirmationChoice::FirstOption,KEY_G,locus::app::kTaikoGridButton))
-                        editorSet.ToggleTaikoGrid();
-                    if (changeOption(ConfirmationChoice::SecondOption,KEY_R,locus::app::kTaikoRepeatButton))
-                        editorSet.ToggleTaikoVariation();
+                    if (hit(kTaikoStyleButton) || IsKeyPressed(KEY_S)) editorSet.EditTaiko({TaikoEditKind::Style});
+                    if (hit(kTaikoGridButton) || IsKeyPressed(KEY_G)) editorSet.EditTaiko({TaikoEditKind::Grid});
+                    if (hit(kTaikoRepeatButton) || IsKeyPressed(KEY_R)) editorSet.EditTaiko({TaikoEditKind::Repeat});
+                    if (!nativeEditorConfirmation) {
+                        const auto& request=*editorSet.Pending();
+                        if (hit(kTaikoExpandButton) || IsKeyPressed(KEY_A)) editorSet.EditTaiko({TaikoEditKind::Expand});
+                        if (hit(kTaikoResetButton) || IsKeyPressed(KEY_HOME)) editorSet.EditTaiko({TaikoEditKind::Reset});
+                        if (request.tuning.expanded && request.taiko.style!=locus::core::TaikoStyle::Classic) {
+                            if (hit(kTaikoPreviousButton) || IsKeyPressed(KEY_UP)) editorSet.EditTaiko({TaikoEditKind::Previous});
+                            if (hit(kTaikoNextButton) || IsKeyPressed(KEY_DOWN)) editorSet.EditTaiko({TaikoEditKind::Next});
+                            const int i=request.tuning.selected;
+                            const int delta=(hit(kTaikoIncreaseButton) || IsKeyPressed(KEY_RIGHT)) ? 5 :
+                                (hit(kTaikoDecreaseButton) || IsKeyPressed(KEY_LEFT)) ? -5 : 0;
+                            if (delta) editorSet.EditTaiko({TaikoEditKind::Weight,i,request.taiko.weights.Percent(kTaikoControls[i].key)+delta});
+                        }
+                    }
                 }
-                if (save && !gridChoice) {
+                if (save) {
                     double saveNow = MonotonicSeconds();
                     approve = editorFiles.SaveAll(saveNow);
                 }
                 input = FrameInput{}; // No actions beneath a modal confirmation.
-                editorSet.Confirm(approve, cancel, save && gridChoice);
+                editorSet.Confirm(approve, cancel);
                 editorChoice = ConfirmationChoice::None; // one dialog owns one decision
             }
         }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/chart_json.h"
+#include "core/taiko_weights.h"
 #include "core/taiko_spectrum.h"
 
 namespace locus::core {
@@ -32,6 +33,14 @@ struct TaikoOptions {
     TaikoGrid grid = TaikoGrid::Automatic;
     TaikoStyle style = TaikoStyle::Musical;
     TaikoVariation variation = TaikoVariation::Transform;
+    TaikoWeights weights{};
+    bool UsesAudio() const {
+        return style==TaikoStyle::Musical && (weights.Percent(TaikoWeight::Texture)>0 ||
+            (weights.Percent(TaikoWeight::Diagonals)>0 && weights.Percent(TaikoWeight::AudioAttacks)>0));
+    }
+    bool operator==(const TaikoOptions& o) const {
+        return grid==o.grid && style==o.style && variation==o.variation && weights==o.weights;
+    }
 };
 // Positive attack strength sampled in 10 ms windows of the destination audio.
 struct TaikoTransient {

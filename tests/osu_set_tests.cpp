@@ -175,7 +175,15 @@ int main() {
     const auto mislabeled=temp.path/"mislabeled.osz";
     Archive(mislabeled,audio,true,"bg.jpg");
     SongLibrary normalized(temp.path/"Normalized");
-    Check(normalized.ImportOsuSet(mislabeled,{},installed,error),error);
+    TaikoOptions options;
+    options.weights.Set(TaikoWeight::Diagonals,0);
+    Check(normalized.ImportOsuSet(mislabeled,options,installed,error),error);
+    for (const auto& diff:normalized.Songs().front().charts) {
+        LoadedChart chart;
+        Check(diff.CopyPayload(chart,error),error);
+        Check(std::none_of(chart.route.turns.begin(),chart.route.turns.end(),
+            [](const auto& turn){return IsDiagonal(turn.direction);}),"OSZ applies weights to every difficulty");
+    }
     Check(normalized.Songs().size()==1 && normalized.ChartCount()==2,"mislabeled background set");
     Check(normalized.Songs().front().backgroundImage.filename()=="background.png",
           "background normalized by signature");

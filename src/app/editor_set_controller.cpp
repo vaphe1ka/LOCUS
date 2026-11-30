@@ -700,40 +700,23 @@ void EditorSetController::Request(EditorSetAction action) {
     Execute(request);
 }
 
-void EditorSetController::Confirm(bool approve, bool cancel, bool alternate) {
+void EditorSetController::Confirm(bool approve, bool cancel) {
     if (!pending_) return;
     if (cancel) {
         pending_.reset();
         Notice("ACTION CANCELED; YOUR CHART IS UNCHANGED");
         return;
     }
-    if (!approve && !alternate) return;
-    if (alternate && pending_->action==EditorSetAction::ImportTaiko) {
-        auto& style=pending_->taiko.style;
-        switch (style) {
-            case core::TaikoStyle::Musical: style=core::TaikoStyle::Flow; break;
-            case core::TaikoStyle::Flow: style=core::TaikoStyle::Classic; break;
-            case core::TaikoStyle::Classic: style=core::TaikoStyle::Musical; break;
-        }
-        return;
-    }
+    if (!approve) return;
+    if (pending_->action==EditorSetAction::ImportTaiko) lastTaiko_=pending_->taiko;
     EditorSetRequest saved = std::move(*pending_);
     pending_.reset();
     Execute(saved);
 }
 
-void EditorSetController::ToggleTaikoGrid() {
-    if (!pending_ || pending_->action!=EditorSetAction::ImportTaiko) return;
-    auto& grid=pending_->taiko.grid;
-    grid=grid==core::TaikoGrid::Automatic ? core::TaikoGrid::HalfSpeed : core::TaikoGrid::Automatic;
-}
-
-void EditorSetController::ToggleTaikoVariation() {
-    if (!pending_ || pending_->action!=EditorSetAction::ImportTaiko ||
-        pending_->taiko.style==core::TaikoStyle::Classic) return;
-    auto& variation=pending_->taiko.variation;
-    variation=variation==core::TaikoVariation::Transform ? core::TaikoVariation::Literal :
-                                                           core::TaikoVariation::Transform;
+void EditorSetController::EditTaiko(TaikoEdit edit) {
+    if (pending_ && pending_->action==EditorSetAction::ImportTaiko)
+        pending_->tuning.Apply(pending_->taiko,edit);
 }
 
 bool EditorSetController::Execute(const EditorSetRequest& request) {
@@ -901,6 +884,7 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
             }
             EditorSetRequest next=request;
             next.importPaths=picked.paths;
+            next.taiko=lastTaiko_;
             next.action=EditorSetAction::ImportTaiko;
             if (std::any_of(picked.paths.begin(),picked.paths.end(),IsOsuImport)) {
                 pending_=std::move(next);
@@ -928,7 +912,7 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
                     if (ReadOsuTaikoFile(source,map,item.error)) {
                         if (!packAudio) {
                             packAudio.emplace();
-                            if (request.taiko.style==core::TaikoStyle::Musical)
+                            if (request.taiko.UsesAudio())
                                 *packAudio=AnalyzeInstalledTaikoAudio(targetAudio,request.importPaths.size()==1 ?
                                     map.notes.back().timeMs : 86400000);
                         }

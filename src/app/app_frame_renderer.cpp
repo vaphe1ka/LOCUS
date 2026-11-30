@@ -404,41 +404,65 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
                 editorSetPending->action == locus::app::EditorSetAction::DeleteDifficulty;
             const bool gridChoice=editorSetPending->action==locus::app::EditorSetAction::ImportTaiko;
             const auto prompt=EditorConfirmationView(editorSetPending,EditorPending::None,false,{});
-            const char* heading = gridChoice ? prompt.heading.c_str()
-                                : wholeSet ? "DELETE ENTIRE SONG SET?"
-                                : deleteDifficulty ? "DELETE THIS DIFFICULTY?"
-                                : "UNSAVED CHART CHANGES";
-            DrawTextLabel(font, heading, {170.0f, 175.0f}, 29.0f,
-                          Color{244, 206, 143, 255});
-            DrawTextLabel(font, gridChoice ? prompt.message.c_str()
-                          : wholeSet
-                          ? "SONG, AUDIO AND ALL CHARTS GO TO TRASH"
-                          : deleteDifficulty
-                          ? "SELECTED CHART GOES TO RECOVERABLE TRASH"
-                          : "THE CURRENT UNSAVED DRAFT WILL BE DISCARDED",
-                          {160.0f, 240.0f}, 18.0f,
-                          Color{217, 229, 235, 255});
-            if (editorSetPending->discardsDraft)
-                DrawTextLabel(font, "WARNING: UNSAVED EDITS WILL BE LOST",
-                              {195.0f, 281.0f}, 18.0f,
-                              Color{239, 161, 146, 255});
             if (gridChoice) {
-                DrawUiButton(font,kTaikoGridButton,prompt.firstOption.c_str(),MenuButtonStyle({130,226,215,255}));
-                if (!prompt.secondOption.empty())
-                    DrawUiButton(font,kTaikoRepeatButton,prompt.secondOption.c_str(),MenuButtonStyle({130,226,215,255}));
-            }
-            if (gridChoice || editorSetPending->discardsDraft) {
-                DrawUiButton(font, kEditorSaveDraftButton, gridChoice?prompt.saveLabel.c_str():"S / SAVE FIRST",
-                             MenuButtonStyle({130, 226, 215, 255}));
-                DrawUiButton(font, kEditorDiscardDraftButton, gridChoice?prompt.approveLabel.c_str():"Y / DISCARD",
-                             MenuButtonStyle({235, 156, 156, 255}));
-                DrawUiButton(font, kEditorCancelDraftButton, "N / CANCEL",
-                             MenuButtonStyle({155, 178, 216, 255}));
+                const auto& options=editorSetPending->taiko;
+                const auto& tuning=editorSetPending->tuning;
+                const Color text{217,229,235,255};
+                const auto style=MenuButtonStyle({130,226,215,255});
+                DrawTextLabel(font,prompt.heading.c_str(),{230,36},28,text);
+                DrawTextLabel(font,prompt.message.c_str(),{160,77},16,text);
+                auto setting=[&](const char* label,Rectangle rect,const std::string& value) {
+                    DrawTextLabel(font,label,{230,rect.y+5},18,text);
+                    DrawUiButton(font,rect,value.c_str(),style);
+                };
+                setting("Conversion style",kTaikoStyleButton,prompt.styleLabel);
+                setting("Grouping pulse",kTaikoGridButton,prompt.gridLabel);
+                if (options.style!=core::TaikoStyle::Classic) {
+                    setting("Repeated motifs",kTaikoRepeatButton,prompt.repeatLabel);
+                    DrawUiButton(font,kTaikoExpandButton,tuning.expanded?"Hide weights":"Adjust weights",style);
+                }
+                DrawUiButton(font,kTaikoResetButton,"Reset to defaults",style);
+                if (prompt.expanded) {
+                    const auto& control=kTaikoControls[tuning.selected];
+                    DrawTextLabel(font,control.group,{300,272},16,text);
+                    DrawTextLabel(font,control.label,{300,307},18,text);
+                    DrawUiButton(font,kTaikoPreviousButton,"<",style);
+                    DrawUiButton(font,kTaikoNextButton,">",style);
+                    DrawUiButton(font,kTaikoDecreaseButton,"-5%",style);
+                    DrawUiButton(font,kTaikoIncreaseButton,"+5%",style);
+                    const auto value=std::to_string(options.weights.Percent(control.key))+"%";
+                    DrawTextLabel(font,value.c_str(),{452,350},19,text);
+                }
+                DrawUiButton(font,kTaikoImportButton,"Import",style);
+                DrawUiButton(font,kTaikoCancelButton,"Cancel",MenuButtonStyle({155,178,216,255}));
             } else {
-                DrawUiButton(font, kEditorModalConfirmButton, "Y / CONFIRM",
-                             MenuButtonStyle({241, 158, 156, 255}));
-                DrawUiButton(font, kEditorModalCancelButton, "N / CANCEL",
-                             MenuButtonStyle({130, 226, 215, 255}));
+                const char* heading = wholeSet ? "DELETE ENTIRE SONG SET?"
+                                    : deleteDifficulty ? "DELETE THIS DIFFICULTY?"
+                                    : "UNSAVED CHART CHANGES";
+                DrawTextLabel(font, heading, {170.0f, 175.0f}, 29.0f,
+                              Color{244, 206, 143, 255});
+                DrawTextLabel(font, wholeSet
+                              ? "SONG, AUDIO AND ALL CHARTS GO TO TRASH"
+                              : deleteDifficulty
+                              ? "SELECTED CHART GOES TO RECOVERABLE TRASH"
+                              : "THE CURRENT UNSAVED DRAFT WILL BE DISCARDED",
+                              {160.0f, 240.0f}, 18.0f,
+                              Color{217, 229, 235, 255});
+                if (editorSetPending->discardsDraft)
+                    DrawTextLabel(font, "WARNING: UNSAVED EDITS WILL BE LOST",
+                                  {195.0f, 281.0f}, 18.0f,
+                                  Color{239, 161, 146, 255});
+                if (editorSetPending->discardsDraft) {
+                    DrawUiButton(font, kEditorSaveDraftButton, "S / SAVE FIRST",MenuButtonStyle({130,226,215,255}));
+                    DrawUiButton(font, kEditorDiscardDraftButton, "Y / DISCARD",MenuButtonStyle({235,156,156,255}));
+                    DrawUiButton(font, kEditorCancelDraftButton, "N / CANCEL",
+                                 MenuButtonStyle({155, 178, 216, 255}));
+                } else {
+                    DrawUiButton(font, kEditorModalConfirmButton, "Y / CONFIRM",
+                                 MenuButtonStyle({241, 158, 156, 255}));
+                    DrawUiButton(font, kEditorModalCancelButton, "N / CANCEL",
+                                 MenuButtonStyle({130, 226, 215, 255}));
+                }
             }
         }
         if (!nativeConfirmation && (editorPending != EditorPending::None ||

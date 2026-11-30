@@ -101,7 +101,8 @@ public:
     }
 };
 
-app::ImportPickResult CancelImport() { return {{}, {}, true}; }
+fs::path pickedTaiko;
+app::ImportPickResult PickImport() { return {{pickedTaiko}, {}, false}; }
 app::MusicPickResult CancelPick() { return {{}, {}, true}; }
 app::MusicPickResult CancelSave(const std::wstring&) {
     return {{}, {}, true};
@@ -207,7 +208,7 @@ int main() {
     if (!song.Ready()) return 1;
     app::EditorSetController sets{
         {library, files, editor, editorUi, chartPath, status, libraryUi, menuStatus},
-        {CancelImport, CancelSave}};
+        {PickImport, CancelSave}};
     const auto indexFor = [&](const fs::path& path) {
         const auto view = sets.View();
         for (std::size_t i = 0; i < view.comparisonOptions.size(); ++i)
@@ -770,5 +771,35 @@ int main() {
                 "Replay rewind then forward seek reproduces the same result");
     scoredGame.Stop(true);
     scoredGame.ClearReplay();
+    pickedTaiko=sources/"Tuning.osu";
+    {
+        std::ofstream out(pickedTaiko);
+        out<<"osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:Tuning fixture\n"
+               "[TimingPoints]\n0,500,4,2,0,100,1,0\n[HitObjects]\n";
+        for (int i=1;i<=8;++i) out<<"0,0,"<<400*i<<",1,4\n";
+    }
+    const auto countBefore=library.ChartCount();
+    sets.Request(app::EditorSetAction::Import);
+    sets.EditTaiko({app::TaikoEditKind::Expand});
+    sets.EditTaiko({app::TaikoEditKind::Weight,static_cast<int>(core::TaikoWeight::Diagonals),0});
+    sets.Confirm(true,false);
+    bool importedSingles=false;
+    for (const auto& set:library.Songs()) for (const auto& chart:set.charts) {
+        core::LoadedChart payload;
+        if (!chart.CopyPayload(payload,error) || payload.title!="Tuning fixture") continue;
+        importedSingles=payload.route.turns.size()==8 && std::none_of(payload.route.turns.begin(),
+            payload.route.turns.end(),[](const auto& turn){return core::IsDiagonal(turn.direction);});
+    }
+    ok &= Check(library.ChartCount()==countBefore+1 && importedSingles,
+                "import controller applies edited weights to installed difficulty");
+    sets.Request(app::EditorSetAction::Import);
+    sets.EditTaiko({app::TaikoEditKind::Reset});
+    ok &= Check(sets.Pending() && sets.Pending()->taiko==core::TaikoOptions{},"reset pending import");
+    sets.Confirm(false,true);
+    sets.Request(app::EditorSetAction::Import);
+    ok &= Check(sets.Pending() && sets.Pending()->taiko.weights.Percent(core::TaikoWeight::Diagonals)==0 &&
+                !sets.Pending()->tuning.expanded && library.ChartCount()==countBefore+1,
+                "cancelled reset keeps the previously accepted import settings");
+    sets.Confirm(false,true);
     return ok ? 0 : 1;
 }

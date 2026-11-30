@@ -87,6 +87,30 @@ void Playability() {
     Check(spaced==Convert(map));
 }
 
+void ConversionWeights() {
+    TaikoBeatmap map;
+    map.timing={{0,800,100,4}};
+    for (int i=0;i<32;++i) map.notes.push_back({i*400,i%3==1,true});
+    const auto original=Convert(map);
+    Check(std::any_of(original.begin(),original.end(),IsDiagonal));
+    TaikoOptions settings;
+    settings.weights.Set(TaikoWeight::Diagonals,-100);
+    const auto singles=Convert(map,settings);
+    Check(std::none_of(singles.begin(),singles.end(),IsDiagonal));
+    Check(settings.weights.Percent(TaikoWeight::Diagonals)==0);
+    settings.weights.Set(TaikoWeight::Diagonals,100);
+    Check(Convert(map,settings)==original);
+    for (auto& hit:map.notes) hit.strong=false;
+    settings.weights.Set(TaikoWeight::Stream,250);
+    settings.weights.Set(TaikoWeight::Pendulum,0);
+    const auto streams=Convert(map,settings);
+    Check(settings.weights.Percent(TaikoWeight::Stream)==200);
+    settings.weights.Set(TaikoWeight::Stream,0);
+    settings.weights.Set(TaikoWeight::Pendulum,200);
+    const auto pendulums=Convert(map,settings);
+    Check(streams!=pendulums && pendulums==Convert(map,settings));
+}
+
 void AccentRecovery() {
     // There is no global balance penalty for a correctly distributed odd
     // number of presses, including the extra key of a single accent.
@@ -161,6 +185,11 @@ void CandidateRetention() {
 }
 
 void CompositionCandidates() {
+    using taiko::PhraseBoundaryEvidence;
+    Check(PhraseBoundaryEvidence(100,100,100,false)==0);
+    Check(PhraseBoundaryEvidence(80,240,80,false)==PhraseBoundaryEvidence(160,480,160,false));
+    Check(PhraseBoundaryEvidence(80,240,80,false)>0);
+    Check(PhraseBoundaryEvidence(240,80,240,true)<PhraseBoundaryEvidence(240,80,240,false));
     using taiko::CompositionCuts;
     auto flat=[](std::size_t){return 0.;};
     Check(CompositionCuts(5,flat)==(std::array<std::size_t,2>{0,0}));
@@ -409,6 +438,7 @@ int main() {
     CompositionCandidates();
     CandidateRetention();
     Playability();
+    ConversionWeights();
     AccentRecovery();
     const std::string header="osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:鬼\n";
     const std::string map=header+
