@@ -13,7 +13,6 @@ struct EditorLayoutSnapshot {
     Rectangle timeline{};
     Rectangle preview{};
     Rectangle overview{};
-    Rectangle compareToggle{};
     Rectangle status{};
     ViewportTransform Coordinates(int width, int height) const noexcept {
         return native ? coordinates : ViewportTransform::Menu(width, height);
@@ -33,12 +32,11 @@ inline Rectangle ResolveEditorRegion(const EditorLayoutSnapshot& layout,
 }
 
 // Native controls are the default owner. Only named custom canvas slots
-// (and their exclusive comparison overlay) receive raw raylib gestures.
+// receive raw raylib gestures. Native modal overlays own the entire surface.
 // Adding/moving a native control requires no changes to this router.
 inline bool EditorCanvasContains(const EditorLayoutSnapshot& layout,
                                  Vector2 point) noexcept {
-    for (Rectangle area : {layout.timeline, layout.preview, layout.overview,
-                           layout.compareToggle}) {
+    for (Rectangle area : {layout.timeline, layout.preview, layout.overview}) {
         if (HasLayoutArea(area) && point.x >= area.x && point.y >= area.y &&
             point.x < area.x+area.width && point.y < area.y+area.height)
             return true;
@@ -55,10 +53,8 @@ class EditorPointerRouter {
 public:
     EditorPointerDispatch Route(const EditorLayoutSnapshot& layout, Vector2 point,
                                 bool pressed, bool held, bool released,
-                                bool canvasOverlayOpen,
                                 bool nativeOverlayOpen = false) noexcept {
-        const bool nativeHover = nativeOverlayOpen ||
-            (!canvasOverlayOpen && !EditorCanvasContains(layout, point));
+        const bool nativeHover=nativeOverlayOpen || !EditorCanvasContains(layout,point);
         if (pressed || (held && !captured_)) {
             captured_ = true;
             nativeCapture_ = nativeHover;

@@ -169,8 +169,7 @@ int main() {
     hiddenNative.layout.native = true;
     ok &= Check(!HasLayoutArea(detail::TimelineBounds(hiddenNative)) &&
                 !HasLayoutArea(detail::OverviewBounds(hiddenNative)) &&
-                !HasLayoutArea(detail::ComparisonPreviewBounds(hiddenNative,1,0)) &&
-                !detail::Hit(detail::CompareToggleBounds(hiddenNative),{0,0}),
+                !HasLayoutArea(detail::ComparisonPreviewBounds(hiddenNative,1,0)),
                 "hidden native slots never resurrect legacy geometry");
     EditorPointerRouter pointerRouter;
     EditorLayoutSnapshot pointerLayout;
@@ -178,7 +177,6 @@ int main() {
     pointerLayout.timeline = {20,10,500,47};
     pointerLayout.preview = {70,70,400,300};
     pointerLayout.overview = {90,390,400,40};
-    pointerLayout.compareToggle = {20,100,42,42};
     const auto routePointer = [&](Vector2 point, bool down, bool held,
                                   bool up, bool popup = false) {
         return pointerRouter.Route(pointerLayout,point,down,held,up,popup);
@@ -191,18 +189,14 @@ int main() {
                 !routePointer({550,100},false,true,false).nativeButtons &&
                 !routePointer({550,100},false,false,true).nativeButtons,
                 "timeline drag crossing native controls keeps canvas capture");
-    ok &= Check(!routePointer({550,100},true,true,false,true).nativeButtons &&
-                !routePointer({550,100},false,false,true,false).nativeButtons &&
-                routePointer({550,100},false,false,false).nativeButtons,
-                "comparison dismissal owns its entire click without activating native UI");
+    ok &= Check(routePointer({100,30},true,true,false,true).nativeButtons &&
+                routePointer({100,30},false,false,true,false).nativeButtons &&
+                !routePointer({100,30},false,false,false).nativeButtons,
+                "native modal dismissal retains native capture through release");
     ok &= Check(routePointer({550,100},false,false,false).nativeWheel &&
                 !routePointer({100,30},false,false,false).nativeWheel &&
-                !routePointer({550,100},false,false,false,true).nativeWheel,
-                "scroll input belongs to the hovered native area or exclusive canvas overlay");
-    ok &= Check(pointerRouter.Route(pointerLayout,{100,30},true,true,false,false,true).nativeButtons &&
-                pointerRouter.Route(pointerLayout,{100,30},false,false,true,false,true).nativeButtons &&
-                pointerRouter.Route(pointerLayout,{100,30},false,false,false,false,true).nativeWheel,
-                "native modal owns canvas clicks and scroll through release");
+                routePointer({100,30},false,false,false,true).nativeWheel,
+                "scroll belongs to hovered canvas unless a native modal is open");
     const auto referenceSquare = detail::ComparisonPreviewBounds(3, 0);
     ok &= Check(referenceSquare.width > 200.0f &&
                 referenceSquare.width < 210.0f &&

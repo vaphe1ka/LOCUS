@@ -215,17 +215,8 @@ constexpr Rectangle kMirrorHorizontal{52, 181, 42, 42};
 constexpr Rectangle kMirrorVertical{52, 227, 42, 42};
 constexpr Rectangle kRotateCounterclockwise{52, 273, 42, 42};
 constexpr Rectangle kRotateClockwise{52, 319, 42, 42};
-constexpr Rectangle kCompareToggle{52, 365, 42, 42};
 constexpr Rectangle kRouteTest{52, 411, 42, 42};
-constexpr Rectangle kComparePopup{105, 243, 252, 211};
-constexpr Rectangle ComparePickerRow(int row) noexcept {
-    return {115.0f, 266.0f + row * 29.0f, 232.0f, 25.0f};
-}
-constexpr Rectangle kComparePickerPrev{118, 420, 78, 21};
-constexpr Rectangle kComparePickerNext{266, 420, 78, 21};
-
-// Fixed legacy bounds are used only by the old non-native renderer and
-// deterministic headless input fixtures. The native path supplies a slot.
+// Fixed legacy bounds remain for deterministic headless input fixtures. The native path supplies a slot.
 constexpr float kPreviewLeft = 106.0f;
 constexpr float kPreviewRight = 733.0f;
 constexpr float kPreviewTop = kTimelineY + kTimelineHeight + 15.0f;
@@ -241,28 +232,6 @@ inline Rectangle ComparisonPreviewBounds(const EditorUiState& ui, int count, int
 }
 inline Rectangle ComparisonPreviewBounds(int count, int index) noexcept {
     return SquarePreviewPane(kLegacyPreviewArea, count, index, kPreviewGap);
-}
-inline Rectangle CompareToggleBounds(const EditorUiState& ui) noexcept {
-    return ResolveEditorRegion(ui.layout, ui.layout.compareToggle, kCompareToggle);
-}
-inline Rectangle ComparePopupBounds(const EditorUiState& ui) noexcept {
-    if (!ui.layout.native && !HasLayoutArea(ui.layout.compareToggle)) return kComparePopup;
-    const auto button = CompareToggleBounds(ui);
-    const auto area = PreviewBounds(ui);
-    if (!HasLayoutArea(button) || !HasLayoutArea(area)) return {};
-    const float width = std::min(area.width, kComparePopup.width);
-    // Anchor the popup to its button but keep it inside the preview slot,
-    // including after the toolbar reflows into a horizontal row.
-    return {std::clamp(button.x + button.width + 10.0f,
-                       area.x, area.x + area.width - width),
-            std::clamp(button.y, area.y,
-                       std::max(area.y, area.y + area.height-kComparePopup.height)),
-            width, kComparePopup.height};
-}
-inline Rectangle ComparePickerRow(const EditorUiState& ui, int row) noexcept {
-    const auto popup = ComparePopupBounds(ui);
-    if (!HasLayoutArea(popup)) return {};
-    return {popup.x+10.0f,popup.y+23.0f+row*29.0f,std::max(0.0f,popup.width-20.0f),25.0f};
 }
 constexpr Rectangle kEditorSpeedMinus{852, 408, 36, 28};
 constexpr Rectangle kEditorSpeedPlus{894, 408, 36, 28};

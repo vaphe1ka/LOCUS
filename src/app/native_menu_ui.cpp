@@ -563,7 +563,7 @@ void NativeMenuUi::UpdateEditor(EditorUiState& ui, FrameInput& input,
     const bool held = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
     const bool released = IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
     const auto dispatch = editorPointerRouter_.Route(
-        ui.layout, pointer, pressed, held, released, false, ui.comparisonPickerOpen);
+        ui.layout, pointer, pressed, held, released, ui.comparisonPickerOpen);
     if (ui.tab == EditorTab::Set && ui.active == EditorField::Title) {
         if (auto* name = dynamic_cast<Rml::ElementFormControlInput*>(
                 editorDocument_->GetElementById("editor-difficulty-title"))) {
@@ -668,8 +668,6 @@ void NativeMenuUi::ReadEditorLayout(EditorUiState& ui) const noexcept {
     snapshot.status = ui.tab == EditorTab::Set ? slot("editor-status-slot") : Rectangle{};
     snapshot.timeline = ui.tab == EditorTab::Route ? slot("editor-note-ruler") : Rectangle{};
     snapshot.preview = ui.tab == EditorTab::Route ? slot("editor-preview-slot") : Rectangle{};
-    // Compare is a native button/modal, not a custom canvas slot.
-    snapshot.compareToggle = {};
     ui.layout = snapshot;
 }
 

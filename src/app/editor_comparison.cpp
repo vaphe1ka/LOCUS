@@ -83,7 +83,6 @@ void ReconcileEditorComparisons(EditorUiState& ui,
         ui.comparisonFiles.clear();
         ui.comparisonFocusedSlot = 0;
         ui.comparisonPickerOpen = false;
-        ui.comparisonPickerFirst = 0;
         return;
     }
     auto& files=ui.comparisonFiles;
@@ -110,8 +109,6 @@ void ReconcileEditorComparisons(EditorUiState& ui,
     }
     files.resize(kept);
     ui.comparisonFocusedSlot = focusedSlot;
-    ui.comparisonPickerFirst = std::clamp(ui.comparisonPickerFirst, 0,
-        std::max(0, static_cast<int>(set.comparisonOptions.size()) - 5));
 }
 
 int EditorComparisonIndex(const EditorSetView& set,
@@ -145,7 +142,6 @@ void HandleEditorComparisonControls(EditorUiState& ui,
     if (input.compareAction == ComparePickerAction::Toggle) {
         const bool alternatives = CanOpenEditorComparison(set);
         ui.comparisonPickerOpen = alternatives && !ui.comparisonPickerOpen;
-        ui.comparisonPickerFirst = 0;
         if (!alternatives) {
             ui.feedback = "OPEN A SONG SET WITH MULTIPLE CHARTS";
             ui.feedbackError = true;

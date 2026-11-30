@@ -165,7 +165,6 @@ struct EditorUiState {
     std::vector<std::filesystem::path> comparisonFiles; // At most 2; visual order excluding the active chart.
     int comparisonFocusedSlot = 0; // Stable physical pane index of focused chart, [0..comparisonFiles.size()].
     bool comparisonPickerOpen = false;
-    int comparisonPickerFirst = 0;
     int previewRatePercent = 100; // Independent of selected Play mods.
     bool rateDropdownOpen = false; // Preview transport rate, all editor tabs.
     int timelineZoomIndex = 3; // Default 36 px/beat; zoom changes view only.

@@ -87,6 +87,8 @@ SET metadata, difficulty selection and menu-preview time use native semantic
 commands; their legacy coordinate dispatcher and text buffers are retired.
 Tempo marker edits also validate direct native commands without retaining a
 second text buffer or processing a hidden five-row tempo table.
+The canvas pointer router has no legacy overlay mode: a native comparison
+modal captures clicks and scroll through dismissal, even above a canvas.
 SKINS no longer maintains legacy input buffers or fixed control hitboxes.
 The global quit guard checks the actual focused native field for unapplied edits.
 
