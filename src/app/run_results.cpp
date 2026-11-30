@@ -224,11 +224,11 @@ std::optional<RunSaveOutcome> AsyncRunWriter::Poll() {
 void AsyncRunWriter::Finish() {
     const auto report=[](const RunSaveOutcome& outcome) {
         if (!outcome.saved)
-            std::cerr<<"RESULT_NOT_SAVED "<<outcome.error<<'\\n';
+            std::cerr<<"RESULT_NOT_SAVED "<<outcome.error<<'\n';
     };
     if (worker_.valid()) {
         try { report(worker_.get()); }
-        catch (...) { std::cerr<<"RESULT_WRITER_FAILED\\n"; }
+        catch (...) { std::cerr<<"RESULT_WRITER_FAILED\n"; }
     }
     while (!pending_.empty()) {
         auto job=std::move(pending_.front());

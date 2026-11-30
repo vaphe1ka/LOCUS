@@ -419,7 +419,7 @@ int main(int argc, char** argv) try {
                 libraryUi.resultKey={};
             } else {
                 libraryUi.notice="RESULT NOT SAVED: "+outcome->error;
-                std::cerr<<libraryUi.notice<<'\\n';
+                std::cerr<<libraryUi.notice<<'\n';
             }
             if (displayedSaveTicket==outcome->ticket && state.screen==Screen::Results && !historicalResult) {
                 displayedSaveTicket.reset();
@@ -1040,7 +1040,7 @@ int main(int argc, char** argv) try {
                 if (!error.empty()) {
                     libraryUi.notice="RESULT NOT SAVED: "+error;
                     libraryUi.replayNotice=libraryUi.notice;
-                    std::cerr<<libraryUi.notice<<'\\n';
+                    std::cerr<<libraryUi.notice<<'\n';
                 }
             }
         } else if (state.screen == Screen::Results && !historicalResult) {

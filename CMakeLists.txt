@@ -219,7 +219,6 @@ add_executable(locus
     src/app/editor_publication.cpp
     src/app/app_smoke_checks.cpp
     src/app/app_frame_renderer.cpp
-    src/app/image_asset_texture.cpp
     src/app/app_input.cpp
     src/app/gameplay_ui.cpp
     src/app/gameplay_hud.cpp
@@ -331,7 +330,7 @@ if(WIN32)
     set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
     include(CPack)
 endif()
-target_link_libraries(locus PRIVATE locus_core raylib locus_soundtouch nlohmann_json::nlohmann_json Threads::Threads)
+target_link_libraries(locus PRIVATE locus_core raylib locus_soundtouch nlohmann_json::nlohmann_json Threads::Threads locus_image_asset_texture)
 if(WIN32)
     target_link_libraries(locus PRIVATE comdlg32 user32)
 endif()
@@ -589,10 +588,10 @@ if(LOCUS_BUILD_TESTS)
     target_include_directories(locus_screen_fade_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     add_test(NAME locus_screen_fade_transition COMMAND locus_screen_fade_tests)
 
-    add_executable(locus_image_asset_tests tests/image_asset_tests.cpp src/app/image_asset_texture.cpp)
+    add_executable(locus_image_asset_tests tests/image_asset_tests.cpp)
     target_compile_features(locus_image_asset_tests PRIVATE cxx_std_17)
     target_include_directories(locus_image_asset_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
-    target_link_libraries(locus_image_asset_tests PRIVATE raylib Threads::Threads)
+    target_link_libraries(locus_image_asset_tests PRIVATE locus_image_asset_texture)
     add_test(NAME locus_image_asset_geometry_and_validation COMMAND locus_image_asset_tests)
 
     add_executable(locus_editor_entry_tests tests/editor_entry_policy_tests.cpp)

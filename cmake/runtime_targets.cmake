@@ -29,6 +29,11 @@ add_library(locus_result_store STATIC
 target_link_libraries(locus_result_store PUBLIC locus_result_model
     PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
 
+add_library(locus_image_asset_texture STATIC src/app/image_asset_texture.cpp)
+target_include_directories(locus_image_asset_texture PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_compile_features(locus_image_asset_texture PUBLIC cxx_std_17)
+target_link_libraries(locus_image_asset_texture PUBLIC raylib PRIVATE Threads::Threads)
+
 add_library(locus_path_mesh STATIC
     src/app/path_mesh.cpp
 )
@@ -39,7 +44,7 @@ add_library(locus_route_renderer STATIC
 )
 target_link_libraries(locus_route_renderer PUBLIC locus_path_mesh)
 
-foreach(module IN ITEMS locus_transport locus_game_session locus_result_store locus_path_mesh locus_route_renderer)
+foreach(module IN ITEMS locus_transport locus_game_session locus_result_store locus_path_mesh locus_route_renderer locus_image_asset_texture)
     set_target_properties(${module} PROPERTIES CXX_EXTENSIONS OFF)
     if(MSVC)
         target_compile_options(${module} PRIVATE /W4 /permissive- /utf-8)
