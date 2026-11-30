@@ -24,7 +24,7 @@ int main(){
     {
         Json row={{"playerId","20000000-0000-0000-0000-000000000001"},{"displayName","Alpha"},
             {"totalPp",39.5},{"rankedDifficulties",2}};
-        Json page={{"rankingVersion",1},{"performanceVersion",1},{"refreshedAt","2026-11-29T10:00:00Z"},
+        Json page={{"rankingVersion",1},{"performanceVersion",core::kPerformanceVersion},{"refreshedAt","2026-11-29T10:00:00Z"},
             {"items",Json::array({row})}};
         auto parsed=ParseRanking(Response(page));
         Check(parsed&&parsed->items[0].totalPp==39.5&&parsed->items[0].rankedDifficulties==2,"ranking contract");
@@ -42,7 +42,7 @@ int main(){
             {"revisionId","30000000-0000-0000-0000-000000000001"},{"title","Song"},{"artist",""},
             {"difficulty","Hard"},{"pp",20.0},{"accuracyPercent",99.0},{"maxCombo",10},{"ratePercent",100},{"modFlags",0}};
         Json profile={{"id",id},{"displayName","Alpha"},{"createdAt","2026-01-01T00:00:00Z"},
-            {"performanceVersion",1},{"rankedRevisions",1},{"items",Json::array({score})}};
+            {"performanceVersion",core::kPerformanceVersion},{"rankedRevisions",1},{"items",Json::array({score})}};
         auto parsed=ParsePublicProfile(Response(profile),id);
         Check(parsed&&parsed->rankedRevisions==1&&parsed->items.front().pp==20.0,"public ranked profile");
         Check(ProfilePath(id)&&!ProfilePath("../bad"),"profile path");
@@ -59,12 +59,12 @@ int main(){
         Json row={{"attemptId","10000000-0000-0000-0000-000000000001"},
             {"playerId","20000000-0000-0000-0000-000000000001"},{"displayName","Player"},
             {"pp",12.5},{"accuracyPercent",99.0},{"maxCombo",10},{"ratePercent",100},{"modFlags",0}};
-        Json page={{"revisionId",revision},{"performanceVersion",1},{"items",Json::array({row})}};
+        Json page={{"revisionId",revision},{"performanceVersion",core::kPerformanceVersion},{"items",Json::array({row})}};
         Check(LeaderboardPath(revision)&&!LeaderboardPath("../bad"),"leaderboard request path");
         auto parsed=ParseLeaderboard(Response(page),revision);
         Check(parsed&&parsed->items.size()==1&&parsed->items[0].pp==12.5,"leaderboard contract");
         auto bad=page;bad["revisionId"]=row["attemptId"];Check(!ParseLeaderboard(Response(bad),revision),"wrong revision");
-        bad=page;bad["performanceVersion"]=2;Check(!ParseLeaderboard(Response(bad),revision),"wrong PP version");
+        bad=page;bad["performanceVersion"]=1;Check(!ParseLeaderboard(Response(bad),revision),"wrong PP version");
         bad=page;bad["items"].push_back(row);Check(!ParseLeaderboard(Response(bad),revision),"duplicate player");
         bad=page;bad["items"][0]["accuracyPercent"]=101;Check(!ParseLeaderboard(Response(bad),revision),"invalid accuracy");
         bad=page;bad["items"][0]["pp"]=-1;Check(!ParseLeaderboard(Response(bad),revision),"invalid PP");
@@ -82,7 +82,7 @@ int main(){
         nlohmann::json row={{"attemptId",id},{"requestId",request},{"revisionId",revision},
             {"title","Song"},{"artist",""},{"difficulty","Hard"},{"ratePercent",100},
             {"modFlags",0},{"modSeed",0},{"judgementVersion",1},{"difficultyVersion",4},
-            {"performanceVersion",1},{"stars",2.5},{"pp",10.0},{"accuracyPercent",100.0},
+            {"performanceVersion",core::kPerformanceVersion},{"stars",2.5},{"pp",10.0},{"accuracyPercent",100.0},
             {"maxCombo",3},{"perfect",3},{"good",0},{"bad",0},{"miss",0},
             {"rankApproved",false},{"verifiedAt","2026-11-29T10:00:00Z"}};
         nlohmann::json page={{"items",nlohmann::json::array({row})},{"next",nullptr}};

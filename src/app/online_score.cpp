@@ -1,4 +1,5 @@
 #include "app/online_score.h"
+#include "core/performance.h"
 #include "core/utf8.h"
 #include <set>
 #include <algorithm>
@@ -146,8 +147,8 @@ std::optional<LeaderboardPage> ParseLeaderboard(const net::HttpResult& response,
     std::set<std::string> players,attempts;
     try{
         page.revisionId=j.at("revisionId").get<std::string>();
-        if(page.revisionId!=revision||!Int(j,"performanceVersion",1,page.performanceVersion)||
-            page.performanceVersion!=1)return {};
+        if(page.revisionId!=revision||!Int(j,"performanceVersion",core::kPerformanceVersion,page.performanceVersion)||
+            page.performanceVersion!=core::kPerformanceVersion)return {};
         const auto& items=j.at("items");
         if(!items.is_array()||items.size()>LeaderboardLimit)return {};
         for(const auto& row:items){
@@ -209,7 +210,7 @@ std::optional<PublicProfile> ParsePublicProfile(const net::HttpResult& response,
         profile.displayName=j.at("displayName").get<std::string>();
         profile.createdAt=j.at("createdAt").get<std::string>();
         if(profile.id!=id||!core::utf8::ValidName(profile.displayName,64,256)||
-            !Int(j,"performanceVersion",1,profile.performanceVersion)||profile.performanceVersion!=1||
+            !Int(j,"performanceVersion",core::kPerformanceVersion,profile.performanceVersion)||profile.performanceVersion!=core::kPerformanceVersion||
             !j.at("rankedRevisions").is_number_unsigned()||
             profile.createdAt.size()<20||profile.createdAt.size()>40||profile.createdAt.back()!='Z')return {};
         for(char c:profile.createdAt)if(!((c>='0'&&c<='9')||c=='-'||c==':'||c=='.'||c=='T'||c=='Z'))return {};
@@ -274,7 +275,7 @@ std::optional<RankingPage> ParseRanking(const net::HttpResult& response){
     try{
         page.refreshedAt=j.at("refreshedAt").get<std::string>();
         if(!Int(j,"rankingVersion",1,page.rankingVersion)||page.rankingVersion!=1||
-            !Int(j,"performanceVersion",1,page.performanceVersion)||page.performanceVersion!=1||
+            !Int(j,"performanceVersion",core::kPerformanceVersion,page.performanceVersion)||page.performanceVersion!=core::kPerformanceVersion||
             page.refreshedAt.size()<20||page.refreshedAt.size()>40||page.refreshedAt.back()!='Z')return {};
         for(char c:page.refreshedAt)if(!((c>='0'&&c<='9')||c=='-'||c==':'||c=='.'||c=='T'||c=='Z'))return {};
         const auto& items=j.at("items");

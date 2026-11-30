@@ -1,7 +1,7 @@
-# Performance V1 — experimental local PP
+# Performance V2 — experimental local PP
 
 Performance estimates physical execution of an individual completed attempt.
-It is distinct from chart stars (Difficulty V4), judgement rules and future
+It is distinct from chart stars (Difficulty V5), judgement rules and future
 server ranking eligibility. All constants are provisional, not fitted to
 player data.
 
@@ -10,7 +10,7 @@ number of physical key judgements (two for a diagonal), A the weighted
 accuracy as a fraction from zero to one, and M the number of missed keys.
 
 ```text
-PP = 12 * S^2.2 * A^6 * (1 - M/N)^2 * min(1, sqrt(N/200)) * E
+PP = 1.2 * S^2.2 * A^6 * (1 - M/N)^2 * min(1, sqrt(N/200)) * E
 E = 0.65 with EZ, otherwise 1
 ```
 
@@ -52,7 +52,7 @@ mod eligibility, then define server-owned ranking eligibility and the profile AP
 
 ## Online Ranking V1
 
-For each active player, select the best positive rank-approved Performance V1 score per stable server difficulty ID across published ranked revisions (PP, accuracy, attempt UUID). Sort descending, then sum the first 100 contributions as PP[i] × 0.95^i, i=0…99. Round aggregate PP to six decimal places, order descending then player UUID. No retry, play-count or participation bonus. Provisional, distinct from live per-revision profile count and the local unlimited projection. The durable materialized ranking is refreshed atomically by supported private moderation commands; out-of-band edits require explicit refresh. Public readiness requires incremental refresh, moderation authorization and calibration.
+For each active player, select the best positive rank-approved Performance V2 score per stable server difficulty ID across published ranked revisions (PP, accuracy, attempt UUID). Sort descending, then sum the first 100 contributions as PP[i] × 0.95^i, i=0…99. Round aggregate PP to six decimal places, order descending then player UUID. No retry, play-count or participation bonus. Provisional, distinct from live per-revision profile count and the local unlimited projection. The durable materialized ranking is refreshed atomically by supported private moderation commands; out-of-band edits require explicit refresh. Public readiness requires incremental refresh, moderation authorization and calibration.
 
 Private rank policy: published deliverable current-rule revisions are explicitly ranked by an operator, and verified server-issued current-rule attempts are individually approved/revoked. Trusted local scheduler auto-approval is opt-in only; no competitive anti-cheat decision is implied. Approval and Ranking V1 refresh commit atomically. Unranking excludes scores without erasing approval flags; ranking again restores them. Existing scores require explicit approval.
 
@@ -63,3 +63,5 @@ The main loop captures the selection bookmark only after the scan future is read
 Menu music now separates cancellable encoded-file reads from owner-thread decoder adoption. Rapid navigation waits for a 60 ms dwell before starting a single in-flight read, drops obsolete results, and retains the current music until the new selection is ready. File reading does not block the frame loop; device/decoder creation still runs on the owner thread to preserve raylib ownership. A superseded fade restores its current gain continuously, and leaving the menu cancels pending reads.
 
 Best grades reuse the profile worker's owner-scoped scan and shared immutable rank index. Visible chart identity and membership use cached reverse positions and borrowed stable ID/revision views, rather than copying strings or scanning matching charts each frame. History and rank lookups use the same revision-aware identity.
+
+Performance V2 uses difficulty V5 and reduces the PP coefficient tenfold from 12 to 1.2. The former V4 difficulty snapshots remain readable but cannot contribute current PP. Existing server publications with V4 ratings must be republished for current-version verified play. Database migration 010 preserves historical rows and rebuilds the ranking projection on V5/PP V2 only. The chart JSON and replay formats are unchanged.
