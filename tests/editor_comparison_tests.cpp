@@ -174,6 +174,14 @@ int main() {
                 !ordered.panes[0].editable,
                 "focused chart renders in the original second physical pane");
 
+    const auto* stableStorage=renderUi.comparisonFiles.data();
+    const auto* stablePath=renderUi.comparisonFiles.front().c_str();
+    for (int i=0;i<100;++i) ReconcileEditorComparisons(renderUi,renderView);
+    ok &= Check(renderUi.comparisonFiles.data()==stableStorage &&
+                renderUi.comparisonFiles.front().c_str()==stablePath &&
+                renderUi.comparisonFocusedSlot==1,
+                "idle comparison reconciliation preserves storage and slot");
+
     // Removing a reference to the left compacts the gap but leaves other
     // charts in their relative order.
     renderView.comparisonOptions.erase(

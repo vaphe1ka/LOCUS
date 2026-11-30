@@ -127,6 +127,20 @@ int main() {
     ok &= Check(editor.SelectedBeat() == 14 &&
                 std::isnan(ui.focusSongSeconds),
                 "manual ruler click resumes normal snapped-time navigation");
+    ui.layout.native=true;
+    ui.layout.timeline={1300,100,500,60};
+    editor.SelectBeat(14);
+    ui.focusSongSeconds=7.125;
+    rulerClick.nativeChrome=true;
+    rulerClick.mouse={app::detail::PlayheadX(ui),110};
+    session.ApplyControls(rulerClick,5.25);
+    ok &= Check(editor.SelectedBeat()==14 && std::isnan(ui.focusSongSeconds),
+                "measured ruler click releases exact cursor without changing tick");
+    ui.focusSongSeconds=7.125;
+    rulerClick.mouse={app::detail::kPlayheadX,app::detail::kTimelineY+10.0f};
+    session.ApplyControls(rulerClick,5.26);
+    ok &= Check(std::abs(ui.focusSongSeconds-7.125)<1e-9,
+                "retired ruler location cannot release native focus anchor");
     const bool dirty=editor.Dirty();
     app::EditorControls seek;
     seek.seekSongTimeMs=7125;

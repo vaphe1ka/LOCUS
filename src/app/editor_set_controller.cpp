@@ -296,16 +296,16 @@ bool EditorSetController::CommitMetadata(
     EditorSetField field, const std::string& rawValue,
     const std::string& expectedSetId) {
     if (field == EditorSetField::None) return false;
-    const EditorSetView view = View();
+    const auto& view=FrameView();
     if (!view.managed || view.id != expectedSetId) {
         Notice("SONG SET CHANGED; REFRESH THE LIBRARY BEFORE EDITING", true);
         return false;
     }
     const auto& songs = ctx_.library.Songs();
+    const auto folder=ctx_.files.ActiveSetFolder();
     const auto it = std::find_if(songs.begin(), songs.end(),
         [&](const LibrarySong& set) {
-            return set.managed && set.id == view.id &&
-                   set.folder == ctx_.files.ActiveSetFolder();
+            return set.managed && set.id == view.id && set.folder==folder;
         });
     if (it == songs.end()) {
         Notice("SONG SET NOT FOUND", true);
@@ -338,7 +338,7 @@ bool EditorSetController::CommitMetadata(
 }
 
 bool EditorSetController::FocusDifficulty(int index) {
-    const EditorSetView view = View();
+    const auto& view=FrameView();
     if (index < 0 || index >= static_cast<int>(view.difficulties.size()) ||
         index >= static_cast<int>(view.comparisonOptions.size()))
         return false;
@@ -361,14 +361,14 @@ void EditorSetController::ClickDraft(double& now) {
 }
 
 bool EditorSetController::SelectDifficultyId(const std::string& id) {
-    const auto view = View();
+    const auto& view=FrameView();
     const auto it = std::find(view.difficultyIds.begin(), view.difficultyIds.end(), id);
     return it != view.difficultyIds.end() &&
         FocusDifficulty(static_cast<int>(it - view.difficultyIds.begin()));
 }
 
 bool EditorSetController::CommitDifficultyTitle(const std::string& value, double& now) {
-    const auto view = View();
+    const auto& view=FrameView();
     if (view.selected >= 0 && view.selected != view.current) {
         const auto file = view.comparisonOptions[static_cast<std::size_t>(view.selected)].file;
         std::string error;
@@ -394,7 +394,7 @@ bool EditorSetController::CommitDifficultyTitle(const std::string& value, double
 }
 
 bool EditorSetController::EnterChart(double& now) {
-    const auto view = View();
+    const auto& view=FrameView();
     if (view.selected >= 0) {
         Request(EditorSetAction::Open);
         return !HasPending() && ctx_.ui.tab == EditorTab::Route;
@@ -425,13 +425,12 @@ void EditorSetController::HandleControls(const EditorControls& input) {
         if (ui.active != EditorField::None) return;
         if (input.compareAction == ComparePickerAction::Select &&
             ui.comparisonPickerOpen &&
-            EditorComparisonIndex(View(),input.compareFile) >= 0 &&
+            EditorComparisonIndex(FrameView(),input.compareFile) >= 0 &&
             HasEditorComparison(ui,input.compareFile)) {
             ctx_.files.RequestCloseComparison(input.compareFile);
             return;
         }
         if (input.mouseClick && input.compareAction == ComparePickerAction::None) {
-            const EditorSetView view = View();
             // A preview click changes focus; this frame must not also edit
             // the old chart. The top ruler and controls subsequently use
             // the newly focused ChartEditor and its independent history.
@@ -453,6 +452,7 @@ void EditorSetController::HandleControls(const EditorControls& input) {
                     return;
                 }
             } else if (!input.nativeChrome) {
+                const auto& view=FrameView();
                 for (int row = 0; row < 5; ++row) {
                     if (!detail::Hit(detail::ComparePickerRow(ui, row),
                                      input.mouse)) continue;

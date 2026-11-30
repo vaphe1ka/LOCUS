@@ -128,7 +128,12 @@ bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
          detail::Hit(detail::kEditorPreviewPlay,input.editor.mouse) ||
          detail::Hit(detail::kEditorPreviewRestart,input.editor.mouse) ||
          detail::Hit(detail::kRouteTimeValue,input.editor.mouse));
-    const auto beforeTempo = context_.session.TempoMap();
+    // Native note, snap and transport commands do not change tempo.
+    // Undo/redo can restore a tempo edit; the old text path also can.
+    const bool mayChangeTempo=!input.editor.nativeChrome ||
+        input.editor.undo || input.editor.redo;
+    const auto beforeTempo=mayChangeTempo ? context_.session.TempoMap()
+        : std::vector<core::TempoMarker>{};
     const EditorUiAction uiAction = context_.session.ApplyControls(
         input.editor, now);
     if (!uiAction.clipboardWrite.empty())
@@ -137,7 +142,7 @@ bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
     // its one canonical manifest; never change only this difficulty's timing.
     // Field confirmation may change tabs in the same frame; Undo of a BPM
     // change can also occur on ROUTE. Compare canonical timing on any edit.
-    if (uiAction.changedChart &&
+    if (mayChangeTempo && uiAction.changedChart &&
         context_.session.TempoMap() != beforeTempo)
         context_.sets.SyncSongTiming(uiAction.historyOperation);
     // ROUTE owns comparison selection; SET owns library tools; AUDIO has
@@ -146,9 +151,13 @@ bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
         (context_.ui.tab == EditorTab::Route ||
          context_.ui.tab == EditorTab::Set ||
          context_.ui.tab == EditorTab::Audio)) {
-        const auto beforeTempo = context_.session.TempoMap();
+        const bool mayEditTempo=!input.editor.nativeChrome ||
+            input.editor.tempoValue.has_value() || input.editor.tempoAdd ||
+            input.editor.tempoRemove;
+        const auto beforeTempo=mayEditTempo ? context_.session.TempoMap()
+            : std::vector<core::TempoMarker>{};
         context_.sets.HandleControls(input.editor);
-        if (context_.session.TempoMap() != beforeTempo)
+        if (mayEditTempo && context_.session.TempoMap()!=beforeTempo)
             context_.session.StopPreviewForTempoChange();
         if (context_.clock) now = context_.clock();
     }

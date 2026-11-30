@@ -86,12 +86,15 @@ void ReconcileEditorComparisons(EditorUiState& ui,
         ui.comparisonPickerFirst = 0;
         return;
     }
-    std::vector<std::filesystem::path> valid;
+    auto& files=ui.comparisonFiles;
     const int oldFocus = std::clamp(ui.comparisonFocusedSlot, 0,
-                                   static_cast<int>(ui.comparisonFiles.size()));
-    int focusedSlot = 0;
-    for (std::size_t i = 0; i < ui.comparisonFiles.size(); ++i) {
-        const auto& file = ui.comparisonFiles[i];
+                                   static_cast<int>(files.size()));
+    std::size_t kept=0;
+    int focusedSlot=0;
+    // Compact the at-most-two references in place. Idle frames preserve
+    // both vector storage and filesystem path strings.
+    for (std::size_t i=0;i<files.size() && kept<2;++i) {
+        const auto& file=files[i];
         const auto found = std::find_if(set.comparisonOptions.begin(),
             set.comparisonOptions.end(),
             [&](const EditorComparisonOption& option) {
@@ -99,13 +102,13 @@ void ReconcileEditorComparisons(EditorUiState& ui,
             });
         if (found == set.comparisonOptions.end() ||
             found - set.comparisonOptions.begin() == set.current ||
-            std::find(valid.begin(), valid.end(), file) != valid.end())
+            std::find(files.begin(),files.begin()+kept,file)!=files.begin()+kept)
             continue;
-        if (valid.size() == 2) break;
-        if (static_cast<int>(i) < oldFocus) ++focusedSlot;
-        valid.push_back(file);
+        if (static_cast<int>(i)<oldFocus) ++focusedSlot;
+        if (kept!=i) files[kept]=std::move(files[i]);
+        ++kept;
     }
-    ui.comparisonFiles = std::move(valid);
+    files.resize(kept);
     ui.comparisonFocusedSlot = focusedSlot;
     ui.comparisonPickerFirst = std::clamp(ui.comparisonPickerFirst, 0,
         std::max(0, static_cast<int>(set.comparisonOptions.size()) - 5));

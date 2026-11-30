@@ -78,6 +78,9 @@ The editor renderer requires measured native regions and prepared comparison
 frames; it no longer compiles routes or draws fallback toolbars, forms or
 popups. Hidden route previews are not prepared in Song Setup. Legacy editor
 input branches and old geometry test fixtures remain for subsequent cleanup.
+Comparison selection is reconciled in place, and native idle/note frames do
+not copy tempo maps merely to check whether a tempo edit occurred. Explicit
+cursor navigation uses the measured canvas regions rather than old hitboxes.
 SKINS no longer maintains legacy input buffers or fixed control hitboxes.
 The global quit guard checks the actual focused native field for unapplied edits.
 
