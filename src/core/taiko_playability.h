@@ -7,6 +7,10 @@
 
 namespace locus::core::taiko {
 
+// Comfort preference relative to musical rewards and motif inheritance.
+// Applied to the complete input/reading cost in every search stage.
+inline constexpr double kPlayabilityWeight=1.20;
+
 // Musical evidence is a reward, not a compulsory chord or a timing gate.
 inline double AccentReward(bool strong,double attack,double median,bool flow) noexcept {
     return (strong ? 4.5 : 0.0)+(flow ? 0.0 : 4.0*std::max(0.0,attack-median));

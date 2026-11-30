@@ -204,7 +204,9 @@ press **S** (style), **G** (grid), **R** (motif repeats), then **Y** to import.
   diagonal forms for accented hits. Accent salience competes with strain,
   reading and preparation/recovery on both sides without a minimum chord
   interval or cooldown. These weights are authoring preferences, not
-  gameplay limits. Reading does not affect stars. The physical-key tally
+  gameplay limits. A shared comfort weight of 1.20 scales physical and reading
+  costs relative to musical rewards throughout candidate and orientation search.
+  Reading does not affect stars. The physical-key tally
   spans the entire chart.
 - **Flow** uses the same motif analysis, favours alternating streams and
   uses only source strong-hit evidence for optional diagonals. It needs no audio analysis.

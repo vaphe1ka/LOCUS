@@ -349,7 +349,9 @@ double NoteCost(H h,const Phrase& phrase,std::size_t j,
         const double after=i+1<hits.size() ? (hits[i+1].timeMs-ms)/1000.0 :
             std::numeric_limits<double>::infinity();
         cost+=taiko::ChordContext(before,after);
-    } else cost+=phrase.accent[j];
+    }
+    cost*=taiko::kPlayabilityWeight;
+    if (!IsDiagonal(h)) cost+=phrase.accent[j];
     if (phrase.anchors.size()>=2)
         for (const auto& anchor:phrase.anchors)
             if (anchor.first==j && h!=anchor.second) cost+=1.6;
@@ -446,7 +448,7 @@ double GestureCost(const Shape& base,Gesture g,const Phrase& p,const std::vector
     double articulation=0;
     for (std::size_t j=1;j<base.size();++j)
         if (p.echoSecond[j] && base[j]==base[j-1]) articulation+=3.0;
-    return monotone+.75*speedCost-MusicalFit(g,p,style)*base.size()
+    return monotone+.75*taiko::kPlayabilityWeight*speedCost-MusicalFit(g,p,style)*base.size()
         -(style==TaikoStyle::Musical ? articulation : 0);
 }
 

@@ -33,6 +33,7 @@ void Playability() {
     using taiko::ReadingTransition;
     using taiko::ChordContext;
     using taiko::ReadingState;
+    Check(taiko::kPlayabilityWeight>1.0);
     Check(ReadingTransition(1,2,.1)<ReadingTransition(1,1,.1));
     Check(ReadingTransition(3,3,.1)>ReadingTransition(1,1,.1));
     Check(ReadingTransition(1,4,.1)>ReadingTransition(1,2,.1));
