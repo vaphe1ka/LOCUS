@@ -147,3 +147,8 @@ Song Setup selection now stores only stable difficulty ID; removed the legacy
 numeric fallback, five-row scroll state and positional selection command.
 Native virtualization owns its scroll offset. Stale IDs cannot activate an
 unrelated row after catalog resorting.
+
+SET tempo presentation borrows the authoritative tempo map (stack fallback for
+an implicit marker), caches formatted values, and retains existing input rows.
+Rejected edits are restored after blur even if the authoritative map did not
+change; focused native text remains untouched.

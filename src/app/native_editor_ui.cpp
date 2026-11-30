@@ -21,6 +21,7 @@
 #include <array>
 #include <cmath>
 #include <iomanip>
+#include <locale>
 #include "core/tempo_map.h"
 
 namespace locus::app {
@@ -63,9 +64,9 @@ void NativeEditorUi::Attach(Rml::ElementDocument* document) noexcept {
     // Attach also runs when returning to an existing hidden document.
     // Reset the real layer along with the cached visibility state.
     if (document_) SetRmlModalVisibility(document_->GetElementById("editor-compare-layer"),false);
-    tempoRows_ = -1;
-    lastTab_ = -1;
-    lastTextEditing_ = -1;
+    tempoRows_=-1;
+    tempoText_.clear();
+    lastTab_=-1;
 }
 void NativeEditorUi::BeginFrame(EditorUiState& ui, FrameInput& input) noexcept {
     ui_ = &ui;
@@ -214,35 +215,70 @@ void NativeEditorUi::Sync(const EditorUiState& ui, const std::string& title,
             ? draft->Data().audioPath : setView->audioName);
         setInput("editor-preview-ms", setView->managed ? std::to_string(setView->previewStartMs) : "",
             setView->managed);
-        const auto tempo = !setView->tempoMap.empty() ? setView->tempoMap
-            : draft ? core::EffectiveTempoMap(draft->Data().route, draft->Data().offsetSeconds)
-                    : std::vector<core::TempoMarker>{};
-        if (tempoRows_ != static_cast<int>(tempo.size())) {
-            std::ostringstream html;
-            for (std::size_t i = 0; i < tempo.size(); ++i) {
-                html << "<div class='editor-tempo-row'>"
-                    << "<input type='text' class='editor-set-input editor-tempo-offset' id='editor-tempo-ms-" << i
-                    << "' data-kind='tempo-offset' data-index='" << i << "' maxlength='32' value='' />"
-                    << "<input type='text' class='editor-set-input editor-tempo-bpm' id='editor-tempo-bpm-" << i
-                    << "' data-kind='tempo-bpm' data-index='" << i << "' maxlength='32' value='' />";
-                if (i == 0) html << "<div class='editor-tempo-action editor-tempo-start'>START</div>";
-                else html << "<button class='editor-tempo-action' data-action='tempo-remove' data-index='" << i
-                          << "'><span class='button-label'>DEL</span></button>";
-                html << "</div>";
-            }
-            if (auto* list = document_->GetElementById("editor-tempo-list")) {
-                list->SetInnerRML(html.str());
-                tempoRows_ = static_cast<int>(tempo.size());
-            }
-        }
-        for (std::size_t i = 0; i < tempo.size(); ++i) {
-            const auto suffix = std::to_string(i);
-            std::ostringstream bpm;
-            bpm << std::setprecision(15) << tempo[i].bpm;
-            setInput("editor-tempo-ms-" + suffix, std::to_string(tempo[i].timeMs), true);
-            setInput("editor-tempo-bpm-" + suffix, bpm.str(), true);
-        }
+        SyncTempo(*setView,draft);
         SyncDifficultyList(ui,*setView,title,false);
+    }
+}
+
+void NativeEditorUi::SyncTempo(const EditorSetView& view,const core::ChartEditor* draft) {
+    auto* list=document_->GetElementById("editor-tempo-list");
+    if(!list) return;
+    // Borrow the authoritative markers. An empty standalone map has one
+    // implicit marker; construct it on the stack rather than copy a vector.
+    core::TempoMarker fallback{};
+    const core::TempoMarker* markers=view.tempoMap.data();
+    std::size_t count=view.tempoMap.size();
+    if(count==0 && draft) {
+        const auto& data=draft->Data();
+        if(data.route.tempoMap.empty()) {
+            fallback={static_cast<std::int64_t>(std::llround(data.offsetSeconds*1000.0)),
+                      data.route.bpm};
+            markers=&fallback;
+            count=1;
+        } else {
+            markers=data.route.tempoMap.data();
+            count=data.route.tempoMap.size();
+        }
+    }
+    if(tempoRows_!=static_cast<int>(count)) {
+        std::ostringstream html;
+        for(std::size_t i=0;i<count;++i) {
+            html << "<div class='editor-tempo-row'>"
+                 << "<input type='text' class='editor-set-input editor-tempo-offset' id='editor-tempo-ms-" << i
+                 << "' data-kind='tempo-offset' data-index='" << i << "' maxlength='32' value='' />"
+                 << "<input type='text' class='editor-set-input editor-tempo-bpm' id='editor-tempo-bpm-" << i
+                 << "' data-kind='tempo-bpm' data-index='" << i << "' maxlength='32' value='' />";
+            if(i==0) html << "<div class='editor-tempo-action editor-tempo-start'>START</div>";
+            else html << "<button class='editor-tempo-action' data-action='tempo-remove' data-index='" << i
+                      << "'><span class='button-label'>DEL</span></button>";
+            html << "</div>";
+        }
+        list->SetInnerRML(html.str());
+        tempoRows_=static_cast<int>(count);
+        tempoText_.resize(count);
+    }
+    auto* focus=document_->GetContext()->GetFocusElement();
+    const auto syncField=[&](Rml::Element* element,const std::string& value) {
+        auto* field=dynamic_cast<Rml::ElementFormControlInput*>(element);
+        // Keep focused text intact. After blur the model value repairs
+        // invalid/rejected input even when the tempo map did not change.
+        if(field && field!=focus && field->GetValue()!=value) field->SetValue(value);
+    };
+    for(std::size_t i=0;i<count;++i) {
+        auto& text=tempoText_[i];
+        const auto& marker=markers[i];
+        if(text.offset.empty() || !(text.marker==marker)) {
+            text.marker=marker;
+            text.offset=std::to_string(marker.timeMs);
+            std::ostringstream bpm;
+            bpm.imbue(std::locale::classic());
+            bpm<<std::setprecision(15)<<marker.bpm;
+            text.bpm=bpm.str();
+        }
+        if(auto* row=list->GetChild(static_cast<int>(i))) {
+            syncField(row->GetChild(0),text.offset);
+            syncField(row->GetChild(1),text.bpm);
+        }
     }
 }
 

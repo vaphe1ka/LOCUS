@@ -2,6 +2,8 @@
 
 #include "app/virtual_list.h"
 #include "app/rml_glyph_alignment.h"
+#include "core/route.h"
+#include <vector>
 #include <string>
 #include <unordered_map>
 
@@ -51,7 +53,13 @@ private:
     DifficultyList setList_,compareList_;
     std::string activeSetId_;
     bool compareVisible_ = false;
-    int lastTab_ = -1, lastTextEditing_ = -1;
-    int tempoRows_ = -1;
+    int lastTab_=-1;
+    struct TempoRowText {
+        core::TempoMarker marker{};
+        std::string offset,bpm;
+    };
+    std::vector<TempoRowText> tempoText_;
+    int tempoRows_=-1;
+    void SyncTempo(const EditorSetView& view,const core::ChartEditor* draft);
 };
 } // namespace locus::app

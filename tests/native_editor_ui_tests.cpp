@@ -141,6 +141,32 @@ bool TestNativeEditorVirtualLists() {
                 "native difficulty name emits one semantic commit");
             input.editor.difficultyTitle.reset();
         }
+        // A tempo value update changes neither row identity nor active edit.
+        view.tempoMap={{-125,123.5},{750,240.0}};
+        sync();
+        auto* bpm=dynamic_cast<Rml::ElementFormControlInput*>(
+            document->GetElementById("editor-tempo-bpm-1"));
+        auto* offset=dynamic_cast<Rml::ElementFormControlInput*>(
+            document->GetElementById("editor-tempo-ms-0"));
+        ok &= Check(bpm && offset && bpm->GetValue()=="240" &&
+                    offset->GetValue()=="-125","tempo presenter formats authoritative values");
+        if(bpm) {
+            bpm->Focus();
+            bpm->SetValue("not a number");
+            sync();
+            ok &= Check(bpm->GetValue()=="not a number" &&
+                presenter.HasPendingDocumentEdit(),"unchanged tempo sync preserves active text");
+            bpm->Blur();
+            ok &= Check(input.editor.tempoValue=="not a number" && input.editor.tempoRow==1 &&
+                input.editor.tempoBpm,"tempo commit carries typed row and value");
+            input.editor.tempoValue.reset();
+            sync();
+            ok &= Check(bpm->GetValue()=="240","rejected tempo edit restores cached model value after blur");
+            view.tempoMap[1].bpm=255.125;
+            sync();
+            ok &= Check(document->GetElementById("editor-tempo-bpm-1")==bpm &&
+                bpm->GetValue()=="255.125","tempo update keeps existing DOM row");
+        }
         auto* publish=document->GetElementById("editor-publish");
         auto* publishLabel=document->GetElementById("editor-publish-label");
         ok &= Check(publish&&publish->HasAttribute("disabled"),"offline publication disabled");
