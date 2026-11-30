@@ -62,7 +62,7 @@
   </div>
   <div id="mods-overlay">
     <div id="mods-panel" class="panel">
-      <div class="mods-heading"><span>MODIFIERS</span><button data-action="mods-close" class="quiet"><span class="button-label">CLOSE</span></button></div>
+      <div class="mods-heading"><span>MODIFIERS</span><button id="mods-close" data-action="mods-close" class="quiet"><span class="button-label">CLOSE</span></button></div>
       <div id="mods-content">
         <div class="eyebrow">SPEED</div>
         <div class="rate-row"><button id="mod-ht" data-action="mod-ht" class="secondary"><span class="button-label">Half Time</span></button><input type="range" id="ht-rate" min="50" max="99" step="1" value="75"/><span id="mod-ht-label">75%</span><button id="mod-daycore" data-action="mod-daycore" class="secondary"><span class="button-label">Daycore (DC)</span></button></div>

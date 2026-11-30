@@ -104,6 +104,9 @@ struct SongSelectUi {
     mutable SelectedRateDifficultyCache rateDifficulty;
 };
 
+// Immutable, unmodified built-in chart rating shared by summary and rows.
+const core::ChartDifficulty& DemoChartDifficulty();
+
 // Borrowed until the next structural projection change. Copy an individual
 // row before changing selection/search/catalog, never keep a row reference.
 const std::vector<LibraryTreeEntry>& LibraryTreeRows(const SongLibrary& songs,

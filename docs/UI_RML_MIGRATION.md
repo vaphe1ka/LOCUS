@@ -178,3 +178,7 @@ the selection model owns only catalog identity, filters and revisions.
 PLAY modifiers trap Tab within the active overlay, activate its focused
 button on Enter/Space and retain native range keyboard controls. Dismissal
 consumes background shortcuts before the library becomes interactive again.
+
+The built-in demo has one lazily initialized unmodified difficulty rating,
+shared by its row and summary instead of recalculating it on virtual row
+rebuilds. The modifiers Close button is the stable modal focus target.

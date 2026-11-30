@@ -298,8 +298,7 @@ void NativePlayUi::RebuildRows(const SongLibrary& library, SongSelectUi& ui) {
         double difficulty = 0;
         if (item.song == 0) {
             name = isChart ? "ORIGINAL" : "BUILT-IN DEMO";
-            difficulty = core::CalculateChartDifficulty(
-                core::MakeDemoChart()).overall;
+            if (isChart) difficulty = DemoChartDifficulty().overall;
         } else {
             const auto& song = library.Songs()[
                 static_cast<std::size_t>(item.song - 1)];

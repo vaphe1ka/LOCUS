@@ -208,6 +208,11 @@ void SongSelectUi::ToggleMod(core::PlayMod mod) noexcept {
         mods.randomSeed=static_cast<std::uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count());
 }
 
+const core::ChartDifficulty& DemoChartDifficulty() {
+    static const auto rating = core::CalculateChartDifficulty(core::MakeDemoChart());
+    return rating;
+}
+
 std::optional<core::ChartDifficulty> SongSelectUi::SelectedDifficulty(
         const SongLibrary& songs) const {
     const auto* selected = Selected(songs);
@@ -226,8 +231,7 @@ std::optional<core::ChartDifficulty> SongSelectUi::SelectedDifficulty(
     if (rate == 100 && !transforms) {
         if (selected) return selected->difficulty;
         if (selectedSong != 0) return std::nullopt;
-        static const auto demoRating = core::CalculateChartDifficulty(core::MakeDemoChart());
-        return demoRating;
+        return DemoChartDifficulty();
     }
     if (cache.rate == rate && cache.transforms==transforms && cache.seed==seed) return cache.rating;
     cache.rate = rate;

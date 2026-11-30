@@ -129,6 +129,11 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         context->SetDimensions({1536,960});
         context->SetDensityIndependentPixelRatio(1.6f);
         context->Update();
+        auto* close=document->GetElementById("mods-close");
+        auto* modal=document->GetElementById("mods-overlay");
+        FocusRmlModalControlIfOutside(modal,close);
+        ok &= Check(close && context->GetFocusElement()==close,
+                    "opened modifier overlay has a stable initial focus target");
         const auto click = [&](Rml::Element* element) {
             if (!element) return;
             context->ProcessMouseMove(
