@@ -559,7 +559,7 @@ void NativePlayUi::RebuildResults(SongSelectUi& ui,bool historyMatches) {
              << window.before << "dp;flex:0 0 " << window.before << "dp'></div>";
     for (std::size_t i = window.first; i < window.end; ++i) {
         const auto& result = ui.results[i];
-        const auto rank=core::RankForAccuracy(result.accuracyPercent,result.grades.Resolved());
+        const auto rank=core::RankForAccuracy(result.grades.AccuracyPercent(),result.grades.Resolved());
         const char* name=core::ResultRankName(rank);
         html << "<button class='result' data-action='result' data-index='"
              << i << "' data-run='" << EscapeRml(result.id)

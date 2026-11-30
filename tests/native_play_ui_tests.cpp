@@ -241,7 +241,7 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         saved.accuracyPercent=80.0;
         saved.completedAtMs=1700000000000LL;
         saved.statistics=locus::core::RunStatistics{4,4,0.0,0.0};
-        selection.ReplaceResults(historyKey,{saved});
+        selection.ReplaceResults(historyKey,{saved},std::string(selection.VisibleIdentity(library).revision));
         presenter.BeginFrame(library,selection,1.6f);
         presenter.Sync();
         context->Update();

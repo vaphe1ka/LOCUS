@@ -504,6 +504,18 @@ int main() {
                     [&](const auto& a,const auto& b){return rating(a)>rating(b);}),
                     "global difficulty descending");
     }
+    {
+        SongSelectUi identity;
+        identity.SelectSong(1,library);
+        identity.SelectChart(0,library);
+        const auto selected=identity.VisibleIdentity(library);
+        identity.ReplaceResults(selected.Key(),{},"old-revision");
+        ok &= Check(!identity.HistoryMatchesSelection(library),
+                    "history identity includes gameplay revision, not just stable IDs");
+        identity.ReplaceResults(selected.Key(),{},std::string(selected.revision));
+        ok &= Check(identity.HistoryMatchesSelection(library),
+                    "current revision history matches without copying its key");
+    }
     ui.search = "ZZ-SONG";
     const auto songFiltered = LibraryTreeRows(library, ui);
     ok &= Check(songFiltered.size() == 3 &&

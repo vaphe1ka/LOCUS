@@ -403,7 +403,6 @@ int main(int argc, char** argv) try {
     // A full content hash is O(chart notes). Compute only when the selected
     // difficulty or the published library generation changes, not per frame.
     locus::app::RunKey cachedRevisionKey;
-    std::uint64_t cachedLibraryRevision = ~std::uint64_t(0);
     std::string selectedGameplayRevision;
     locus::app::ListenSession listener{
         localSong, loadedAudioPath, musicError,
@@ -417,7 +416,8 @@ int main(int argc, char** argv) try {
         if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled());
         if (state.screen==Screen::Home || state.screen==Screen::Profile || state.screen==Screen::SongSelect)
             playerSummary.Update(homeUi.profile);
-        libraryUi.bestRanks=homeUi.profile.snapshot.bestRanks;
+        if (libraryUi.bestRanks!=homeUi.profile.snapshot.bestRanks)
+            libraryUi.bestRanks=homeUi.profile.snapshot.bestRanks;
         locus::app::OnlineResultPresentation onlineResult;
         if (onlineRun && state.screen==Screen::Results)
             onlineResult=onlineRun.Result(judge.Failed());
@@ -453,19 +453,11 @@ int main(int argc, char** argv) try {
         const double inputNow = MonotonicSeconds();
         if (state.screen == Screen::SongSelect) {
             libraryUi.ReconcileFilteredSelection(library);
-            const auto key=libraryUi.VisibleRunKey(library);
-            if (key != cachedRevisionKey ||
-                library.Revision() != cachedLibraryRevision) {
-                cachedRevisionKey = key;
-                cachedLibraryRevision = library.Revision();
-                selectedGameplayRevision.clear();
-                if (!key.Empty() && libraryUi.selectedSong == 0) {
-                    selectedGameplayRevision=locus::app::DemoGameplayRevision();
-                } else if (!key.Empty()) {
-                    if (const auto* picked=libraryUi.Selected(library))
-                        selectedGameplayRevision=picked->gameplayRevision;
-                }
-            }
+            const auto identity=libraryUi.VisibleIdentity(library);
+            if (!identity.Matches(cachedRevisionKey)) cachedRevisionKey=identity.Key();
+            if (identity.revision!=std::string_view(selectedGameplayRevision))
+                selectedGameplayRevision=identity.revision;
+            const auto& key=cachedRevisionKey;
             if (key != libraryUi.resultKey ||
                 selectedGameplayRevision != libraryUi.resultGameplayRevision) {
                 libraryUi.ReplaceResults(key, {}, selectedGameplayRevision);

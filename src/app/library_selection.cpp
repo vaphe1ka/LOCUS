@@ -290,15 +290,16 @@ void SongSelectUi::SelectChart(int index,const SongLibrary& songs) {
 bool SongSelectUi::ReconcileFilteredSelection(const SongLibrary& songs) {
     const auto& matches=searchCache.Match(songs,search,filter,&ratings);
     if (matches.empty()) return false;
-    const auto* match=searchCache.Find(selectedSong);
-    if (!match || (filter.Flat() && searchCache.ChartPosition(selectedSong,selectedChart)==searchCache.orderedCharts.size())) {
-        const auto first=searchCache.orderedCharts.front();
-        selectedSong=first.song;
-        selectedChart=first.chart;
-        match=searchCache.Find(selectedSong);
-    }
-    if (std::find(match->charts.begin(),match->charts.end(),selectedChart)==match->charts.end())
-        selectedChart=match->charts.front();
+    if (searchCache.ChartPosition(selectedSong,selectedChart)<searchCache.orderedCharts.size())
+        return true;
+    if (!filter.Flat())
+        if (const auto* match=searchCache.Find(selectedSong)) {
+            selectedChart=match->charts.front();
+            return true;
+        }
+    const auto first=searchCache.orderedCharts.front();
+    selectedSong=first.song;
+    selectedChart=first.chart;
     return true;
 }
 void SongSelectUi::MoveChart(int delta,const SongLibrary& songs) {
@@ -324,32 +325,32 @@ void SongSelectUi::MoveTree(int delta,const SongLibrary& songs) {
 }
 bool SongSelectUi::HasFilteredSelection(const SongLibrary& songs) const {
     searchCache.Match(songs,search,filter,&ratings);
-    const auto* match=searchCache.Find(selectedSong);
-    return match && std::find(match->charts.begin(),match->charts.end(),selectedChart)!=match->charts.end();
+    return searchCache.ChartPosition(selectedSong,selectedChart)<searchCache.orderedCharts.size();
 }
 
-namespace {
-std::pair<std::string_view,std::string_view> VisibleRunIdentity(
-        const SongSelectUi& ui,const SongLibrary& songs) {
-    if (!ui.HasFilteredSelection(songs)) return {};
-    if (ui.selectedSong==0)
-        return {"builtin-demo","00000000000000000000000000000001"};
-    if (const auto* chart=ui.Selected(songs))
-        return {songs.Songs()[static_cast<std::size_t>(ui.selectedSong-1)].id,
-                chart->metadata.difficultyId};
-    return {};
+LibraryChartIdentity ChartIdentity(const SongLibrary& library,int song,int chart) {
+    if (song<0 || chart<0) return {};
+    if (song==0) return chart==0?LibraryChartIdentity{"builtin-demo",
+        "00000000000000000000000000000001",DemoGameplayRevision()}:LibraryChartIdentity{};
+    if (static_cast<std::size_t>(song)>library.Songs().size()) return {};
+    const auto& set=library.Songs()[static_cast<std::size_t>(song-1)];
+    if (static_cast<std::size_t>(chart)>=set.charts.size()) return {};
+    const auto& difficulty=set.charts[static_cast<std::size_t>(chart)];
+    return {set.id,difficulty.metadata.difficultyId,difficulty.gameplayRevision};
 }
+
+LibraryChartIdentity SongSelectUi::VisibleIdentity(const SongLibrary& songs) const {
+    return HasFilteredSelection(songs)?ChartIdentity(songs,selectedSong,selectedChart):LibraryChartIdentity{};
 }
 
 RunKey SongSelectUi::VisibleRunKey(const SongLibrary& songs) const {
-    const auto [set,chart]=VisibleRunIdentity(*this,songs);
-    return {std::string(set),std::string(chart)};
+    return VisibleIdentity(songs).Key();
 }
 
 bool SongSelectUi::HistoryMatchesSelection(const SongLibrary& songs) const {
-    const auto [set,chart]=VisibleRunIdentity(*this,songs);
-    return !set.empty() && !chart.empty() && set==std::string_view(resultKey.songSetId) &&
-           chart==std::string_view(resultKey.difficultyId);
+    const auto identity=VisibleIdentity(songs);
+    return !identity.Empty() && identity.Matches(resultKey) &&
+           identity.revision==std::string_view(resultGameplayRevision);
 }
 
 const LibraryChart* SongSelectUi::Selected(const SongLibrary& songs) const {
@@ -368,14 +369,10 @@ void SongSelectUi::ToggleMod(core::PlayMod mod) noexcept {
 }
 
 core::ResultRank SongSelectUi::BestRank(const SongLibrary& library,int song,int chart) const {
-    if (!bestRanks || song<0 || chart<0) return core::ResultRank::None;
-    if (song==0) return chart==0?bestRanks->Find("builtin-demo",
-        "00000000000000000000000000000001",DemoGameplayRevision()):core::ResultRank::None;
-    if (static_cast<std::size_t>(song)>library.Songs().size()) return core::ResultRank::None;
-    const auto& set=library.Songs()[static_cast<std::size_t>(song-1)];
-    if (static_cast<std::size_t>(chart)>=set.charts.size()) return core::ResultRank::None;
-    const auto& difficulty=set.charts[static_cast<std::size_t>(chart)];
-    return bestRanks->Find(set.id,difficulty.metadata.difficultyId,difficulty.gameplayRevision);
+    if (!bestRanks) return core::ResultRank::None;
+    const auto identity=ChartIdentity(library,song,chart);
+    return identity.Empty()?core::ResultRank::None:
+        bestRanks->Find(identity.set,identity.chart,identity.revision);
 }
 
 const std::string& DemoGameplayRevision() {

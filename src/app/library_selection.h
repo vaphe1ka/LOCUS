@@ -102,6 +102,18 @@ struct LibraryTreeCache {
     std::size_t Find(int song, int chart) const noexcept;
 };
 
+// Borrowed only until the catalog changes. Copy to RunKey for persistence
+// or a background request, not for per-frame identity comparisons.
+struct LibraryChartIdentity {
+    std::string_view set,chart,revision;
+    bool Empty() const noexcept { return set.empty() || chart.empty(); }
+    bool Matches(const RunKey& key) const noexcept {
+        return set==std::string_view(key.songSetId) && chart==std::string_view(key.difficultyId);
+    }
+    RunKey Key() const { return {std::string(set),std::string(chart)}; }
+};
+LibraryChartIdentity ChartIdentity(const SongLibrary& library,int song,int chart);
+
 struct SongSelectUi {
     core::PlayMods mods;
     bool modsOpen=false;
@@ -137,6 +149,7 @@ struct SongSelectUi {
     // Retain a visible selection, or choose the first matching difficulty.
     bool ReconcileFilteredSelection(const SongLibrary& songs);
     bool HasFilteredSelection(const SongLibrary& songs) const;
+    LibraryChartIdentity VisibleIdentity(const SongLibrary& songs) const;
     RunKey VisibleRunKey(const SongLibrary& songs) const;
     bool HistoryMatchesSelection(const SongLibrary& songs) const;
     const LibraryChart* Selected(const SongLibrary& songs) const;

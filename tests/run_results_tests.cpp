@@ -135,6 +135,12 @@ int main(int argc, char** argv) {
                 summary.ratedDifficulties==0 &&
                 otherStore.LoadPlayerSummary(summary,error) && summary.playCount==1,
                 "profile scan spans charts without leaking other owners");
+    locus::app::PlayerProfileSnapshot gradeProfile;
+    ok &= Check(store.LoadPlayerProfile(gradeProfile,error) && gradeProfile.bestRanks &&
+                gradeProfile.bestRanks->Find("set-123",kEasyId,kRevision)==locus::core::ResultRank::B &&
+                gradeProfile.bestRanks->Find("set-123",kHardId,kRevision)==locus::core::ResultRank::C &&
+                gradeProfile.bestRanks->Find("different-set",kEasyId,kRevision)==locus::core::ResultRank::None,
+                "same owner profile scan projects best local grades including unrated attempts");
     std::atomic<bool> cancelledProfile{true};
     ok &= Check(!store.LoadPlayerSummary(summary,error,&cancelledProfile) &&
                 summary.playCount==1,"cancelled profile scan preserves prior snapshot");
