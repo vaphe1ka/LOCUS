@@ -65,6 +65,9 @@ SettingsRuntime applies persistent settings and owns the dedicated calibration
 transport, which is stopped on navigation, quit prompts and before audio shutdown. Screen transitions are opacity-only: the destination screen owns rendering
 immediately. A page awaiting presenter synchronization uses a black surface,
 never a duplicate menu. The result reveal covers the complete native document.
+EditorNavigation dispatches one confirmation decision per frame, in the same
+priority order as the displayed prompt. Import cancellation drains the worker
+before global quit, and Save + Quit cannot discard an unsaved skin.
 Global and editor confirmations are drawn and receive all input in the
 isolated native context. The editor character queue is never consumed by
 canvas input while a Taiko tuning prompt is open.

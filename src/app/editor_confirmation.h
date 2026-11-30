@@ -5,12 +5,24 @@
 
 namespace locus::app {
 
+class EditorFileActions;
+
+// A single decision belongs to exactly one prompt. Use the same priority
+// for presentation and dispatch, even if several requests are pending.
+enum class EditorPromptOwner { None, Set, ClosePane, Discard };
+inline constexpr EditorPromptOwner ChooseEditorPromptOwner(bool set,
+    bool closePane, EditorPending leave) noexcept {
+    return set ? EditorPromptOwner::Set : closePane ? EditorPromptOwner::ClosePane
+        : leave!=EditorPending::None ? EditorPromptOwner::Discard : EditorPromptOwner::None;
+}
+
 // Presentation only: all writes, deletion and draft lifetime remain in
 // EditorFileActions, EditorSetController and EditorDiscardGuard.
 inline ConfirmationView EditorConfirmationView(const EditorSetRequest* set,
     EditorPending leave, bool closePane, const std::string& status) {
     ConfirmationView view;
-    if (!set && !closePane && leave == EditorPending::None) return view;
+    const auto owner=ChooseEditorPromptOwner(set!=nullptr,closePane,leave);
+    if (owner==EditorPromptOwner::None) return view;
     view.visible = true;
     if (set && set->importRunning) {
         view.heading="Importing maps";
@@ -58,8 +70,8 @@ inline ConfirmationView EditorConfirmationView(const EditorSetRequest* set,
         if (view.canSave) view.message += " Unsaved edits will be lost unless saved first.";
     } else {
         view.heading = "UNSAVED CHART CHANGES";
-        view.message = closePane ? "Save before closing this chart?"
-            : set ? "Save changed charts before switching documents?"
+        view.message = owner==EditorPromptOwner::Set ? "Save changed charts before switching documents?"
+            : owner==EditorPromptOwner::ClosePane ? "Save before closing this chart?"
             : "Save changed charts before leaving?";
     }
     if (view.canSave) {
@@ -70,4 +82,25 @@ inline ConfirmationView EditorConfirmationView(const EditorSetRequest* set,
     }
     return view;
 }
+// Editor-only navigation and confirmation coordinator. The workspace
+// controllers remain authoritative for files/import and document lifetime.
+class EditorNavigation {
+public:
+    using Clock=double (*)();
+    EditorNavigation(EditorFileActions& files,EditorSetController& sets,
+        EditorUiState& ui,std::string& status,Clock clock) noexcept
+        : files_(files),sets_(sets),ui_(ui),status_(status),clock_(clock) {}
+    bool HasPrompt() const noexcept { return Owner()!=EditorPromptOwner::None; }
+    ConfirmationView View() const;
+    void Handle(FrameInput& input,ConfirmationChoice choice);
+    void SaveForQuit(FrameInput& input,bool dirtySkin);
+private:
+    EditorPromptOwner Owner() const noexcept;
+    EditorFileActions& files_;
+    EditorSetController& sets_;
+    EditorUiState& ui_;
+    std::string& status_;
+    Clock clock_;
+    EditorDiscardGuard discard_;
+};
 } // namespace locus::app

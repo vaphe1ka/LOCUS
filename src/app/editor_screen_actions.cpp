@@ -11,46 +11,6 @@
 
 namespace locus::app {
 
-void EditorScreenActions::BlurTextOnPointer(Vector2 mouse, double& now) {
-    auto& ui = context_.ui;
-    if (!ui.EditingText()) return;
-    const bool inside = ui.active == EditorField::Title
-        ? detail::Hit(detail::kTitle, mouse)
-        : ui.editingSetField != EditorSetField::None
-        ? detail::Hit(detail::SetMetadataBounds(ui.editingSetField), mouse)
-        : ui.editingSetPreview ? detail::Hit(detail::kAudioPreviewMs, mouse)
-        : ui.tempoEditingRow >= 0 &&
-          detail::Hit(ui.tempoEditingBpm
-              ? detail::TempoBpmCell(ui.tempoEditingRow - ui.tempoFirstVisible)
-              : detail::TempoOffsetCell(ui.tempoEditingRow - ui.tempoFirstVisible), mouse);
-    if (inside) return;
-    EditorControls commit;
-    commit.enter = true;
-    if (ui.active == EditorField::Title) {
-        const auto value = ui.buffer;
-        ui.active = EditorField::None;
-        ui.buffer.clear();
-        ui.replaceOnType = false;
-        context_.sets.CommitDifficultyTitle(value, now);
-    } else if (ui.active != EditorField::None) {
-        context_.session.ApplyControls(commit, now);
-    } else {
-        const auto before = context_.session.TempoMap();
-        context_.sets.HandleControls(commit);
-        if (before != context_.session.TempoMap())
-            context_.session.StopPreviewForTempoChange();
-    }
-    // Invalid input does not trap pointer focus. Keep saved data and feedback.
-    ui.active = EditorField::None;
-    ui.editingSetField = EditorSetField::None;
-    ui.editingSetId.clear();
-    ui.setFieldBuffer.clear();
-    ui.editingSetPreview = false;
-    ui.setPreviewBuffer.clear();
-    ui.tempoEditingRow = -1;
-    ui.tempoBuffer.clear();
-}
-
 bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
     if (context_.sets.ImportBusy()) return false;
     if (input.editor.seekSongTimeMs) {

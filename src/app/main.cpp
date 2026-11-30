@@ -65,7 +65,6 @@
 #include "app/screen_flow.h"
 #include "app/session_transition.h"
 #include "app/quit_media.h"
-#include "app/editor_discard_guard.h"
 #include "app/editor_confirmation.h"
 #include "app/chart_editor_layout.h"
 #include "core/tempo_map.h"
@@ -89,7 +88,6 @@ using locus::app::AppState;
 using locus::app::FrameInput;
 using locus::app::MenuEvents;
 using locus::app::Screen;
-using locus::app::EditorPending;
 using locus::app::kSmokeFrames;
 using locus::app::UpdateState;
 using locus::app::UiFont;
@@ -267,7 +265,6 @@ int main(int argc, char** argv) try {
     std::wstring editorChartPath;
     std::wstring editorAudioPath;
     std::wstring loadedAudioPath; // Reuse already-decoded audio for each difficulty.
-    locus::app::EditorDiscardGuard editorDiscard;
     std::string editorStatus = "O ATTACH AUDIO  |  CTRL+S SAVE  |  T TEST PLAY";
     int editorPreviewStartBeat = 0; // R returns to this preview origin.
     std::string chartTitle = "BUILT-IN DEMO";
@@ -290,6 +287,8 @@ int main(int argc, char** argv) try {
          locus::app::ChooseSongSetExportFile,
          locus::app::ChooseSongBackgroundFile}
     };
+    locus::app::EditorNavigation editorNavigation{
+        editorFiles,editorSet,editorUi,editorStatus,MonotonicSeconds};
     locus::app::EditorComparisonCache editorComparison;
     std::wstring comparisonCacheChartPath;
     locus::app::EditorScreenActions editorActions{
@@ -515,9 +514,8 @@ int main(int argc, char** argv) try {
                 state.levelExitConfirmation, editorFiles.AnyDirty(), dirtySkin,
                 state.screen == Screen::Editor && editorUi.EditingText(),editorStatus);
         };
-        const auto confirmation = locus::app::EditorConfirmationView(
-            editorSet.Pending(), editorDiscard.Pending(),
-            !editorFiles.PendingClose().empty(), editorStatus);
+        const auto confirmation = state.screen==Screen::Editor
+            ? editorNavigation.View() : locus::app::ConfirmationView{};
         FrameInput input = locus::app::PollFrameInput(
             debugScreens, state, settings, inputNow,
             state.screen == Screen::Play &&
@@ -647,85 +645,12 @@ int main(int argc, char** argv) try {
                 skinUi.noticeError=true;
             }
         }
-        if (state.screen==Screen::Editor)
-            locus::app::GuardEditorNavigation(input,editorUi,
-                !state.quitConfirmation && !wasQuitConfirmation &&
-                !editorSet.HasPending() && editorFiles.PendingClose().empty() &&
-                editorDiscard.Pending()==locus::app::EditorPending::None);
         const Screen previousScreen = state.screen;
-        if (previousScreen == Screen::Editor && editorSet.HasPending() &&
-            !wasQuitConfirmation) {
-            if (input.closeRequested) {
-                // Do not save/quit against a worker-owned disk transaction.
-                // First request cancellation; after it drains, normal quit is available.
-                if (editorSet.ImportBusy()) input=FrameInput{};
-                editorSet.CancelPending();
-            } else {
-                const bool save = editorChoice == ConfirmationChoice::Save;
-                bool approve = editorChoice == ConfirmationChoice::Approve;
-                const bool cancel = editorChoice == ConfirmationChoice::Cancel;
-                if (save) {
-                    double saveNow = MonotonicSeconds();
-                    approve = editorFiles.SaveAll(saveNow);
-                }
-                input = FrameInput{}; // No actions beneath a modal confirmation.
-                editorSet.Confirm(approve, cancel);
-                editorChoice = ConfirmationChoice::None; // one dialog owns one decision
-            }
-        }
-        // Inactive comparison panes own real dirty drafts. Closing one
-        // requires an explicit Save, Discard, or Cancel before any other
-        // editor action is allowed through.
-        if (previousScreen == Screen::Editor && !wasQuitConfirmation &&
-            !editorFiles.PendingClose().empty() && !input.closeRequested) {
-            const bool save = editorChoice == ConfirmationChoice::Save;
-            const bool discard = editorChoice == ConfirmationChoice::Approve;
-            const bool cancel = editorChoice == ConfirmationChoice::Cancel;
-            input = FrameInput{};
-            if (save || discard || cancel) {
-                double saveNow = MonotonicSeconds();
-                editorFiles.ResolveClose(save, discard, saveNow);
-            }
-            editorChoice = ConfirmationChoice::None;
-        }
-        if (previousScreen == Screen::Editor && !wasQuitConfirmation) {
-            bool approvedBySaving = false;
-            if (editorDiscard.Pending() != EditorPending::None &&
-                editorChoice == ConfirmationChoice::Save &&
-                editorFiles.PendingClose().empty()) {
-                double saveNow = MonotonicSeconds();
-                approvedBySaving = editorFiles.SaveAll(saveNow);
-                if (!approvedBySaving) input = FrameInput{};
-            }
-            const auto outcome = editorDiscard.Handle(
-                input, editorFiles.AnyDirty(),
-                approvedBySaving || editorChoice == ConfirmationChoice::Approve,
-                editorChoice == ConfirmationChoice::Cancel);
-            if (outcome == locus::app::EditorDiscardOutcome::ChangesKept)
-                editorStatus = "CHANGES KEPT - CTRL+S TO SAVE";
-        }
-        // Native window close has its own modal. S saves ALL dirty editor
-        // documents before confirming quit; Y quits without saving, N stays.
-        if (wasQuitConfirmation && editorFiles.AnyDirty() &&
-            globalChoice == ConfirmationChoice::Save) {
-            const bool skinHasEdits = state.screen == Screen::Skin &&
-                (skinUi.dirty || nativeMenu.SkinTextEdited());
-            if (skinHasEdits) {
-                // "Save charts and quit" must not erase an unrelated unsaved
-                // skin. Cancel the quit modal and save the skin explicitly.
-                input.quitConfirmed = false;
-                input.quitCanceled = false;
-            } else {
-                double saveNow = MonotonicSeconds();
-                if (editorFiles.SaveAll(saveNow)) {
-                    input.quitConfirmed = true;
-                    input.quitCanceled = false;
-                } else {
-                    input.quitConfirmed = false;
-                    input.quitCanceled = false;
-                }
-            }
-        }
+        if (state.screen==Screen::Editor && !wasAnyModal)
+            editorNavigation.Handle(input,editorChoice);
+        if (wasQuitConfirmation && globalChoice==ConfirmationChoice::Save)
+            editorNavigation.SaveForQuit(input,
+                state.screen==Screen::Skin && (skinUi.dirty || nativeMenu.SkinTextEdited()));
         // TEST is a temporary view of the *same unsaved editor document*.
         // Returning through SongSelect previously reopened the last selected
         // saved difficulty, making the edited chart appear to vanish.
@@ -809,7 +734,7 @@ int main(int argc, char** argv) try {
         if (state.screen == Screen::Editor &&
             previousScreen == Screen::Editor &&
             !state.quitConfirmation && !state.levelExitConfirmation &&
-            editorDiscard.Pending() == EditorPending::None) {
+            !editorNavigation.HasPrompt()) {
             // The native presenter emits semantic preview adjustments.
             if (editorUi.tab == locus::app::EditorTab::Route &&
                 (input.editor.previewSpeedDelta || input.editor.previewLengthDelta)) {
@@ -1244,8 +1169,7 @@ int main(int argc, char** argv) try {
         if (!locus::app::UsesNativeScreen(state.screen)) nativeMenu.Hide();
         auto activeConfirmation = globalConfirmation();
         if (!activeConfirmation.visible && state.screen == Screen::Editor)
-            activeConfirmation = locus::app::EditorConfirmationView(editorSet.Pending(),
-                editorDiscard.Pending(), !editorFiles.PendingClose().empty(), editorStatus);
+            activeConfirmation = editorNavigation.View();
         nativeMenu.SyncConfirmation(activeConfirmation);
         // Cursor ownership follows the live interaction state, not a
         // transient fade frame. Hide without locking or warping the mouse.

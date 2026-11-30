@@ -1,5 +1,6 @@
 #include "app/chart_editor_ui.h"
 #include "app/app_input.h"
+#include "app/editor_confirmation.h"
 #include "core/utf8.h"
 #include "core/judgement.h"
 #include "core/chart_json.h"
@@ -39,6 +40,18 @@ bool TestNativeEditorVirtualLists();
 
 int main() {
     bool ok = true;
+    {
+        EditorSetRequest pending;
+        pending.discardsDraft=true;
+        const auto view=EditorConfirmationView(&pending,EditorPending::Home,true,"");
+        ok &= Check(ChooseEditorPromptOwner(true,true,EditorPending::Home)==EditorPromptOwner::Set &&
+            view.message=="Save changed charts before switching documents?",
+            "set request owns presentation when another prompt is pending");
+        ok &= Check(ChooseEditorPromptOwner(false,true,EditorPending::Home)==EditorPromptOwner::ClosePane &&
+            ChooseEditorPromptOwner(false,false,EditorPending::Home)==EditorPromptOwner::Discard &&
+            ChooseEditorPromptOwner(false,false,EditorPending::None)==EditorPromptOwner::None,
+            "confirmation priority matches command dispatch");
+    }
 #ifdef LOCUS_TEST_NATIVE_EDITOR
     ok &= TestNativeEditorVirtualLists();
 #endif
