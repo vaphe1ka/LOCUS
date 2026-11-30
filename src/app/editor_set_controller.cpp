@@ -6,6 +6,7 @@
 #include "app/editor_file_actions.h"
 #include "app/image_asset_decode.h"
 #include "app/menu_ui.h"
+#include "app/library_selection.h"
 #include "app/open_folder.h"
 #include "app/song_library.h"
 #include "app/song_set_storage.h"
@@ -895,6 +896,8 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
             if (!import_.Start(ctx_.library,std::move(input),error)) break;
             // Invalidate any scan launched before the disk worker.
             ctx_.library.MarkDiskMutation();
+            importCatalogRevision_=ctx_.library.Revision();
+            importDiskEpoch_=ctx_.library.DiskMutationEpoch();
             pending_=request;
             pending_->importRunning=true;
             pending_->importStatus=import_.Status();
@@ -922,25 +925,30 @@ bool EditorSetController::PollImport() {
     pending_.reset();
     // Only the main thread owns the live catalog. The modal excludes all
     // other in-process writes; invalidate older background scans once more.
+    const bool unchanged=ctx_.library.Revision()==importCatalogRevision_ &&
+        ctx_.library.DiskMutationEpoch()==importDiskEpoch_;
+    const auto bookmark=CaptureLibrarySelection(ctx_.library,ctx_.libraryUi);
     ctx_.library.MarkDiskMutation();
-    if (!outcome->catalogReady || !outcome->index ||
+    if (!unchanged || !outcome->catalogReady || !outcome->index ||
         !ctx_.library.PublishScannedIndex(std::move(*outcome->index))) {
-        Notice(outcome->error.empty() ? "IMPORT CANCELLED OR INDEX UNAVAILABLE" : outcome->error,true);
+        Notice(!unchanged ? "IMPORT FINISHED - RESCANNING CHANGED LIBRARY" :
+            outcome->error.empty() ? "IMPORT CANCELLED OR INDEX UNAVAILABLE" : outcome->error,true);
         return true;
     }
+    RestoreLibrarySelection(ctx_.library,ctx_.libraryUi,bookmark,ctx_.libraryUi.notice,ctx_.menuStatus);
     auto& batch=outcome->batch;
     const bool hadSet=!outcome->request.targetSetId.empty();
     const auto& folder=outcome->request.targetSet;
     std::string error;
     // Never discard a dirty workspace just to show an imported set.
-    if (!ctx_.files.AnyDirty()) {
+    if (!outcome->cancelled && !ctx_.files.AnyDirty()) {
         for (const auto& item:batch.files) {
             if (!item.indexed || (hadSet && !(item.package && IsOsuImport(item.source)))) continue;
             auto candidate=item.installed;
             if (item.package) {
-        const auto* set=FindSet(ctx_.library,item.installed);
-        if (!set || set->charts.empty()) continue;
-        candidate=set->charts.front().file;
+                const auto* set=FindSet(ctx_.library,item.installed);
+                if (!set || set->charts.empty()) continue;
+                candidate=set->charts.front().file;
             }
             if (ctx_.files.OpenFromLibrary(candidate.wstring(),error)) ctx_.ui.tab=EditorTab::Set;
             else { Notice(batch.Summary()+"; OPEN FAILED: "+error,true); return false; }
@@ -951,10 +959,10 @@ bool EditorSetController::PollImport() {
         if (!item.indexed) std::cerr<<"IMPORT: "<<item.source.u8string()<<": "<<item.error<<'\n';
         if (item.indexed && !item.package && IsOsuImport(item.source) && hadSet) {
             int si=-1,di=-1;
-            if (ctx_.library.FindChart(item.installed,si,di) &&
-        ctx_.files.ActiveSetFolder()==folder) {
-        ctx_.ui.setSelectedId=ctx_.library.Songs()[si].charts[di].metadata.difficultyId;
-        ctx_.ui.setupDraftSelected=false;
+            if (!outcome->cancelled && ctx_.library.FindChart(item.installed,si,di) &&
+                ctx_.files.ActiveSetFolder()==folder) {
+                ctx_.ui.setSelectedId=ctx_.library.Songs()[si].charts[di].metadata.difficultyId;
+                ctx_.ui.setupDraftSelected=false;
             }
         }
     }

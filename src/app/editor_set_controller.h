@@ -114,6 +114,7 @@ private:
     std::optional<EditorSetRequest> pending_;
     core::TaikoOptions lastTaiko_;
     EditorImportJob import_;
+    std::uint64_t importCatalogRevision_=0,importDiskEpoch_=0;
     PublishAction publishAction_;
     std::string publicationStatus_,publicationButton_="PUBLISH";
     bool publicationEnabled_=false;

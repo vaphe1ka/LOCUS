@@ -122,4 +122,18 @@ const std::vector<LibraryTreeEntry>& LibraryTreeRows(const SongLibrary& songs,
 std::size_t FindLibraryTreeRow(const std::vector<LibraryTreeEntry>& rows,
                                int song, int chart) noexcept;
 
+// Sync and background publishes preserve selection with the same contract.
+struct LibrarySelectionBookmark {
+    std::filesystem::path file;
+    std::string songSetId;
+    std::string difficultyId;
+    int song = 0;
+    int chart = 0;
+};
+LibrarySelectionBookmark CaptureLibrarySelection(
+    const SongLibrary& library, const SongSelectUi& ui);
+void RestoreLibrarySelection(SongLibrary& library, SongSelectUi& ui,
+    const LibrarySelectionBookmark& bookmark, std::string notice,
+    std::string& menuStatus);
+
 } // namespace locus::app
