@@ -51,7 +51,20 @@
         <span>SONGS &amp; CHARTS</span>
         <span id="set-count" class="count-pill">1</span>
       </div>
-      <input id="search" class="ui-input" type="text" placeholder="Search songs..." maxlength="64" />
+      <div id="library-filters">
+        <div class="filter-row">
+          <button id="search-field" data-action="search-field" class="quiet" title="Cycle search field"><span class="button-label">ALL FIELDS</span></button>
+          <input id="search" class="ui-input ui-input-compact" type="text" placeholder="Search library..." maxlength="128"/>
+        </div>
+        <div class="filter-row">
+          <button id="library-sort" data-action="library-sort" class="quiet" title="Sort Song Sets by title, artist, mapper, highest matching native difficulty or BPM"><span class="button-label">TITLE</span></button>
+          <button id="library-sort-direction" data-action="library-sort-direction" class="quiet" title="Reverse sort order"><span class="button-label">ASC</span></button>
+          <span class="filter-range-label" title="Unmodified difficulty range">BASE ★</span>
+          <input id="library-min" type="text" class="ui-input ui-input-compact filter-bound" maxlength="9" placeholder="Min" title="Minimum base difficulty"/>
+          <input id="library-max" type="text" class="ui-input ui-input-compact filter-bound" maxlength="9" placeholder="Max" title="Maximum base difficulty"/>
+          <button id="library-reset" data-action="library-reset" class="quiet" title="Reset search, sorting and difficulty bounds"><span class="button-label">RESET</span></button>
+        </div>
+      </div>
       <div id="tree-scroll"><div id="tree"></div></div>
       <div id="library-footer">
         <button id="edit" data-action="edit" class="quiet"><span class="button-label">EDIT</span></button>
@@ -73,7 +86,7 @@
         <div class="eyebrow">FAIL CONDITIONS</div><div class="mods-row"><button id="mod-sd" data-action="mod-sd" class="secondary"><span class="button-label">Sudden Death (SD)</span></button><button id="mod-pf" data-action="mod-pf" class="secondary"><span class="button-label">Perfect (PF)</span></button></div>
         <div class="eyebrow">ASSIST / WATCH</div><div class="mods-row"><button id="mod-at" data-action="mod-at" class="secondary"><span class="button-label">Autoplay (AT)</span></button></div>
       </div>
-      <div class="mods-heading"><span id="mods-selection">NM</span><button data-action="mods-reset" class="quiet"><span class="button-label">RESET</span></button></div>
+      <div class="mods-heading"><span id="mods-selection">NM</span><span id="mods-rating">★ --</span><button data-action="mods-reset" class="quiet"><span class="button-label">RESET</span></button></div>
     </div>
   </div>
 </div>

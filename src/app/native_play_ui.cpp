@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
+#include <locale>
 #include <sstream>
 #include <utility>
 
@@ -30,6 +31,29 @@ std::string Accuracy(double value) {
     stream << std::fixed << std::setprecision(2) << value << "%";
     return stream.str();
 }
+
+// Decimal bounds are optional; an invalid intermediate edit never silently
+// changes the active filter. Keep parsing independent of the OS locale.
+bool ParseDifficultyBound(std::string value,std::optional<double>& out) {
+    if (value.empty()) { out.reset(); return true; }
+    std::replace(value.begin(),value.end(),',','.');
+    std::istringstream stream(value);
+    stream.imbue(std::locale::classic());
+    double number=0;
+    if (!(stream>>number) || !std::isfinite(number) || number<0) return false;
+    stream>>std::ws;
+    if (!stream.eof()) return false;
+    out=number;
+    return true;
+}
+std::string BoundText(const std::optional<double>& value) {
+    if (!value) return {};
+    std::ostringstream stream;
+    stream.imbue(std::locale::classic());
+    stream<<std::setprecision(9)<<*value;
+    return stream.str();
+}
+std::string StarText(double value) { return "\xE2\x98\x85 "+Rating(value); }
 
 // Tree rows have two heights (42/45dp plus a 6dp gap). Use the
 // shortest step to guarantee coverage even if every visible row is a chart.
@@ -58,6 +82,10 @@ void NativePlayUi::Attach(Rml::ElementDocument* document) noexcept {
     lastTreeGeneration_ = 0;
     lastSummaryKey_.reset();
     lastNotice_.clear();
+    lastFilter_.reset();
+    selectedRating_.reset();
+    focusSelectedRow_=false;
+    dragScroll_=false;
     lastResultsRevision_.reset();
     treeOffsets_.clear();
     treeFirst_ = treeEnd_ = static_cast<std::size_t>(-1);
@@ -116,9 +144,65 @@ void NativePlayUi::SetText(const char* id, const std::string& value) {
         UpdateRmlText(document_->GetElementById(id), value);
 }
 
-bool NativePlayUi::IsSearchFocused() const {
+bool NativePlayUi::IsFilterInputFocused() const {
     if (!document_ || !document_->GetContext()) return false;
-    return document_->GetContext()->GetFocusElement() == document_->GetElementById("search");
+    const auto* focus=document_->GetContext()->GetFocusElement();
+    if (!focus) return false;
+    const auto& id=focus->GetId();
+    return id=="search" || id=="library-min" || id=="library-max";
+}
+
+void NativePlayUi::SyncFilterControls(const SongSelectUi& ui) {
+    if (lastFilter_ && *lastFilter_==ui.filter) return;
+    static const char* const fields[]={"ALL FIELDS","TITLE","ARTIST","MAPPER","TAGS","DIFF NAME"};
+    static const char* const sorts[]={"TITLE","ARTIST","MAPPER","MAX DIFF","BPM"};
+    SetText("search-field",fields[static_cast<int>(ui.filter.field)]);
+    SetText("library-sort",sorts[static_cast<int>(ui.filter.sort)]);
+    SetText("library-sort-direction",ui.filter.descending?"DESC":"ASC");
+    for (const auto& bound : {std::pair{"library-min",ui.filter.minimumDifficulty},
+                              std::pair{"library-max",ui.filter.maximumDifficulty}}) {
+        if (auto* control=dynamic_cast<Rml::ElementFormControlInput*>(document_->GetElementById(bound.first));
+            control && document_->GetContext()->GetFocusElement()!=control) {
+            const auto value=BoundText(bound.second);
+            if (control->GetValue()!=value) control->SetValue(value);
+            control->SetClass("invalid",false);
+        }
+    }
+    lastFilter_=ui.filter;
+}
+
+void NativePlayUi::FocusSelectedDifficulty() {
+    if (!focusSelectedRow_ || !document_ || !currentUi_) return;
+    if (auto* rows=document_->GetElementById("tree")) {
+        for (int i=0;i<rows->GetNumChildren();++i) {
+            auto* row=rows->GetChild(i);
+            if (row && row->GetAttribute<int>("data-song",-1)==currentUi_->selectedSong &&
+                row->GetAttribute<int>("data-chart",-1)==currentUi_->selectedChart) {
+                if (row->Focus()) focusSelectedRow_=false;
+                return;
+            }
+        }
+    }
+}
+
+void NativePlayUi::DragScroll(float x,float y,bool pressed,bool held) {
+    if (!document_ || !currentUi_ || currentUi_->modsOpen || !held) {
+        dragScroll_=false;
+        return;
+    }
+    auto* viewport=document_->GetElementById("tree-scroll");
+    if (!viewport) return;
+    if (pressed) {
+        dragScroll_=x>=viewport->GetAbsoluteLeft() &&
+            x<viewport->GetAbsoluteLeft()+viewport->GetOffsetWidth() &&
+            y>=viewport->GetAbsoluteTop() &&
+            y<viewport->GetAbsoluteTop()+viewport->GetOffsetHeight();
+        dragY_=y;
+    }
+    if (dragScroll_) {
+        viewport->SetScrollTop(viewport->GetScrollTop()+dragY_-y);
+        dragY_=y;
+    }
 }
 
 void NativePlayUi::ProcessEvent(Rml::Event& event) {
@@ -128,6 +212,15 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
     // RmlUi's WidgetTextInput emits Change for every edit (including
     // paste/backspace), not the HTML-style Input event.
     if (event.GetType() == "change") {
+        if (target->GetId()=="library-min" || target->GetId()=="library-max") {
+            if (currentUi_->modsOpen) return;
+            if (auto* field=dynamic_cast<Rml::ElementFormControlInput*>(target)) {
+                auto& bound=target->GetId()=="library-min"?currentUi_->filter.minimumDifficulty:currentUi_->filter.maximumDifficulty;
+                const bool valid=ParseDifficultyBound(field->GetValue(),bound);
+                field->SetClass("invalid",!valid);
+            }
+            return;
+        }
         if (target->GetId()=="ht-rate" || target->GetId()=="dt-rate") {
             if (auto* slider=dynamic_cast<Rml::ElementFormControlInput*>(target)) {
                 try {
@@ -138,7 +231,7 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
             }
             return;
         }
-        if (target->GetId() != "search") return;
+        if (target->GetId() != "search" || currentUi_->modsOpen) return;
         if (auto* search = dynamic_cast<Rml::ElementFormControlInput*>(target)) {
             const auto value = search->GetValue();
             if (value == currentUi_->search) return;
@@ -182,13 +275,28 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
         for (const auto& mod : core::kPlayModDefinitions)
             if (action == std::string("mod-")+mod.id) currentUi_->ToggleMod(mod.mod);
     }
-    else if (action == "edit") pending_.editSelected = true;
+    else if (action == "search-field") {
+        auto& field=currentUi_->filter.field;
+        field=static_cast<LibrarySearchField>((static_cast<int>(field)+1)%6);
+    } else if (action == "library-sort") {
+        auto& sort=currentUi_->filter.sort;
+        sort=static_cast<LibrarySort>((static_cast<int>(sort)+1)%5);
+    } else if (action == "library-sort-direction") {
+        currentUi_->filter.descending=!currentUi_->filter.descending;
+    } else if (action == "library-reset") {
+        currentUi_->filter={};
+        currentUi_->search.clear();
+        lastFilter_.reset();
+        SetSearch("");
+    } else if (action == "edit") {
+        if (currentUi_->ReconcileFilteredSelection(*currentLibrary_)) pending_.editSelected=true;
+    }
     else if (action == "rescan") pending_.refresh = true;
     else if (action == "song") {
         const int song = target->GetAttribute<int>("data-song", -1);
         if (song >= 0) {
             currentUi_->SelectSong(song, *currentLibrary_);
-            currentUi_->treeChartFocused = false;
+            focusSelectedRow_=true;
         }
     } else if (action == "chart") {
         const int song = target->GetAttribute<int>("data-song", -1);
@@ -201,9 +309,10 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
             if (currentUi_->selectedSong != song)
                 currentUi_->SelectSong(song, *currentLibrary_);
             currentUi_->SelectChart(chart, *currentLibrary_);
-            currentUi_->treeChartFocused = true;
+            focusSelectedRow_=true;
         }
     } else if (action == "result") {
+        if (!currentUi_->ReconcileFilteredSelection(*currentLibrary_)) return;
         const int index=target->GetAttribute<int>("data-index",-1);
         if (index>=0 && index<static_cast<int>(currentUi_->results.size()) &&
             currentUi_->results[static_cast<std::size_t>(index)].id==
@@ -238,7 +347,15 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
         ? &library.Songs()[static_cast<std::size_t>(ui.selectedSong - 1)]
         : nullptr;
     const LibraryChart* chart = ui.Selected(library);
-    const auto rating = ui.SelectedDifficulty(library);
+    const bool hasSelection=!LibraryTreeRows(library,ui).empty();
+    const auto rating=hasSelection?selectedRating_:std::nullopt;
+    SetText("mods-rating",rating?StarText(rating->overall):"★ --");
+    if (auto* edit=document_->GetElementById("edit")) {
+        if (hasSelection) edit->RemoveAttribute("disabled");
+        else edit->SetAttribute("disabled",true);
+    }
+    if (auto* history=document_->GetElementById("history"))
+        history->SetProperty("display",hasSelection?"flex":"none");
     const auto metric = [&](double core::ChartDifficulty::* field) {
         return rating ? Rating((*rating).*field) : std::string("--");
     };
@@ -246,28 +363,28 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
     // Initial library-index telemetry is not a user-facing notification.
     SetText("notice", ui.notice.rfind("LIBRARY:", 0) == 0
         ? "" : ui.notice);
-    SetText("song-title", song ? song->title : "BUILT-IN DEMO");
-    SetText("song-author", song
+    SetText("song-title", !hasSelection?"NO MATCHING CHARTS":song?song->title:"BUILT-IN DEMO");
+    SetText("song-author", !hasSelection?"":song
         ? (song->artist.empty() ? "UNKNOWN ARTIST" : song->artist)
         : "LOCUS");
-    SetText("song-mapper", song && !song->mapper.empty()
+    SetText("song-mapper", hasSelection && song && !song->mapper.empty()
         ? "Mapped by " + song->mapper : "");
-    SetText("song-meta", song
+    SetText("song-meta", !hasSelection?"":song
         ? Rating(song->bpm * percent / 100.0) + " BPM  /  " +
           std::to_string(song->charts.size()) + " CHARTS"
         : Rating(120.0 * percent / 100.0) + " BPM  /  1 CHART");
     std::string tags;
-    if (song) {
+    if (hasSelection && song) {
         for (std::size_t i = 0; i < song->tags.size() && i < 3; ++i) {
             if (!tags.empty()) tags += "  /  ";
             tags += song->tags[i];
         }
     }
     SetText("song-tags", tags);
-    SetText("chart-title", chart ? chart->metadata.title : "ORIGINAL");
+    SetText("chart-title", !hasSelection?"":chart?chart->metadata.title:"ORIGINAL");
     SetText("rating", "\xE2\x98\x85 " + metric(&core::ChartDifficulty::overall));
     SetText("chart-notes", rating ? std::to_string(rating->notes) + " EVENTS / " +
-        std::to_string(rating->keyPresses) + " KEYS" : "RATING UNAVAILABLE - RESCAN");
+        std::to_string(rating->keyPresses) + " KEYS" : hasSelection?"RATING UNAVAILABLE - RESCAN":"");
     SetText("metric-speed", metric(&core::ChartDifficulty::speed));
     SetText("metric-rhythm", metric(&core::ChartDifficulty::rhythm));
     SetText("metric-coord", metric(&core::ChartDifficulty::coordination));
@@ -291,9 +408,7 @@ void NativePlayUi::RebuildRows(const SongLibrary& library, SongSelectUi& ui) {
     for (std::size_t index = view.first; index < view.end; ++index) {
         const auto& item = entries[index];
         const bool isChart = item.chart >= 0;
-        const bool active = item.song == ui.selectedSong &&
-            (isChart ? ui.treeChartFocused && item.chart == ui.selectedChart
-                     : !ui.treeChartFocused);
+        const bool active=isChart && item.song==ui.selectedSong && item.chart==ui.selectedChart;
         std::string name;
         double difficulty = 0;
         if (item.song == 0) {
@@ -322,11 +437,10 @@ void NativePlayUi::RebuildRows(const SongLibrary& library, SongSelectUi& ui) {
                   << "'></span>";
         html << "<span class='row-label'>" << EscapeRml(name) << "</span>";
         if (isChart) html << "<span class='row-rating'>"
-                          << "&#9733; " << Rating(difficulty) << "</span>";
+                          << (active && selectedRating_ ? StarText(selectedRating_->overall) :
+                              active ? std::string("★ --") : StarText(difficulty)) << "</span>";
         else {
-            const std::size_t count = item.song == 0 ? 1 :
-                library.Songs()[static_cast<std::size_t>(item.song - 1)]
-                    .charts.size();
+            const std::size_t count=ui.treeCache.matchedCounts[static_cast<std::size_t>(item.song)];
             html << "<span class='row-count'>" << count << "</span>";
         }
         html << "</button>";
@@ -343,19 +457,24 @@ void NativePlayUi::RebuildRows(const SongLibrary& library, SongSelectUi& ui) {
     if (scroll) scroll->SetScrollTop(oldScroll);
     treeFirst_ = view.first;
     treeEnd_ = view.end;
-    SetText("set-count", std::to_string(library.Songs().size() + 1));
+
 }
 
-void NativePlayUi::SyncTreeSelection(const SongSelectUi& ui) {
+void NativePlayUi::SyncTreeSelection(const SongLibrary& library,const SongSelectUi& ui) {
     auto* rows = document_->GetElementById("tree");
     if (!rows) return;
     for (int i=0; i<rows->GetNumChildren(); ++i) {
         auto* row=rows->GetChild(i);
         if (!row || !row->HasAttribute("data-song")) continue;
-        const bool active = row->GetAttribute<int>("data-song",-1)==ui.selectedSong &&
-            row->GetAttribute<int>("data-chart",-1)==
-                (ui.treeChartFocused ? ui.selectedChart : -1);
+        const int song=row->GetAttribute<int>("data-song",-1);
+        const int chart=row->GetAttribute<int>("data-chart",-1);
+        const bool active=chart>=0 && song==ui.selectedSong && chart==ui.selectedChart;
         if (row->IsClassSet("active") != active) row->SetClass("active",active);
+        if (song>=0 && chart>=0 && row->GetNumChildren()==3) {
+            const double base=song==0?DemoChartDifficulty().overall:
+                library.Songs()[static_cast<std::size_t>(song-1)].charts[static_cast<std::size_t>(chart)].difficulty.overall;
+            UpdateRmlText(row->GetChild(2),active?(selectedRating_?StarText(selectedRating_->overall):"★ --"):StarText(base));
+        }
     }
 }
 
@@ -401,6 +520,8 @@ void NativePlayUi::RebuildResults(SongSelectUi& ui) {
 void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
     // Share the cached structural projection with keyboard navigation.
     // Moving between children only changes the active class and scroll.
+    SyncFilterControls(ui);
+    const bool hasSelection=ui.ReconcileFilteredSelection(library);
     const auto& entries = LibraryTreeRows(library,ui);
     const bool structureChanged = lastTreeCache_ != &ui.treeCache ||
         lastTreeGeneration_ != ui.treeCache.generation;
@@ -409,14 +530,16 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
         ui.treeChartFocused != lastTreeChartFocused_;
     if (structureChanged) {
         treeOffsets_ = LibraryRowOffsets(entries);
+        std::size_t charts=0;
+        for (const auto& match : ui.searchCache.matches) charts+=match.charts.size();
+        SetText("set-count",std::to_string(ui.searchCache.matches.size())+" SETS / "+std::to_string(charts)+" CHARTS");
         lastTreeCache_ = &ui.treeCache;
         lastTreeGeneration_ = ui.treeCache.generation;
         treeFirst_ = treeEnd_ = static_cast<std::size_t>(-1);
     }
     auto* scroll = document_->GetElementById("tree-scroll");
-    if (selectionChanged && scroll && scroll->GetClientHeight() > 0.0f) {
-        const auto index = FindLibraryTreeRow(entries,ui.selectedSong,
-            ui.treeChartFocused ? ui.selectedChart : -1);
+    if ((selectionChanged || structureChanged) && scroll && scroll->GetClientHeight() > 0.0f) {
+        const auto index=ui.treeCache.Find(ui.selectedSong,ui.selectedChart);
         if (index < entries.size()) {
             const float start = treeOffsets_[index];
             const float bottom = treeOffsets_[index+1]-6.0f;
@@ -428,11 +551,6 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
                 scroll->SetScrollTop(LibraryScrollPixels(bottom-height,lastDensity_));
         }
     }
-    const auto window = TreeViewport(treeOffsets_,scroll,lastDensity_);
-    if (window.first != treeFirst_ || window.end != treeEnd_)
-        RebuildRows(library,ui);
-    else if (selectionChanged)
-        SyncTreeSelection(ui);
     lastSelectedSong_ = ui.selectedSong;
     lastSelectedChart_ = ui.selectedChart;
     lastTreeChartFocused_ = ui.treeChartFocused;
@@ -441,12 +559,19 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
     const SummaryKey summary{library.Revision(), ui.selectedSong, ui.selectedChart,
         ui.mods.rateMod, ui.mods.halfTimePercent, ui.mods.doubleTimePercent,
         ui.mods.daycore, ui.mods.nightcore, ui.mods.flags, ui.mods.randomSeed,
-        ui.modsOpen};
-    if (!lastSummaryKey_ || *lastSummaryKey_ != summary || lastNotice_ != ui.notice) {
-        UpdateSummary(library, ui);
-        lastSummaryKey_ = summary;
-        lastNotice_ = ui.notice;
+        ui.modsOpen,hasSelection};
+    const bool summaryChanged=!lastSummaryKey_ || *lastSummaryKey_!=summary || lastNotice_!=ui.notice;
+    if (summaryChanged) {
+        selectedRating_=hasSelection?ui.SelectedDifficulty(library):std::nullopt;
+        UpdateSummary(library,ui);
+        lastSummaryKey_=summary;
+        lastNotice_=ui.notice;
     }
+    const auto window=TreeViewport(treeOffsets_,scroll,lastDensity_);
+    if (window.first!=treeFirst_ || window.end!=treeEnd_)
+        RebuildRows(library,ui);
+    else if (selectionChanged || summaryChanged)
+        SyncTreeSelection(library,ui);
     if (!lastResultsRevision_ || *lastResultsRevision_ != ui.resultsRevision) {
         resultFirst_ = resultEnd_ = static_cast<std::size_t>(-1);
         resultRowStep_ = 43.0f;
@@ -498,9 +623,9 @@ void NativePlayUi::ProcessKeyboard(FrameInput& input) {
         SuppressGlobalMenuShortcuts(input);
         return;
     }
-    if (IsSearchFocused()) {
+    if (IsFilterInputFocused()) {
         if (input.cancelLibrarySearch || input.startPressed)
-            if (auto* search = document_->GetElementById("search")) search->Blur();
+            if (auto* field=context->GetFocusElement()) field->Blur();
         SuppressGlobalMenuShortcuts(input);
         return;
     }
@@ -520,16 +645,21 @@ void NativePlayUi::ProcessKeyboard(FrameInput& input) {
     }
     auto& ui = *currentUi_;
     const auto& library = *currentLibrary_;
-    if (input.libraryTreeDelta) ui.MoveTree(input.libraryTreeDelta,library);
-    if (input.libraryChartDelta) ui.MoveChart(input.libraryChartDelta,library);
+    if (input.libraryTreeDelta || input.libraryChartDelta) {
+        if (input.libraryTreeDelta) ui.MoveTree(input.libraryTreeDelta,library);
+        if (input.libraryChartDelta) ui.MoveChart(input.libraryChartDelta,library);
+        focusSelectedRow_=true;
+    }
 
     // A pointer command already emitted by RmlUi owns this frame. Otherwise
     // resolve the configured library shortcuts.
     if (!pending_.playSelected && !pending_.editSelected &&
         pending_.viewResultIndex < 0 && !pending_.refresh) {
-        if (input.openEditorPressed) pending_.editSelected = true;
-        else if (input.startPressed) pending_.playSelected = true;
-        else if (input.refreshLibraryPressed) pending_.refresh = true;
+        if (input.refreshLibraryPressed) pending_.refresh=true;
+        else if (ui.ReconcileFilteredSelection(library)) {
+            if (input.openEditorPressed) pending_.editSelected=true;
+            else if (input.startPressed) pending_.playSelected=true;
+        }
     }
     input.startPressed = false;
     input.openEditorPressed = false;

@@ -73,6 +73,10 @@ const std::vector<LibrarySearchMatch>& LibrarySearchCache::Match(
                 match.highestDifficulty=std::max(match.highestDifficulty,value);
             }
         }
+        if (settings.sort==LibrarySort::Difficulty)
+            std::stable_sort(match.charts.begin(),match.charts.end(),[&](int a,int b){
+                return settings.descending?rating(a)>rating(b):rating(a)<rating(b);
+            });
         if (!match.charts.empty()) next.push_back(std::move(match));
     };
     static const std::vector<std::string> demoNames{core::NormalizedSearchKey("ORIGINAL")};
@@ -144,7 +148,9 @@ const std::vector<LibraryTreeEntry>& LibraryTreeRows(const SongLibrary& songs,
         return cache.rows;
     std::vector<LibraryTreeEntry> entries;
     entries.reserve(matches.size()+20);
+    cache.matchedCounts.assign(songs.Songs().size()+1,0);
     for (const auto& match : matches) {
+        cache.matchedCounts[static_cast<std::size_t>(match.song)]=match.charts.size();
         entries.push_back({match.song,-1});
         if (match.song==ui.selectedSong)
             for (const int chart : match.charts) entries.push_back({match.song,chart});

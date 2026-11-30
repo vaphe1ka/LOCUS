@@ -55,10 +55,9 @@ FrameInput PollInput(bool debugScreens, Screen currentScreen,
     input.openSettingsPressed = shortcut(ShortcutAction::OpenSettings);
     if (currentScreen == Screen::SongSelect) {
         input.refreshLibraryPressed = shortcut(ShortcutAction::RefreshLibrary);
-        input.libraryTreeDelta = static_cast<int>(IsKeyPressed(KEY_DOWN)) -
-                                 static_cast<int>(IsKeyPressed(KEY_UP));
-        input.libraryChartDelta = static_cast<int>(IsKeyPressed(KEY_RIGHT)) -
-                                  static_cast<int>(IsKeyPressed(KEY_LEFT));
+        const auto navigation=[&](int key){return IsKeyPressed(key)||IsKeyPressedRepeat(key);};
+        input.libraryTreeDelta=static_cast<int>(navigation(KEY_DOWN))-static_cast<int>(navigation(KEY_UP));
+        input.libraryChartDelta=static_cast<int>(navigation(KEY_RIGHT))-static_cast<int>(navigation(KEY_LEFT));
         input.cancelLibrarySearch = IsKeyPressed(KEY_ESCAPE);
     }
     input.editorSave = shortcut(ShortcutAction::EditorSave);

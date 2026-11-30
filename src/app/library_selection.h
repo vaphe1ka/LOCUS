@@ -70,7 +70,7 @@ struct LibraryTreeCache {
     int expandedSong = -1;
     std::uint64_t matchGeneration = 0;
     std::vector<LibraryTreeEntry> rows;
-    std::vector<std::size_t> parents, children;
+    std::vector<std::size_t> parents, children, matchedCounts;
     std::size_t Find(int song, int chart) const noexcept;
 };
 

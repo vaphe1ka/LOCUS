@@ -182,3 +182,13 @@ consumes background shortcuts before the library becomes interactive again.
 The built-in demo has one lazily initialized unmodified difficulty rating,
 shared by its row and summary instead of recalculating it on virtual row
 rebuilds. The modifiers Close button is the stable modal focus target.
+
+PLAY filters use normalized field-specific text (title, artist, mapper, tags,
+difficulty name or all fields), optional inclusive base-difficulty bounds,
+and ascending/descending order by title, artist, mapper, maximum matching
+base difficulty or BPM. Cached matching indices and reverse row positions
+preserve virtualization independently of sorting. A Song Set click chooses
+its first visible difficulty; keyboard navigation skips parent rows. Hold an
+arrow for repeated movement or drag the list with the right mouse button.
+The selected chart row, summary and modifier panel share the exact modified
+rating; catalog sorting/filter bounds intentionally use unmodified difficulty.

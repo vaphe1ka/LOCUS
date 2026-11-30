@@ -25,16 +25,19 @@ public:
     void Sync();
     void ProcessEvent(Rml::Event& event);
     void ProcessKeyboard(FrameInput& input);
+    void FocusSelectedDifficulty();
+    void DragScroll(float x,float y,bool pressed,bool held);
     MenuEvents EndFrame() noexcept;
 
 private:
     void Rebuild(const SongLibrary& library, SongSelectUi& ui);
     void UpdateSummary(const SongLibrary& library, SongSelectUi& ui);
     void RebuildRows(const SongLibrary& library, SongSelectUi& ui);
-    void SyncTreeSelection(const SongSelectUi& ui);
+    void SyncTreeSelection(const SongLibrary& library,const SongSelectUi& ui);
+    void SyncFilterControls(const SongSelectUi& ui);
     void RebuildResults(SongSelectUi& ui);
     void SetText(const char* id, const std::string& value);
-    bool IsSearchFocused() const;
+    bool IsFilterInputFocused() const;
 
     Rml::ElementDocument* document_ = nullptr;
     const SongLibrary* currentLibrary_ = nullptr;
@@ -43,9 +46,14 @@ private:
     float lastDensity_ = 1.0f;
     // Compare model values directly; do not serialize a cache key each frame.
     using SummaryKey = std::tuple<std::uint64_t, int, int, core::RateMod,
-        int, int, bool, bool, core::ModFlags, std::uint32_t, bool>;
+        int, int, bool, bool, core::ModFlags, std::uint32_t, bool, bool>;
     std::optional<SummaryKey> lastSummaryKey_;
     std::string lastNotice_;
+    std::optional<LibraryFilter> lastFilter_;
+    std::optional<core::ChartDifficulty> selectedRating_;
+    bool focusSelectedRow_ = false;
+    bool dragScroll_ = false;
+    float dragY_ = 0.0f;
     std::optional<std::uint64_t> lastResultsRevision_;
     const LibraryTreeCache* lastTreeCache_ = nullptr; // identity only
     std::uint64_t lastTreeGeneration_ = 0;

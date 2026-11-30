@@ -143,6 +143,15 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
             context->ProcessMouseButtonUp(0,0);
         };
         click(nc);
+        presenter.Sync();
+        context->Update();
+        auto* modRating=document->GetElementById("mods-rating");
+        auto* summaryRating=document->GetElementById("rating");
+        auto* moddedRow=ChartRow(tree,1,0);
+        ok &= Check(modRating && summaryRating && moddedRow &&
+                    moddedRow->GetChild(2)->GetInnerRML()==summaryRating->GetInnerRML() &&
+                    modRating->GetInnerRML()==summaryRating->GetInnerRML(),
+                    "selected row, summary and mods use one recalculated rating");
         ok &= Check(nc && selection.mods.RatePercent()==125 &&
             selection.mods.PitchFollowsRate(125) && selection.mods.flags==0,
             "NC activates DT with local pitch variant only");
@@ -316,6 +325,31 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
                     !keyboard.startPressed && !keyboard.openEditorPressed &&
                     !keyboard.refreshLibraryPressed,
                     "search owns activation, rebindable shortcuts and navigation");
+        presenter.BeginFrame(library,selection,1.6f);
+        auto* scope=document->GetElementById("search-field");
+        auto* reset=document->GetElementById("library-reset");
+        for (int i=0;i<5 && scope;++i) scope->Click();
+        if (search) { search->Focus(); context->ProcessTextInput("Hard"); }
+        presenter.Sync();
+        context->Update();
+        ok &= Check(scope && selection.filter.field==LibrarySearchField::DifficultyName &&
+                    selection.selectedChart==1 && ChartRow(tree,1,1) &&
+                    !ChartRow(tree,1,0),"field control filters and selects a real difficulty");
+        if (reset) reset->Click();
+        presenter.Sync();
+        context->Update();
+        ok &= Check(reset && selection.search.empty() && ChartRow(tree,1,0) &&
+                    ChartRow(tree,1,1),"reset restores complete catalog projection");
+        auto* parent=ChartRow(tree,1,-1);
+        if (parent) parent->Click();
+        presenter.Sync();
+        context->Update();
+        presenter.FocusSelectedDifficulty();
+        ok &= Check(parent && selection.selectedChart==0 && ChartRow(tree,1,0) &&
+                    ChartRow(tree,1,0)->IsClassSet("active") &&
+                    context->GetFocusElement()==ChartRow(tree,1,0),
+                    "pack activation selects and focuses first visible difficulty");
+        presenter.EndFrame();
         presenter.Attach(nullptr);
         document->RemoveEventListener("click",&listener);
         document->RemoveEventListener("change",&listener);

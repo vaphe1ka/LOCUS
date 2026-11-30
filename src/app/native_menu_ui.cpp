@@ -870,6 +870,11 @@ MenuEvents NativeMenuUi::Update(const SongLibrary& library, SongSelectUi& ui,
     auto* close = document_->GetElementById("mods-close");
     // Apply rebuilt history row geometry before hit-testing mouse events.
     PumpInput(!modsWereOpen, true, false);
+    if (!modsWereOpen) {
+        const auto mouse=GetMousePosition();
+        playPresenter_.DragScroll(mouse.x,mouse.y,IsMouseButtonPressed(MOUSE_BUTTON_RIGHT),
+                                 IsMouseButtonDown(MOUSE_BUTTON_RIGHT));
+    }
     if (modsWereOpen) {
         if (!ui.modsOpen) {
             // A pointer dismissal must not activate the now-hidden button
@@ -904,6 +909,7 @@ MenuEvents NativeMenuUi::Update(const SongLibrary& library, SongSelectUi& ui,
     playPresenter_.Sync();
     context_->Update();
     if (ui.modsOpen) FocusRmlModalControlIfOutside(overlay,close);
+    else playPresenter_.FocusSelectedDifficulty();
     return playPresenter_.EndFrame();
 }
 
