@@ -21,7 +21,7 @@ bool SessionManager::CaptureOnlineReplay(OnlineLaunch& launch,core::ReplayTrace&
     std::lock_guard<std::mutex> lock(mutex_);
     const auto& a=launch.Attempt();
     const double offset=launch.Map().Chart().offsetSeconds;
-    if(shutdown_||!replay_.supported||outstanding_!=&launch||launch.completionCaptured_||replay_.saveJob||
+    if(shutdown_||!replay_.supported||launch_.outstanding!=&launch||launch.completionCaptured_||replay_.saveJob||
         trace.events.empty()||trace.events.size()>core::kMaxReplayEvents||
         trace.judgementVersion!=a.judgementVersion||trace.ratePercent!=a.request.ratePercent||
         trace.modFlags!=a.request.modFlags||trace.modSeed!=a.modSeed||trace.offsetSeconds!=offset)return false;
@@ -76,7 +76,7 @@ void SessionManager::SaveReplayLocked(std::unique_lock<std::mutex>& lock) {
 bool SessionManager::BeginQueueAction(ReplayQueueAction action,std::string_view id,std::uint64_t revision){
     std::lock_guard<std::mutex> lock(mutex_);
     if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
-        !QueueEligibleLocked()||outstanding_||replay_.queueAction||replay_.queueView.scanning||replay_.queueView.submitting||
+        !QueueEligibleLocked()||launch_.outstanding||replay_.queueAction||replay_.queueView.scanning||replay_.queueView.submitting||
         replay_.queueView.playerId!=view_.player->id||replay_.queueView.revision!=revision)return false;
     if(action!=ReplayQueueAction::Refresh){
         if(!replay_.queueView.available||!online::AttemptPath(id)||!replay_.queueView.entries||
@@ -91,10 +91,10 @@ bool SessionManager::BeginQueueAction(ReplayQueueAction action,std::string_view 
 bool SessionManager::QueueEligibleLocked() const {
     // Do not compete with preparing or actively playing a map. A taken
     // lease may submit after its completion is durably saved.
-    return replay_.supported&&(!outstanding_||replay_.saveView.phase==ReplaySavePhase::Saved||replay_.saveView.phase==ReplaySavePhase::Failed)&&
+    return replay_.supported&&(!launch_.outstanding||replay_.saveView.phase==ReplaySavePhase::Saved||replay_.saveView.phase==ReplaySavePhase::Failed)&&
         !ContentBusyLocked()&&
-        (launch_.phase==LaunchPhase::Idle||launch_.phase==LaunchPhase::Failed||
-         launch_.phase==LaunchPhase::Cancelled||launch_.phase==LaunchPhase::Taken);
+        (launch_.view.phase==LaunchPhase::Idle||launch_.view.phase==LaunchPhase::Failed||
+         launch_.view.phase==LaunchPhase::Cancelled||launch_.view.phase==LaunchPhase::Taken);
 }
 void SessionManager::ServiceQueueLocked(std::unique_lock<std::mutex>& lock,const Session& session) {
     const auto owner=session.player.id;
@@ -211,7 +211,7 @@ void SessionManager::ClearScoreLocked(){
 }
 bool SessionManager::ScoreEligibleLocked() const{
     using S=online::ScoreStatus;
-    return outstanding_&&replay_.scoreAttempt&&replay_.scoreAttempt->replay&&replay_.scoreView.accepted&&
+    return launch_.outstanding&&replay_.scoreAttempt&&replay_.scoreAttempt->replay&&replay_.scoreView.accepted&&
         view_.player&&view_.player->id==replay_.scoreView.playerId&&QueueEligibleLocked()&&
         replay_.scoreView.status!=S::Verified&&replay_.scoreView.status!=S::Rejected&&
         replay_.scoreView.status!=S::Failed&&replay_.scoreView.status!=S::Expired;

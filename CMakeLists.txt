@@ -149,7 +149,7 @@ endif()
 
 # Account protocol and browser flow; only the platform adapter performs I/O.
 find_package(Threads REQUIRED)
-add_library(locus_account STATIC src/app/account_protocol.cpp src/app/account_session.cpp src/app/account_content.cpp src/app/account_replay_delivery.cpp src/app/online_screen_controller.cpp src/app/online_attempt_session.cpp)
+add_library(locus_account STATIC src/app/account_protocol.cpp src/app/account_session.cpp src/app/account_launch.cpp src/app/account_content.cpp src/app/account_replay_delivery.cpp src/app/online_screen_controller.cpp src/app/online_attempt_session.cpp)
 target_compile_features(locus_account PUBLIC cxx_std_17)
 target_include_directories(locus_account PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(locus_account PUBLIC locus_native_oauth locus_https_transport locus_online_revision PRIVATE nlohmann_json::nlohmann_json Threads::Threads)

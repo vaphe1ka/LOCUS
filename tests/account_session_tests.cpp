@@ -656,6 +656,7 @@ int main() {
         const auto retry=manager.LaunchSnapshot();
         Check(retry.attemptStatus==online::AttemptStatus::TransportFailed&&c.prepares==1&&c.keys==1&&
             c.issues==1&&!manager.BeginCatalog()&&!manager.BeginMapFetch(id)&&
+             !manager.BeginHistory()&&!manager.BeginRanking()&&!manager.BeginProfile(id)&&
             !manager.BeginOnlineLaunch(id,page,125,32)&&!manager.RetryOnlineLaunch(retry.revision-1),
             "retry holds exact operation");
         Check(manager.RetryOnlineLaunch(retry.revision),"retry");

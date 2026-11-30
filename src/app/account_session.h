@@ -277,6 +277,12 @@ private:
     bool LaunchBusyLocked() const;
     bool LaunchCleanupNeededLocked() const;
     void ResetLaunchLocked(LaunchPhase phase);
+    bool LaunchQueuedLocked() const noexcept;
+    bool LaunchReadyExpiredLocked() const noexcept;
+    std::chrono::steady_clock::time_point LaunchDeadlineLocked(
+        std::chrono::steady_clock::time_point deadline) const noexcept;
+    bool ServiceLaunchLocked(std::unique_lock<std::mutex>& lock,const Session& session);
+    void ReleaseLaunchResourcesLocked(std::unique_lock<std::mutex>& lock,bool shutdown);
     struct SaveJob {
         std::string owner;
         online::AttemptReceipt attempt;
@@ -317,13 +323,17 @@ private:
         std::atomic_bool catalogCancel{false};
         std::atomic_bool mapCancel{false};
     } content_;
-    LaunchView launch_;
-    std::atomic_bool launchCancel_{false};
-    std::unique_ptr<online::PreparedRevision> prepared_;
-    std::optional<online::AttemptRequest> launchRequest_;
-    std::unique_ptr<OnlineLaunch> ready_, retired_;
-    const OnlineLaunch* outstanding_=nullptr;
-    std::chrono::steady_clock::time_point readyUntil_{};
+    // A prepared revision and issued attempt are one single-use lease.
+    // Taken leases are owned by the application, never by the account worker.
+    struct LaunchState {
+        LaunchView view;
+        std::atomic_bool cancel{false};
+        std::unique_ptr<online::PreparedRevision> prepared;
+        std::optional<online::AttemptRequest> request;
+        std::unique_ptr<OnlineLaunch> ready, retired;
+        const OnlineLaunch* outstanding=nullptr;
+        std::chrono::steady_clock::time_point readyUntil{};
+    } launch_;
     // All replay delivery state shares the account mutex and worker. The
     // pending save survives logout; queue and score views are login-scoped.
     struct ReplayState {
