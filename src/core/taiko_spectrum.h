@@ -13,6 +13,9 @@ struct TaikoSpectrumFrame {
     // <100, 100-250, 250-500, 500-2000, 2000-5000, >=5000 Hz.
     std::array<std::uint8_t,6> bands{};
     std::uint8_t level=0,flux=0;
+    // Pitch-class power from resolved spectral peaks (C through B).
+    // Sum can be less than 255 when pitch evidence is weak.
+    std::array<std::uint8_t,12> chroma{};
 };
 struct TaikoTexture {
     double confidence=0,activity=0,motion=0,bass=0;

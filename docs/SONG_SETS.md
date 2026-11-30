@@ -262,7 +262,19 @@ activity, bass share and signal confidence. Stable textures gently favor
 streams; changing textures can favor contours, alternating voices or echoes
 when supported by the mapped rhythm. This affects gesture selection, not note
 times or mandatory difficulty; physical and reading costs remain independent.
-Exact repeated motifs retain their cardinal skeleton. If analysis is
+Exact repeated motifs retain their cardinal skeleton. In addition, each
+spectral frame carries twelve pitch-class features from interpolated spectral
+peaks. Musical can compare the ordered harmonic, spectral and dynamic context
+over two source beats around a phrase start, normalized for overall gain.
+An approximate index uses four coarse keys and at most 32 retrieved entries;
+nearby overlapping contexts and stationary/silent contexts are excluded or
+given little confidence. If there is no exact or near-exact rhythm/voice
+match, a non-overlapping audio recurrence may suggest a previous motif even
+when several hit colours or notes differ. At least three matching beat
+positions, covering half of both phrases, are needed. The confidence scales
+the soft inheritance cost; the independent shape still competes on physical
+and reading costs. This is local musical recurrence, not full song-form
+classification or guaranteed melody transcription. If analysis is
 unavailable or silent, the texture contribution vanishes. Within an OSZ, matching hits from the sparsest chart
 provide soft direction preferences for the other difficulties.
 

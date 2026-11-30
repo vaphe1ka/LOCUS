@@ -1,6 +1,7 @@
 #include "app/song_library.h"
 #include "app/taiko_audio.h"
 #include "app/taiko_spectrum_analyzer.h"
+#include "core/taiko_audio_context.h"
 #include "app/osu_set_import.h"
 #include "app/local_identity.h"
 #include "song_fixture.h"
@@ -91,8 +92,44 @@ void SpectrumAnalysis() {
     Check(frames.size()==1,"final partial spectrum");
 }
 
+void AudioRecurrence() {
+    constexpr unsigned rate=48000;
+    TaikoSpectrumAnalyzer analyzer(rate,2);
+    std::vector<TaikoSpectrumFrame> frames;
+    // Equal spectral bands, different melodies. Repeat A at half amplitude.
+    const double a[]={440,523.251,659.255,587.33}, b[]={493.883,554.365,698.456,622.254};
+    for (unsigned i=0;i<rate*6;++i) {
+        const auto part=i/(rate*6/5),cell=(i/(rate*3/10))%4;
+        const double hz=part==1 ? b[cell] : part>=3 ? 440 : a[cell];
+        const float v=(part==2 ? .35f : .7f)*std::sin(6.283185307179586*hz*i/rate);
+        const float pcm[]={v,-v};
+        analyzer.Push(pcm,frames);
+    }
+    analyzer.Finish(frames);
+    using namespace locus::core::taiko;
+    const auto first=DescribeAudioContext(frames,600,600);
+    const auto other=DescribeAudioContext(frames,1800,600);
+    const auto repeated=DescribeAudioContext(frames,3000,600);
+    const auto steady=DescribeAudioContext(frames,4800,600);
+    Check(first.confidence>.3 && repeated.confidence>.3 && steady.confidence<.05,
+          "context confidence");
+    Check(std::max_element(frames[4].chroma.begin(),frames[4].chroma.end())-
+          frames[4].chroma.begin()==9,"A pitch class");
+    AudioContextIndex index;
+    index.Remember(first,600,600,0);
+    index.Remember(other,1800,600,1);
+    const auto match=index.Find(repeated,3000,600);
+    Check(!match.empty() && match.front().reference==0 &&
+          match.front().confidence>.25,"audio recurrence independent of gain");
+    Check(index.Find(first,700,600).empty(),"exclude overlapping contexts");
+    Check(DescribeAudioContext(frames,0,600).confidence==0,"no extrapolation");
+    const std::vector<TaikoSpectrumFrame> silence(100);
+    Check(DescribeAudioContext(silence,800,400).confidence==0,"silent context");
+}
+
 int main() {
     SpectrumAnalysis();
+    AudioRecurrence();
     Temp temp;
     const auto wav=temp.path/"source.wav";
     Check(locus::test::WriteSilentWav(wav),"wav fixture");

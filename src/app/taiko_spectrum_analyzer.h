@@ -78,6 +78,25 @@ private:
         };
         core::TaikoSpectrumFrame frame;
         if (total>0) for (std::size_t b=0;b<bands.size();++b) frame.bands[b]=byte(bands[b]/total);
+        std::array<double,12> chroma{};
+        for (std::size_t k=1;k+1<power_.size();++k) {
+            const double hz=static_cast<double>(k)*rate_/size_;
+            if (hz<200 || hz>5000) continue;
+            const double left=power_[k-1], center=power_[k], right=power_[k+1];
+            if (center<=left || center<=right) continue;
+            // Parabolic interpolation in log power reduces FFT-bin pitch bias.
+            const double l=std::log(std::max(left,1e-30));
+            const double m=std::log(center), r=std::log(std::max(right,1e-30));
+            const double offset=std::clamp(.5*(l-r)/(l-2*m+r),-.5,.5);
+            const double midi=69+12*std::log2((k+offset)*rate_/size_/440.0);
+            const auto note=static_cast<int>(std::floor(midi));
+            const double fraction=midi-note;
+            const double weight=2*(center-.5*(left+right))/channels_;
+            chroma[(note%12+12)%12]+=weight*(1-fraction);
+            chroma[((note+1)%12+12)%12]+=weight*fraction;
+        }
+        if (total>0) for (std::size_t c=0;c<chroma.size();++c)
+            frame.chroma[c]=byte(chroma[c]/total);
         frame.level=byte(std::sqrt(total/(size_*windowEnergy_)));
         frame.flux=byte(fluxScale>0 ? flux/fluxScale : 0);
         out.push_back(frame);

@@ -1,6 +1,7 @@
 #include "core/osu_taiko.h"
 #include "core/taiko_patterns.h"
 #include "core/taiko_motif_index.h"
+#include "core/taiko_audio_context.h"
 #include "core/taiko_playability.h"
 #include "core/input_strain_primitives.h"
 #include <algorithm>
@@ -95,6 +96,16 @@ void LocalPulse() {
     Check(TaikoLocalPulse(map,0,map.notes.size(),map.timing[0])==240);
     map.notes={{0},{60}};
     Check(TaikoLocalPulse(map,0,map.notes.size(),map.timing[0])==60);
+}
+
+void AudioRhythmAlignment() {
+    using taiko::AlignAudioRhythm;
+    // Different voices and an extra hit, same source beat positions.
+    const auto match=AlignAudioRhythm({0,48,97,144,193},{0,50,74,98,145,195});
+    Check(match.size()==5);
+    Check(match[2]==std::make_pair(std::size_t(2),std::size_t(3)));
+    Check(AlignAudioRhythm({0,48,96},{0,20,40,60,80,100}).empty());
+    Check(AlignAudioRhythm({0,48},{0,48}).empty());
 }
 
 void MotifVariations() {
@@ -276,6 +287,7 @@ int main() {
     OrientationSearch();
     ThemeRecognition();
     MotifVariations();
+    AudioRhythmAlignment();
     LocalPulse();
     Playability();
     const std::string header="osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:鬼\n";

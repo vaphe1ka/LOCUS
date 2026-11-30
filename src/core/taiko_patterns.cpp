@@ -1,5 +1,6 @@
 #include "core/taiko_patterns.h"
 #include "core/taiko_motif_index.h"
+#include "core/taiko_audio_context.h"
 #include "core/taiko_grid.h"
 #include "core/input_strain_primitives.h"
 #include "core/taiko_playability.h"
@@ -137,6 +138,7 @@ struct Phrase {
     std::vector<bool> voice;
     double switches=0, pairs=0, uneven=0;
     TaikoTexture texture;
+    double beatMs=0;
     std::vector<bool> echoSecond;
     std::vector<std::pair<std::size_t,H>> anchors;
     bool anchorRim=false;
@@ -146,6 +148,7 @@ Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
                 const TaikoTiming& timing,const TaikoAudio& audio,TaikoStyle style) {
     Phrase p{};
     p.begin=begin;
+    p.beatMs=timing.beatMs;
     const auto& hits=map.notes;
     if (style==TaikoStyle::Musical)
         p.texture=DescribeTaikoTexture(audio.spectrum,hits[begin].timeMs,hits[end-1].timeMs);
@@ -654,6 +657,7 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
     // preserve the common opening when a later phrase changes its ending.
     std::map<std::vector<int>,const Motif*> prefixes;
     TaikoMotifIndex motifIndex;
+    taiko::AudioContextIndex audioIndex;
     std::vector<const Motif*> references;
     const auto phrases=AnalyzePhrases(map,options,audio,guide,motifs);
 
@@ -661,6 +665,11 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
     std::vector<PlannedPhrase> plan;
     plan.reserve(phrases.size());
     for (const auto& p:phrases) {
+        const auto phraseIndex=plan.size();
+        const double startMs=map.notes[p.begin].timeMs;
+        const auto context=options.style==TaikoStyle::Musical ?
+            taiko::DescribeAudioContext(audio.spectrum,startMs,p.beatMs) :
+            taiko::AudioContext{};
         auto& motif=motifs.at(p.tokens);
         Choice best;
         if (!motif.original.empty() && p.tokens.size()>=2) {
@@ -672,9 +681,28 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
             }
         } else {
             const Motif* related=nullptr;
-            const auto match=options.style==TaikoStyle::Musical ?
+            auto match=options.style==TaikoStyle::Musical ?
                 motifIndex.Find(p.onsets) : std::optional<TaikoMotifIndex::Match>{};
+            double inheritanceWeight=2.0;
             if (match) related=references[match->reference];
+            // Audio can identify a recurrence even when the mapper changed
+            // colours or added more than one hit. Keep rhythm compatibility
+            // and let the independent candidate compete with inheritance.
+            if (!match && p.onsets.size()>=3) {
+                double bestEvidence=0;
+                for (const auto& candidate:audioIndex.Find(context,startMs,p.beatMs)) {
+                    const auto& ref=phrases[candidate.reference];
+                    auto aligned=taiko::AlignAudioRhythm(p.onsets,ref.onsets);
+                    if (aligned.empty()) continue;
+                    const double evidence=candidate.confidence*aligned.size()/
+                        std::max(p.onsets.size(),ref.onsets.size());
+                    if (evidence<=bestEvidence) continue;
+                    bestEvidence=evidence;
+                    related=&motifs.at(ref.tokens);
+                    match=TaikoMotifIndex::Match{candidate.reference,std::move(aligned)};
+                }
+                if (match) inheritanceWeight*=bestEvidence;
+            }
             auto prefix=p.tokens;
             while (!related && prefix.size()>3) {
                 prefix.pop_back();
@@ -707,7 +735,7 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
                     if (match) {
                         for (const auto& [q,r]:match->aligned) {
                             if (v==0) base[q]=related->original[r];
-                            else if (base[q]!=related->original[r]) deviation+=2.0;
+                            else if (base[q]!=related->original[r]) deviation+=inheritanceWeight;
                         }
                     } else if (related) {
                         for (std::size_t j=0;j<prefix.size();++j) {
@@ -734,6 +762,7 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
         ++motif.occurrences;
         hands=best.hands;
         plan.push_back({std::move(best.played),std::move(best.skeleton),best.gesture});
+        if (p.onsets.size()>=3) audioIndex.Remember(context,startMs,p.beatMs,phraseIndex);
     }
     if (options.variation==TaikoVariation::Transform)
         OptimizeOrientations(map,phrases,options.style,plan);
