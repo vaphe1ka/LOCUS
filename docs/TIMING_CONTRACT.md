@@ -126,3 +126,5 @@ Outro presentation advances along the same compiled `TimedRoute` as live
 play; its explicit end-extension policy continues the final run without
 fabricating a scored event. The marker and ribbon use one route window before,
 through and after the endpoint, not a separately drawn straight line.
+
+ChartPlayback now builds the shared TempoProjection once at Configure and performs indexed lookups rather than scanning the tempo map on every tick query. Exact authored event times and judgement rules are unchanged. A native input queue overflow is surfaced as lost input integrity for the active attempt; the truncated event batch cannot be scored as a saved local or submitted online result. Retry resets this flag. Suppression tracks keys pressed during the overflow until all physical keys release.

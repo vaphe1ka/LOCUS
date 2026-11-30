@@ -984,7 +984,12 @@ int main(int argc, char** argv) try {
         if (state.screen == Screen::Play) {
             const bool alreadyCompleted = sessionCompleted;
             if (input.pausePressed || input.restartPressed) hitSounds.Stop();
+            const bool hadInputLoss=gameSession.InputIntegrityLost();
             playActions.Update(input, now);
+            if (!hadInputLoss && gameSession.InputIntegrityLost()) {
+                presentation.ShowAdjustment("INPUT OVERFLOW / RESULT WILL NOT BE SAVED",now);
+                std::cerr<<"PLAY_INPUT_OVERFLOW\n";
+            }
             const auto hitCount=gameSession.TakeHitSoundCount();
             for (unsigned i=0;i<std::min(hitCount,16u);++i)
                 hitSounds.Play(settings.hitSoundVolume);
@@ -999,6 +1004,10 @@ int main(int argc, char** argv) try {
                 displayedResultBackgroundPath=playedBackgroundPath;
                 gameSession.Stop(customChart);
                 gameSession.ClearReplay();
+            } else if (!alreadyCompleted && sessionCompleted && gameSession.InputIntegrityLost()) {
+                libraryUi.replayNotice="INPUT OVERFLOW / RESULT NOT SAVED";
+                libraryUi.notice=libraryUi.replayNotice;
+                if (onlineRun) onlineRun.Complete({},false,false,judge.ScorableCount());
             } else if(!alreadyCompleted&&sessionCompleted&&onlineRun) {
                 // The complete live trace moves to the account worker. The
                 // owner and attempt come from the taken lease, never from

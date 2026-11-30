@@ -24,8 +24,9 @@ struct DirectionKeyBatch {
     static constexpr std::size_t kCapacity = 256;
     std::array<DirectionKeyEvent, kCapacity> events{};
     std::size_t size = 0;
+    bool overflowed = false;
 
-    void Clear() noexcept { size = 0; }
+    void Clear() noexcept { size = 0; overflowed = false; }
     bool Empty() const noexcept { return size == 0; }
 };
 
@@ -51,7 +52,7 @@ public:
         for (std::size_t lane = 0; lane < keys_.size(); ++lane) {
             if (key != keys_[lane]) continue;
             if (suppressed_) {
-                if (!pressed) held_[lane] = false;
+                held_[lane] = pressed; // Track new keys too until all are released.
                 if (std::none_of(held_.begin(), held_.end(),
                                  [](bool down) { return down; }))
                     suppressed_ = false;
@@ -77,6 +78,8 @@ public:
 
     void DrainInto(DirectionKeyBatch& events) noexcept {
         events.size = pending_.size;
+        events.overflowed = overflowed_;
+        overflowed_ = false;
         std::copy_n(pending_.events.begin(), events.size, events.events.begin());
         pending_.Clear();
         std::sort(events.events.begin(),
@@ -95,7 +98,7 @@ public:
 
     // Menu, pause and modal transitions consume no buffered scored input.
     // The held state is retained so an already-down key cannot re-trigger.
-    void DiscardPending() noexcept { pending_.Clear(); }
+    void DiscardPending() noexcept { pending_.Clear(); overflowed_=false; }
 
     // On lost window focus, the OS may never send the corresponding key-up.
     void Reset() noexcept {

@@ -116,8 +116,10 @@ inline double TempoMsAtBeat(const std::vector<TempoMarker>& map,
 class TempoProjection {
 public:
     TempoProjection(const Chart& chart,double offsetSeconds)
-        : bpm_(chart.bpm),offset_(offsetSeconds),ticks_(chart.ticksPerBeat) {
-        const auto& map=chart.tempoMap;
+        : TempoProjection(chart.bpm,offsetSeconds,chart.ticksPerBeat,chart.tempoMap) {}
+    TempoProjection(double bpm,double offsetSeconds,int ticksPerBeat,
+                    const std::vector<TempoMarker>& map)
+        : bpm_(bpm),offset_(offsetSeconds),ticks_(ticksPerBeat) {
         segments_.reserve(map.size());
         double anchor=0.0;
         double prefixEnd=0.0;

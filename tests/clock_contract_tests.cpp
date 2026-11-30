@@ -160,6 +160,11 @@ int main() {
                 std::isfinite(lead),
                 "first note at zero gets a negative silent movement lead-in");
 
+    const std::vector<core::TempoMarker> varied{{-125,120.0},{1751,180.0},{2699,73.0},{3123,200.0}};
+    play.Configure(120.0,-0.125,varied,48);
+    for (double at:{-1.0,-0.125,0.0,1.750,1.751,1.752,2.699,3.123,4.0})
+        ok &= Check(Close(play.BeatAtAudioSeconds(at),48*core::TempoBeatAtMs(varied,at*1000)),
+                    "indexed playback timing agrees with scalar reference across markers");
     play.Configure(120.0, 0.0, {{0, 120.0}, {2000, 180.0}}, 1);
     constexpr double t0 = 100.0;
     ok &= Check(play.StartAtAudioSeconds(-2.0, t0) &&

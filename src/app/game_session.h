@@ -68,6 +68,7 @@ public:
     // New attempts are always fixed-rate. Historical result summaries can
     // still contain the legacy variable-rate flag.
     bool VariablePracticeRate() const noexcept { return variablePracticeRate_; }
+    bool InputIntegrityLost() const noexcept { return inputIntegrityLost_; }
     void SetGlobalOffsetMs(int milliseconds) noexcept {
         configuredOffsetMs_ = milliseconds;
     }
@@ -94,6 +95,7 @@ private:
     int configuredOffsetMs_=0;
     int globalOffsetMs_=0; // Immutable offset snapshot for this attempt.
     bool variablePracticeRate_ = false;
+    bool inputIntegrityLost_=false;
     int ratePercent_ = 100;
     bool daycore_=false, nightcore_=false;
     core::ModFlags modFlags_ = 0;

@@ -4,6 +4,7 @@
 #include "app/playback_cursor_smoother.h"
 #include "core/song_clock.h"
 #include "core/tempo_map.h"
+#include <optional>
 
 namespace locus::app {
 
@@ -51,9 +52,8 @@ public:
     double VisualAudioSeconds(double monotonicSeconds) const noexcept;
     ChartClockFrame Snapshot(double monotonicSeconds) const noexcept;
     double BeatAtAudioSeconds(double audioSeconds) const noexcept {
-        if (!tempoMap_.empty())
-            return core::TempoBeatAtMs(tempoMap_, audioSeconds * 1000.0) *
-                ticksPerBeat_;
+        if (tempoProjection_)
+            return tempoProjection_->BeatAtSeconds(audioSeconds)*ticksPerBeat_;
         return (audioSeconds - offsetSeconds_) * bpm_ / 60.0;
     }
 
@@ -62,7 +62,7 @@ private:
     core::SongClock clock_;
     mutable PlaybackCursorSmoother visualCursor_;
     double bpm_ = 120.0;
-    std::vector<core::TempoMarker> tempoMap_;
+    std::optional<core::TempoProjection> tempoProjection_;
     int ticksPerBeat_ = 1;
     double speed_ = 1.0;
     MusicRateMode rateMode_=MusicRateMode::PreservePitch;

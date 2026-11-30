@@ -136,5 +136,18 @@ int main() {
     input.Reset();
     ok &= Check(input.Drain().Empty() && !input.Held()[0],
                 "focus loss clears held states and pending edges");
+    // Overflow invalidates the batch, and every key pressed during
+    // suppression must be released before fresh input can reach the judge.
+    for (std::size_t i=0;i<app::DirectionKeyBatch::kCapacity;++i)
+        input.Observe(74,(i%2)==0,3.0+i*.001);
+    input.Observe(74,true,4.0);
+    const auto overflow=input.Drain();
+    ok &= Check(overflow.Empty() && overflow.overflowed && !input.Drain().overflowed,
+                "overflow is delivered exactly once, never a partial batch");
+    ok &= Check(!input.Observe(75,true,4.01) && !input.Observe(74,false,4.02) &&
+                !input.Observe(70,true,4.03) && !input.Observe(75,false,4.04) &&
+                !input.Observe(70,false,4.05),"suppression tracks every newly held key");
+    ok &= Check(input.Observe(74,true,4.06) && input.Drain().size==1,
+                "fresh press accepted only after all physical keys release");
     return ok ? 0 : 1;
 }

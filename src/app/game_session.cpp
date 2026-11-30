@@ -21,6 +21,7 @@ void GameSession::SetMods(const core::PlayMods& mods) noexcept {
 void GameSession::Start(bool customChart, double now) {
     globalOffsetMs_=configuredOffsetMs_;
     variablePracticeRate_ = false;
+    inputIntegrityLost_=false;
     hitFlash_.Reset();
     hitSoundCount_=0;
     audioEndedAt_ = -1.0;
@@ -177,6 +178,9 @@ void GameSession::Update(bool customChart, double now, const ArrowInput& arrows)
     const bool playing = customChart ? local_.Playing() : demo_.Playing();
     const bool paused = customChart ? local_.Paused() : demo_.Paused();
     const bool audioAlreadyFinished = customChart ? local_.Finished() : demo_.Finished();
+    if (!core::Assisted(judge_.Mods()) && ((playing && !paused) || audioAlreadyFinished) &&
+        arrows.precise && arrows.events && arrows.events->overflowed)
+        inputIntegrityLost_=true;
     // Sample the actual audio cursor ONCE for this input batch. Reading
     // GetMusicTimePlayed for each historical key timestamp returns the same
     // *current* cursor; projecting from this sample preserves inter-key

@@ -9,11 +9,12 @@ namespace locus::app {
 void ChartPlayback::Configure(
     double bpm, double offsetSeconds,
     const std::vector<core::TempoMarker>& map, int ticksPerBeat) {
-    auto prepared=map; // Allocate before mutating the live transport.
+    std::optional<core::TempoProjection> prepared;
+    if (!map.empty()) prepared.emplace(bpm,offsetSeconds,ticksPerBeat,map);
     Stop();
     bpm_ = bpm * ticksPerBeat;
     offsetSeconds_ = offsetSeconds;
-    tempoMap_ = std::move(prepared);
+    tempoProjection_ = std::move(prepared);
     ticksPerBeat_ = ticksPerBeat;
 }
 
