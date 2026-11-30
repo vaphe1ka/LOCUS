@@ -535,7 +535,13 @@ int main() {
             c.rankingRelease=true;Wait(manager,SessionPhase::SignedOut);
             Check(!manager.RankingSnapshot().page,"late ranking ignored");
         }else if(mode==1){
-            Check(!manager.BeginCatalog()&&!manager.BeginHistory()&&!manager.BeginRanking(),"exclusive ranking");
+            const online::PublicationRequest publication{id,{123,std::string(64,'a')}};
+            Check(!manager.BeginCatalog()&&!manager.BeginHistory()&&!manager.BeginRanking()&&
+                !manager.BeginMapFetch(id)&&!manager.BeginProfile(id)&&
+                !manager.BeginLeaderboard(id,manager.CatalogSnapshot().revision)&&
+                !manager.BeginPublication(publication,fs::absolute("publication.locuspack"))&&
+                !manager.BeginOnlineLaunch(id,manager.CatalogSnapshot().revision,100,0),
+                "ranking excludes every other user content operation and launch");
             manager.CancelRanking();c.rankingRelease=true;
             Until([&]{return manager.RankingSnapshot().phase==MapFetchPhase::Cancelled;},"ranking cancelled");
             Check(!manager.RankingSnapshot().page,"cancelled ranking ignored");

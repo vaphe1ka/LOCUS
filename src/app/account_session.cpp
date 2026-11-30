@@ -49,13 +49,7 @@ SessionManager::~SessionManager() {
         desired_ = false;
         cancel_.store(true, std::memory_order_relaxed);
         stop_.store(true, std::memory_order_relaxed);
-        mapCancel_.store(true);
-        catalogCancel_.store(true);
-        historyCancel_.store(true);
-        leaderboardCancel_.store(true);
-        profileCancel_.store(true);
-        rankingCancel_.store(true);
-        publicationCancel_.store(true);
+        CancelContentLocked();
         launchCancel_.store(true);
     }
     wake_.notify_one();
@@ -95,7 +89,7 @@ void SessionManager::SignOut() {
     logoutRequested_ = true;
     desired_ = false;
     cancel_.store(true, std::memory_order_relaxed);
-    ClearContentLocked();
+    ClearSessionOperationsLocked();
     // Clear the public identity now, even if a blocking transport call has
     // not yet returned. No new login until the old operation is drained.
     Publish(SessionPhase::SigningOut);
@@ -106,219 +100,10 @@ SessionView SessionManager::Snapshot() const {
     return view_;
 }
 
-bool SessionManager::Busy(MapFetchPhase phase) noexcept {
-    return phase==MapFetchPhase::Queued || phase==MapFetchPhase::Running;
-}
-void SessionManager::ClearContentLocked() {
-    mapCancel_.store(true);
-    catalogCancel_.store(true);
-    mapFetch_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,mapFetch_.revision+1};
-    catalog_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},catalog_.revision+1};
-    historyCancel_.store(true);
-    history_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},history_.revision+1};
-    leaderboardCancel_.store(true);
-    leaderboard_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},leaderboard_.revision+1};
-    profileCancel_.store(true);
-    profile_={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},profile_.revision+1};
-    rankingCancel_.store(true);
-    ranking_={MapFetchPhase::Idle,{},online::FetchStatus::Success,{},ranking_.revision+1};
-    publicationCancel_.store(true);
-    const auto publicationRevision=publication_.revision+1;
-    publication_={};publication_.revision=publicationRevision;publicationArchive_.clear();
-    publicationRetry_=false;
+void SessionManager::ClearSessionOperationsLocked() {
+    ClearContentLocked();
     ResetLaunchLocked(LaunchPhase::Idle);
     ClearReplaySessionLocked();
-}
-bool SessionManager::BeginMapFetch(std::string_view id) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return QueueMapLocked(id);
-}
-bool SessionManager::QueueMapLocked(std::string_view id) {
-    if (!online::PackagePath(id) || shutdown_ || !desired_ || view_.phase!=SessionPhase::SignedIn || !view_.player ||
-        Busy(mapFetch_.phase) || Busy(catalog_.phase) || Busy(history_.phase) || Busy(leaderboard_.phase) || Busy(profile_.phase) || Busy(ranking_.phase) || Busy(publication_.phase) || LaunchBusyLocked() || replay_.queueAction) return false;
-    mapCancel_.store(false);
-    mapFetch_={MapFetchPhase::Queued,std::string(id),view_.player->id,
-        online::FetchStatus::Success,mapFetch_.revision+1};
-    wake_.notify_one();
-    return true;
-}
-void SessionManager::CancelMapFetch() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (mapFetch_.phase!=MapFetchPhase::Queued && mapFetch_.phase!=MapFetchPhase::Running) return;
-    mapCancel_.store(true);
-    if (mapFetch_.phase==MapFetchPhase::Queued) {
-        mapFetch_.phase=MapFetchPhase::Cancelled;
-        mapFetch_.status=online::FetchStatus::Cancelled;
-        ++mapFetch_.revision;
-    }
-    wake_.notify_one();
-}
-MapFetchView SessionManager::MapFetchSnapshot() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return mapFetch_;
-}
-
-bool SessionManager::BeginCatalog(bool nextPage) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (shutdown_ || !desired_ || view_.phase!=SessionPhase::SignedIn || !view_.player ||
-        Busy(mapFetch_.phase) || Busy(catalog_.phase) || Busy(history_.phase) || Busy(leaderboard_.phase) || Busy(profile_.phase) || Busy(ranking_.phase) || Busy(publication_.phase) || LaunchBusyLocked() || replay_.queueAction) return false;
-    if (nextPage && (!catalog_.page || catalog_.page->next.empty() ||
-        catalog_.playerId!=view_.player->id)) return false;
-    auto after=nextPage?catalog_.page->next:std::string{};
-    catalogCancel_.store(false);
-    catalog_={MapFetchPhase::Queued,view_.player->id,std::move(after),online::FetchStatus::Success,
-        catalog_.page,catalog_.revision+1};
-    wake_.notify_one();
-    return true;
-}
-void SessionManager::CancelCatalog() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!Busy(catalog_.phase)) return;
-    catalogCancel_.store(true);
-    if (catalog_.phase==MapFetchPhase::Queued) {
-        catalog_.phase=MapFetchPhase::Cancelled;
-        catalog_.status=online::FetchStatus::Cancelled;
-        ++catalog_.revision;
-    }
-    wake_.notify_one();
-}
-CatalogView SessionManager::CatalogSnapshot() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return catalog_;
-}
-bool SessionManager::BeginPublication(const online::PublicationRequest& request,const std::filesystem::path& archive) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
-        Busy(mapFetch_.phase)||Busy(catalog_.phase)||Busy(history_.phase)||Busy(leaderboard_.phase)||Busy(profile_.phase)||Busy(ranking_.phase)||Busy(publication_.phase)||
-        LaunchBusyLocked()||replay_.queueAction||!online::ValidPublicationRequest(request)||!archive.is_absolute())
-        return false;
-    // A nonterminal or ambiguous job must be reconciled, not silently replaced.
-    if(publication_.phase!=MapFetchPhase::Idle&&
-        (!publication_.receipt||!online::PublicationTerminal(publication_.receipt->state)))return false;
-    if(publication_.request.requestId==request.requestId)return false;
-    publicationArchive_=archive;
-    publicationRetry_=true;
-    publicationCancel_.store(false);
-    publication_={MapFetchPhase::Queued,view_.player->id,request,online::PublicationStatus::Success,{},publication_.revision+1};
-    wake_.notify_one();return true;
-}
-bool SessionManager::RefreshPublication(std::uint64_t revision,bool retryUpload) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
-        Busy(mapFetch_.phase)||Busy(catalog_.phase)||Busy(history_.phase)||Busy(leaderboard_.phase)||Busy(profile_.phase)||Busy(ranking_.phase)||Busy(publication_.phase)||
-        LaunchBusyLocked()||replay_.queueAction||publication_.revision!=revision||
-        publication_.playerId!=view_.player->id||!online::ValidPublicationRequest(publication_.request)||
-        (publication_.receipt&&online::PublicationTerminal(publication_.receipt->state)))return false;
-    publicationRetry_=retryUpload&&!publication_.receipt;
-    publicationCancel_.store(false);publication_.phase=MapFetchPhase::Queued;++publication_.revision;
-    wake_.notify_one();return true;
-}
-PublicationView SessionManager::PublicationSnapshot() const {
-    std::lock_guard<std::mutex> lock(mutex_);return publication_;
-}
-bool SessionManager::BeginRanking(){
-    std::lock_guard<std::mutex> lock(mutex_);
-    if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
-        Busy(mapFetch_.phase)||Busy(catalog_.phase)||Busy(history_.phase)||Busy(leaderboard_.phase)||
-        Busy(profile_.phase)||Busy(ranking_.phase)||Busy(publication_.phase)||LaunchBusyLocked()||replay_.queueAction)return false;
-    rankingCancel_.store(false);
-    ranking_={MapFetchPhase::Queued,view_.player->id,online::FetchStatus::Success,{},ranking_.revision+1};
-    wake_.notify_one();return true;
-}
-void SessionManager::CancelRanking(){
-    std::lock_guard<std::mutex> lock(mutex_);
-    if(!Busy(ranking_.phase))return;
-    rankingCancel_.store(true);
-    if(ranking_.phase==MapFetchPhase::Queued){
-        ranking_.phase=MapFetchPhase::Cancelled;ranking_.status=online::FetchStatus::Cancelled;++ranking_.revision;
-    }
-    wake_.notify_one();
-}
-RankingView SessionManager::RankingSnapshot() const{
-    std::lock_guard<std::mutex> lock(mutex_);return ranking_;
-}
-bool SessionManager::BeginProfile(std::string_view id){
-    std::lock_guard<std::mutex> lock(mutex_);
-    if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
-        Busy(mapFetch_.phase)||Busy(catalog_.phase)||Busy(history_.phase)||Busy(leaderboard_.phase)||
-        Busy(profile_.phase)||Busy(ranking_.phase)||Busy(publication_.phase)||LaunchBusyLocked()||replay_.queueAction||
-        !online::ProfilePath(id))return false;
-    profileCancel_.store(false);
-    profile_={MapFetchPhase::Queued,view_.player->id,std::string(id),online::FetchStatus::Success,{},profile_.revision+1};
-    wake_.notify_one();return true;
-}
-void SessionManager::CancelProfile(){
-    std::lock_guard<std::mutex> lock(mutex_);
-    if(!Busy(profile_.phase))return;
-    profileCancel_.store(true);
-    if(profile_.phase==MapFetchPhase::Queued){
-        profile_.phase=MapFetchPhase::Cancelled;profile_.status=online::FetchStatus::Cancelled;++profile_.revision;
-    }
-    wake_.notify_one();
-}
-PublicProfileView SessionManager::ProfileSnapshot() const{
-    std::lock_guard<std::mutex> lock(mutex_);return profile_;
-}
-bool SessionManager::BeginLeaderboard(std::string_view id,std::uint64_t catalogRevision){
-    std::lock_guard<std::mutex> lock(mutex_);
-    if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
-        Busy(mapFetch_.phase)||Busy(catalog_.phase)||Busy(history_.phase)||Busy(leaderboard_.phase)||Busy(profile_.phase)||Busy(ranking_.phase)||
-        Busy(publication_.phase)||LaunchBusyLocked()||replay_.queueAction||
-        catalog_.revision!=catalogRevision||!catalog_.page||catalog_.playerId!=view_.player->id||
-        !online::LeaderboardPath(id))return false;
-    const auto& rows=catalog_.page->items;
-    if(std::none_of(rows.begin(),rows.end(),[id](const auto& row){return row.revisionId==id&&row.ranked;}))return false;
-    leaderboardCancel_.store(false);
-    leaderboard_={MapFetchPhase::Queued,view_.player->id,std::string(id),online::FetchStatus::Success,{},leaderboard_.revision+1};
-    wake_.notify_one();return true;
-}
-void SessionManager::CancelLeaderboard(){
-    std::lock_guard<std::mutex> lock(mutex_);
-    if(!Busy(leaderboard_.phase))return;
-    leaderboardCancel_.store(true);
-    if(leaderboard_.phase==MapFetchPhase::Queued){
-        leaderboard_.phase=MapFetchPhase::Cancelled;
-        leaderboard_.status=online::FetchStatus::Cancelled;++leaderboard_.revision;
-    }
-    wake_.notify_one();
-}
-LeaderboardView SessionManager::LeaderboardSnapshot() const{
-    std::lock_guard<std::mutex> lock(mutex_);return leaderboard_;
-}
-bool SessionManager::BeginHistory(bool nextPage) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
-        Busy(mapFetch_.phase)||Busy(catalog_.phase)||Busy(history_.phase)||Busy(leaderboard_.phase)||Busy(profile_.phase)||Busy(ranking_.phase)||Busy(publication_.phase)||LaunchBusyLocked()||replay_.queueAction)return false;
-    if(nextPage&&(!history_.page||history_.page->next.empty()||history_.playerId!=view_.player->id))return false;
-    auto after=nextPage?history_.page->next:std::string{};
-    historyCancel_.store(false);
-    history_={MapFetchPhase::Queued,view_.player->id,std::move(after),online::FetchStatus::Success,
-        history_.page,history_.revision+1};
-    wake_.notify_one();
-    return true;
-}
-void SessionManager::CancelHistory(){
-    std::lock_guard<std::mutex> lock(mutex_);
-    if(!Busy(history_.phase))return;
-    historyCancel_.store(true);
-    if(history_.phase==MapFetchPhase::Queued){
-        history_.phase=MapFetchPhase::Cancelled;
-        history_.status=online::FetchStatus::Cancelled;
-        ++history_.revision;
-    }
-    wake_.notify_one();
-}
-HistoryView SessionManager::HistorySnapshot() const{
-    std::lock_guard<std::mutex> lock(mutex_);
-    return history_;
-}
-bool SessionManager::BeginCatalogMapFetch(std::string_view id,std::uint64_t revision) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (catalog_.revision!=revision || !catalog_.page || !view_.player ||
-        catalog_.playerId!=view_.player->id || Busy(catalog_.phase)) return false;
-    const auto& rows=catalog_.page->items;
-    if (std::none_of(rows.begin(),rows.end(),[id](const auto& row){return row.revisionId==id;})) return false;
-    return QueueMapLocked(id);
 }
 
 bool SessionManager::LaunchBusyLocked() const {
@@ -341,11 +126,10 @@ void SessionManager::ResetLaunchLocked(LaunchPhase phase) {
 }
 bool SessionManager::BeginOnlineLaunch(std::string_view id,std::uint64_t pageRevision,int rate,core::ModFlags flags) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if(shutdown_||!desired_||view_.phase!=SessionPhase::SignedIn||!view_.player||
-        Busy(mapFetch_.phase)||Busy(catalog_.phase)||Busy(history_.phase)||Busy(leaderboard_.phase)||Busy(profile_.phase)||Busy(ranking_.phase)||Busy(publication_.phase)||LaunchBusyLocked()||replay_.saveJob||replay_.queueAction||
+    if(!CanBeginUserOperationLocked()||replay_.saveJob||
         !online::PackagePath(id)||!core::ValidModRate(rate)||!core::ValidModFlags(flags)||core::Assisted(flags)||
-        !catalog_.page||catalog_.revision!=pageRevision||catalog_.playerId!=view_.player->id) return false;
-    const auto& rows=catalog_.page->items;
+        !content_.catalog.page||content_.catalog.revision!=pageRevision||content_.catalog.playerId!=view_.player->id) return false;
+    const auto& rows=content_.catalog.page->items;
     if(std::none_of(rows.begin(),rows.end(),[id](const auto& row){
         return row.revisionId==id&&row.difficultyVersion==core::kChartDifficultyVersion;
     }))return false;
@@ -471,8 +255,7 @@ void SessionManager::Run() {
                     (QueueEligibleLocked()&&Clock::now()>=replay_.queueAfter) ||
                     (ScoreEligibleLocked()&&Clock::now()>=replay_.scoreAfter) ||
                     launch_.phase==LaunchPhase::QueuedPrepare||launch_.phase==LaunchPhase::QueuedIssue||
-                    mapFetch_.phase==MapFetchPhase::Queued || catalog_.phase==MapFetchPhase::Queued ||
-                    history_.phase==MapFetchPhase::Queued||leaderboard_.phase==MapFetchPhase::Queued||profile_.phase==MapFetchPhase::Queued||ranking_.phase==MapFetchPhase::Queued||publication_.phase==MapFetchPhase::Queued;
+                    ContentQueuedLocked();
             };
             // Recompute deadlines after notifications (e.g. a new disk
             // save due earlier than the previous refresh deadline).
@@ -569,166 +352,10 @@ void SessionManager::Run() {
             if(Clock::now()<RefreshAt(*session)&&QueueEligibleLocked()&&Clock::now()>=replay_.queueAfter){
                 ServiceQueueLocked(lock,*session);continue;
             }
-            // A wake for cleanup/ready expiry is not a refresh deadline.
-            if(Clock::now()<RefreshAt(*session)&&mapFetch_.phase!=MapFetchPhase::Queued&&
-                catalog_.phase!=MapFetchPhase::Queued&&history_.phase!=MapFetchPhase::Queued&&leaderboard_.phase!=MapFetchPhase::Queued&&profile_.phase!=MapFetchPhase::Queued&&ranking_.phase!=MapFetchPhase::Queued&&publication_.phase!=MapFetchPhase::Queued)continue;
             // Refresh first when due, even with queued content work.
-            if(Clock::now()<RefreshAt(*session)&&publication_.phase==MapFetchPhase::Queued){
-                const auto request=publication_.request;
-                const auto owner=publication_.playerId;
-                const auto archive=publicationArchive_;
-                const bool retry=publicationRetry_;
-                publication_.phase=MapFetchPhase::Running;++publication_.revision;
-                lock.unlock();
-                online::PublicationResult result;
-                try{result=backend_->PublishMap(*session,request,archive,retry,publicationCancel_);}catch(...){}
-                lock.lock();
-                if(shutdown_||!desired_||publication_.phase!=MapFetchPhase::Running||
-                    publication_.playerId!=owner||publication_.request.requestId!=request.requestId)continue;
-                if(result.status==online::PublicationStatus::Success&&
-                    (!result.receipt||!online::ValidPublicationReceipt(*result.receipt,request)||
-                    (publication_.receipt&&(publication_.receipt->id!=result.receipt->id||
-                     publication_.receipt->runs>result.receipt->runs))))
-                    result.status=online::PublicationStatus::InvalidResponse;
-                if(publicationCancel_.load())result.status=online::PublicationStatus::Cancelled;
-                publication_.status=result.status;
-                if(result.status==online::PublicationStatus::Success)publication_.receipt=std::move(result.receipt);
-                publication_.phase=result.status==online::PublicationStatus::Success?MapFetchPhase::Succeeded:
-                    result.status==online::PublicationStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
-                ++publication_.revision;
-                continue;
-            }
-            if(Clock::now()<RefreshAt(*session)&&ranking_.phase==MapFetchPhase::Queued){
-                const auto owner=ranking_.playerId;
-                ranking_.phase=MapFetchPhase::Running;++ranking_.revision;
-                lock.unlock();
-                online::RankingResult result;
-                std::shared_ptr<const online::RankingPage> page;
-                try{
-                    result=backend_->FetchRanking(*session,rankingCancel_);
-                    if(result.status==online::FetchStatus::Success&&result.page)
-                        page=std::make_shared<const online::RankingPage>(std::move(*result.page));
-                    else if(result.status==online::FetchStatus::Success)result.status=online::FetchStatus::InvalidDescriptor;
-                }catch(...){result.status=online::FetchStatus::TransportFailed;}
-                lock.lock();
-                if(shutdown_||!desired_||ranking_.phase!=MapFetchPhase::Running||ranking_.playerId!=owner)continue;
-                if(rankingCancel_.load())result.status=online::FetchStatus::Cancelled;
-                ranking_.status=result.status;
-                if(result.status==online::FetchStatus::Success)ranking_.page=std::move(page);
-                ranking_.phase=result.status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
-                    result.status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
-                ++ranking_.revision;continue;
-            }
-            if(Clock::now()<RefreshAt(*session)&&profile_.phase==MapFetchPhase::Queued){
-                const auto id=profile_.targetId,owner=profile_.playerId;
-                profile_.phase=MapFetchPhase::Running;++profile_.revision;
-                lock.unlock();
-                online::ProfileResult result;
-                std::shared_ptr<const online::PublicProfile> profile;
-                try{
-                    result=backend_->FetchProfile(*session,id,profileCancel_);
-                    if(result.status==online::FetchStatus::Success&&result.profile&&result.profile->id==id)
-                        profile=std::make_shared<const online::PublicProfile>(std::move(*result.profile));
-                    else if(result.status==online::FetchStatus::Success)result.status=online::FetchStatus::InvalidDescriptor;
-                }catch(...){result.status=online::FetchStatus::TransportFailed;}
-                lock.lock();
-                if(shutdown_||!desired_||profile_.phase!=MapFetchPhase::Running||
-                    profile_.playerId!=owner||profile_.targetId!=id)continue;
-                if(profileCancel_.load())result.status=online::FetchStatus::Cancelled;
-                profile_.status=result.status;
-                if(result.status==online::FetchStatus::Success)profile_.profile=std::move(profile);
-                profile_.phase=result.status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
-                    result.status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
-                ++profile_.revision;continue;
-            }
-            if(Clock::now()<RefreshAt(*session)&&leaderboard_.phase==MapFetchPhase::Queued){
-                const auto id=leaderboard_.revisionId,owner=leaderboard_.playerId;
-                leaderboard_.phase=MapFetchPhase::Running;++leaderboard_.revision;
-                lock.unlock();
-                online::LeaderboardResult result;
-                std::shared_ptr<const online::LeaderboardPage> page;
-                try{
-                    result=backend_->FetchLeaderboard(*session,id,leaderboardCancel_);
-                    if(result.status==online::FetchStatus::Success&&result.page&&result.page->revisionId==id)
-                        page=std::make_shared<const online::LeaderboardPage>(std::move(*result.page));
-                    else if(result.status==online::FetchStatus::Success)result.status=online::FetchStatus::InvalidDescriptor;
-                }catch(...){result.status=online::FetchStatus::TransportFailed;}
-                lock.lock();
-                if(shutdown_||!desired_||leaderboard_.phase!=MapFetchPhase::Running||
-                    leaderboard_.playerId!=owner||leaderboard_.revisionId!=id)continue;
-                if(leaderboardCancel_.load())result.status=online::FetchStatus::Cancelled;
-                leaderboard_.status=result.status;
-                if(result.status==online::FetchStatus::Success)leaderboard_.page=std::move(page);
-                leaderboard_.phase=result.status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
-                    result.status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
-                ++leaderboard_.revision;continue;
-            }
-            if(Clock::now()<RefreshAt(*session)&&history_.phase==MapFetchPhase::Queued){
-                const auto after=history_.after,owner=history_.playerId;
-                history_.phase=MapFetchPhase::Running;
-                ++history_.revision;
-                lock.unlock();
-                online::HistoryResult result;
-                std::shared_ptr<const online::HistoryPage> page;
-                try{
-                    result=backend_->FetchHistory(*session,after,historyCancel_);
-                    if(result.status==online::FetchStatus::Success&&result.page)
-                        page=std::make_shared<const online::HistoryPage>(std::move(*result.page));
-                    else if(result.status==online::FetchStatus::Success)
-                        result.status=online::FetchStatus::InvalidDescriptor;
-                }catch(...){result.status=online::FetchStatus::TransportFailed;}
-                lock.lock();
-                if(shutdown_||!desired_||history_.phase!=MapFetchPhase::Running||
-                    history_.playerId!=owner||history_.after!=after)continue;
-                if(historyCancel_.load())result.status=online::FetchStatus::Cancelled;
-                history_.status=result.status;
-                if(result.status==online::FetchStatus::Success)history_.page=std::move(page);
-                history_.phase=result.status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
-                    result.status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
-                ++history_.revision;
-                continue;
-            }
-            if (Clock::now()<RefreshAt(*session) && catalog_.phase==MapFetchPhase::Queued) {
-                const auto after=catalog_.after, owner=catalog_.playerId;
-                catalog_.phase=MapFetchPhase::Running;
-                ++catalog_.revision;
-                lock.unlock();
-                online::CatalogResult result;
-                std::shared_ptr<const online::CatalogPage> page;
-                try {
-                    result=backend_->FetchCatalog(*session,after,catalogCancel_);
-                    if(result.status==online::FetchStatus::Success && result.page)
-                        page=std::make_shared<const online::CatalogPage>(std::move(*result.page));
-                    else if(result.status==online::FetchStatus::Success)
-                        result.status=online::FetchStatus::InvalidDescriptor;
-                } catch (...) { result.status=online::FetchStatus::TransportFailed; }
-                lock.lock();
-                if (shutdown_ || !desired_ || catalog_.phase!=MapFetchPhase::Running ||
-                    catalog_.playerId!=owner || catalog_.after!=after) continue;
-                if(catalogCancel_.load()) result.status=online::FetchStatus::Cancelled;
-                catalog_.status=result.status;
-                if(result.status==online::FetchStatus::Success) catalog_.page=std::move(page);
-                catalog_.phase=result.status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
-                    result.status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
-                ++catalog_.revision;
-                continue;
-            }
-            if (Clock::now()<RefreshAt(*session) && mapFetch_.phase==MapFetchPhase::Queued) {
-                const auto id=mapFetch_.revisionId;
-                const auto owner=mapFetch_.playerId;
-                mapFetch_.phase=MapFetchPhase::Running;
-                ++mapFetch_.revision;
-                lock.unlock();
-                auto status=online::FetchStatus::TransportFailed;
-                try { status=backend_->FetchMap(*session,id,mapCancel_); } catch (...) {}
-                lock.lock();
-                if (shutdown_ || !desired_ || mapFetch_.phase!=MapFetchPhase::Running ||
-                    mapFetch_.playerId!=owner || mapFetch_.revisionId!=id) continue;
-                if (mapCancel_.load()) status=online::FetchStatus::Cancelled;
-                mapFetch_.status=status;
-                mapFetch_.phase=status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
-                    status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
-                ++mapFetch_.revision;
+            // A wake for cleanup/ready expiry is not a refresh deadline.
+            if (Clock::now()<RefreshAt(*session)) {
+                ServiceContentLocked(lock,*session);
                 continue;
             }
             Publish(SessionPhase::Refreshing, session->player);
@@ -797,7 +424,7 @@ void SessionManager::Run() {
             session = std::move(result.session);
         }
         desired_ = false;
-        ClearContentLocked();
+        ClearSessionOperationsLocked();
         Publish(SessionPhase::SigningOut, {}, error);
         lock.unlock();
         const bool forgotten = forget();

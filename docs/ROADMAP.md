@@ -15,7 +15,7 @@ Complete acceptance instead of starting another broad refactor:
   end-of-song and first slow-playback startup; see [timing contract](TIMING_CONTRACT.md).
 - [ ] Disk-full, permissions, interrupted publication/import and recovery on Windows.
 - [ ] Native screen usability, Unicode text, keyboard focus, resize/DPI and
-  editor comparison on physical displays; verify legacy fallback parity.
+  editor comparison on physical displays; verify native transitions and canvas alignment.
 - [ ] Profile full frame, dense editor operations, large catalog and PCM
   memory on the same hardware/build. Change only measured bottlenecks.
 - [ ] Clean-machine portable ZIP acceptance without build tools, dependency

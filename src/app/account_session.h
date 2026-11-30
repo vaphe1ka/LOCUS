@@ -267,7 +267,13 @@ private:
     static std::chrono::steady_clock::time_point RefreshAt(const Session& session);
     void Run();
     bool QueueMapLocked(std::string_view id);
+    bool ContentBusyLocked() const noexcept;
+    bool ContentQueuedLocked() const noexcept;
+    bool CanBeginUserOperationLocked() const;
+    void CancelContentLocked() noexcept;
     void ClearContentLocked();
+    void ClearSessionOperationsLocked();
+    void ServiceContentLocked(std::unique_lock<std::mutex>& lock,const Session& session);
     bool LaunchBusyLocked() const;
     bool LaunchCleanupNeededLocked() const;
     void ResetLaunchLocked(LaunchPhase phase);
@@ -291,20 +297,26 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable wake_;
     SessionView view_;
-    MapFetchView mapFetch_;
-    CatalogView catalog_;
-    HistoryView history_;
-    LeaderboardView leaderboard_;
-    PublicProfileView profile_;
-    RankingView ranking_;
-    std::atomic_bool rankingCancel_{false};
-    std::atomic_bool profileCancel_{false};
-    std::atomic_bool leaderboardCancel_{false};
-    PublicationView publication_;
-    std::filesystem::path publicationArchive_;
-    bool publicationRetry_=false;
-    std::atomic_bool publicationCancel_{false};
-    std::atomic_bool historyCancel_{false};
+    // User-requested content operations are mutually exclusive. Their
+    // immutable views and cancellation flags share the session mutex.
+    struct ContentState {
+        MapFetchView mapFetch;
+        CatalogView catalog;
+        HistoryView history;
+        LeaderboardView leaderboard;
+        PublicProfileView profile;
+        RankingView ranking;
+        std::atomic_bool rankingCancel{false};
+        std::atomic_bool profileCancel{false};
+        std::atomic_bool leaderboardCancel{false};
+        PublicationView publication;
+        std::filesystem::path publicationArchive;
+        bool publicationRetry=false;
+        std::atomic_bool publicationCancel{false};
+        std::atomic_bool historyCancel{false};
+        std::atomic_bool catalogCancel{false};
+        std::atomic_bool mapCancel{false};
+    } content_;
     LaunchView launch_;
     std::atomic_bool launchCancel_{false};
     std::unique_ptr<online::PreparedRevision> prepared_;
@@ -327,8 +339,6 @@ private:
         std::size_t scoreKeys=0;
         std::chrono::steady_clock::time_point scoreAfter{};
     } replay_;
-    std::atomic_bool catalogCancel_{false};
-    std::atomic_bool mapCancel_{false};
     bool shutdown_ = false;
     bool desired_ = false;
     bool restoring_ = false;

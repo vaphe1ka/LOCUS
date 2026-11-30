@@ -92,7 +92,7 @@ bool SessionManager::QueueEligibleLocked() const {
     // Do not compete with preparing or actively playing a map. A taken
     // lease may submit after its completion is durably saved.
     return replay_.supported&&(!outstanding_||replay_.saveView.phase==ReplaySavePhase::Saved||replay_.saveView.phase==ReplaySavePhase::Failed)&&
-        !Busy(mapFetch_.phase)&&!Busy(catalog_.phase)&&!Busy(history_.phase)&&!Busy(leaderboard_.phase)&&!Busy(profile_.phase)&&!Busy(ranking_.phase)&&!Busy(publication_.phase)&&
+        !ContentBusyLocked()&&
         (launch_.phase==LaunchPhase::Idle||launch_.phase==LaunchPhase::Failed||
          launch_.phase==LaunchPhase::Cancelled||launch_.phase==LaunchPhase::Taken);
 }
