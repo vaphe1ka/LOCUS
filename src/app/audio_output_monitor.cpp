@@ -91,7 +91,7 @@ public:
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,void** out) override {
         if(!out) return E_POINTER;
         *out=nullptr;
-        if(iid==IID_IUnknown || iid==IID_IMMNotificationClient) {
+        if(iid==__uuidof(IUnknown) || iid==__uuidof(IMMNotificationClient)) {
             *out=static_cast<IMMNotificationClient*>(this);
             AddRef();
             return S_OK;
@@ -154,8 +154,8 @@ struct AudioOutputMonitor::Impl {
         ComApartment apartment;
         if(FAILED(apartment.result)) return;
         IMMDeviceEnumerator* raw=nullptr;
-        if(FAILED(CoCreateInstance(CLSID_MMDeviceEnumerator,nullptr,CLSCTX_INPROC_SERVER,
-             IID_IMMDeviceEnumerator,reinterpret_cast<void**>(&raw))) || !raw) return;
+        if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_INPROC_SERVER,
+             __uuidof(IMMDeviceEnumerator),reinterpret_cast<void**>(&raw))) || !raw) return;
         ComPtr<IMMDeviceEnumerator> enumerator(raw);
         ComPtr<EndpointNotification> notification(new(std::nothrow) EndpointNotification(changed.get()));
         const bool registered=notification && notification->Ready() &&
