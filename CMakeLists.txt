@@ -216,7 +216,6 @@ include(cmake/application_targets.cmake)
 add_executable(locus
     src/app/main.cpp
     src/app/settings_runtime.cpp
-    src/app/editor_confirmation.cpp
     src/app/editor_publication.cpp
     src/app/app_smoke_checks.cpp
     src/app/app_frame_renderer.cpp
@@ -232,7 +231,7 @@ add_executable(locus
     src/app/skin_menu_draw.cpp
 )
 target_link_libraries(locus PRIVATE locus_skin_profiles locus_player_profile locus_account)
-target_link_libraries(locus PRIVATE locus_listen_session locus_settings_input)
+target_link_libraries(locus PRIVATE locus_listen_session locus_settings_input locus_editor_navigation)
 target_link_libraries(locus PRIVATE locus_screen_flow locus_session_actions locus_play_presentation locus_library_activation locus_library_browser locus_brand_assets locus_menu_canvas locus_native_input)
 target_link_libraries(locus PRIVATE locus_platform_dialogs locus_game_settings locus_skin_model locus_editor_comparison locus_editor_controls locus_editor_canvas locus_editor_document locus_editor_workspace locus_editor_session locus_editor_discard)
 target_link_libraries(locus PRIVATE locus_transport locus_game_session locus_result_store locus_path_mesh locus_route_renderer)
@@ -513,7 +512,7 @@ if(LOCUS_BUILD_TESTS)
     add_executable(locus_editor_workflow_tests
         tests/editor_workflow_tests.cpp
     )
-    target_link_libraries(locus_editor_workflow_tests PRIVATE locus_screen_flow locus_session_actions locus_library_activation)
+    target_link_libraries(locus_editor_workflow_tests PRIVATE locus_screen_flow locus_session_actions locus_library_activation locus_editor_navigation)
     target_link_libraries(locus_editor_workflow_tests PRIVATE locus_platform_dialogs locus_game_settings locus_editor_comparison locus_editor_controls locus_editor_canvas locus_editor_document locus_editor_workspace locus_editor_session locus_editor_discard)
     target_link_libraries(locus_editor_workflow_tests PRIVATE locus_transport locus_game_session locus_result_store locus_path_mesh locus_route_renderer)
     target_link_libraries(locus_editor_workflow_tests PRIVATE locus_song_library locus_file_io locus_chart_storage)

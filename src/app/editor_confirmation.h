@@ -93,7 +93,7 @@ public:
     bool HasPrompt() const noexcept { return Owner()!=EditorPromptOwner::None; }
     ConfirmationView View() const;
     void Handle(FrameInput& input,ConfirmationChoice choice);
-    void SaveForQuit(FrameInput& input,bool dirtySkin);
+    void SaveForQuit(FrameInput& input,bool blockedByUncommittedEdit);
 private:
     EditorPromptOwner Owner() const noexcept;
     EditorFileActions& files_;

@@ -53,6 +53,7 @@ public:
     bool ShowingSettings() const noexcept;
     bool ShowingEditor() const noexcept;
     bool EditorTextFocused() const noexcept;
+    bool EditorTextEdited() const { return ShowingEditor() && editorPresenter_.HasPendingDocumentEdit(); }
     bool ShowingResults() const noexcept;
     bool ShowingSkin() const noexcept;
     bool SkinTextEdited() const { return ShowingSkin() && skinPresenter_.HasPendingTextEdit(); }

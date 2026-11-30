@@ -91,7 +91,8 @@ bool TestNativeEditorVirtualLists() {
             context->ProcessTextInput(Rml::String("\n"));context->ProcessTextInput(u8"リズム");
             sync();
             const std::string multiline=japanese+u8"\nリズム";
-            ok &= Check(tags->GetValue()==multiline,"Japanese multiline tag input survives live sync");
+            ok &= Check(tags->GetValue()==multiline && presenter.HasPendingDocumentEdit(),
+                "Japanese multiline tag edit survives live sync and reaches quit guard");
             tags->Blur();
             ok &= Check(input.editor.metadataField==EditorSetField::Tags&&input.editor.metadataValue==multiline,
                 "Japanese tags committed");
@@ -100,7 +101,8 @@ bool TestNativeEditorVirtualLists() {
             sync();
             tags->Focus();tags->SetValue(u8"仮");
             presenter.CancelFocusedField();
-            ok &= Check(tags->GetValue()==japanese&&!input.editor.metadataField,"cancel multiline edit");
+            ok &= Check(tags->GetValue()==japanese&&!input.editor.metadataField&&
+                !presenter.HasPendingDocumentEdit(),"cancel multiline edit");
             title->Focus();context->ProcessTextInput(u8"夜の曲");title->Blur();
             ok &= Check(input.editor.metadataField==EditorSetField::Title&&input.editor.metadataValue==u8"夜の曲","Japanese title");
             input.editor.metadataField.reset();

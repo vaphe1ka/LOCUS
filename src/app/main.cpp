@@ -506,13 +506,18 @@ int main(int argc, char** argv) try {
         }
         const bool nativeEditorTextInput = state.screen == Screen::Editor &&
             nativeMenu.EditorTextFocused();
+        const auto dirtySkin=[&] {
+            return state.screen==Screen::Skin && (skinUi.dirty || nativeMenu.SkinTextEdited());
+        };
+        const auto dirtyEditorText=[&] {
+            return state.screen==Screen::Editor &&
+                (editorUi.EditingText() || nativeMenu.EditorTextEdited());
+        };
         const auto globalConfirmation = [&]() {
             if (!state.quitConfirmation && !state.levelExitConfirmation) return locus::app::ConfirmationView{};
-            const bool dirtySkin = state.screen == Screen::Skin &&
-                (skinUi.dirty || nativeMenu.SkinTextEdited());
             return locus::app::GlobalConfirmationView(state.quitConfirmation,
-                state.levelExitConfirmation, editorFiles.AnyDirty(), dirtySkin,
-                state.screen == Screen::Editor && editorUi.EditingText(),editorStatus);
+                state.levelExitConfirmation,editorFiles.AnyDirty(),dirtySkin(),
+                dirtyEditorText(),editorStatus);
         };
         const auto confirmation = state.screen==Screen::Editor
             ? editorNavigation.View() : locus::app::ConfirmationView{};
@@ -649,8 +654,7 @@ int main(int argc, char** argv) try {
         if (state.screen==Screen::Editor && !wasAnyModal)
             editorNavigation.Handle(input,editorChoice);
         if (wasQuitConfirmation && globalChoice==ConfirmationChoice::Save)
-            editorNavigation.SaveForQuit(input,
-                state.screen==Screen::Skin && (skinUi.dirty || nativeMenu.SkinTextEdited()));
+            editorNavigation.SaveForQuit(input,dirtySkin() || dirtyEditorText());
         // TEST is a temporary view of the *same unsaved editor document*.
         // Returning through SongSelect previously reopened the last selected
         // saved difficulty, making the edited chart appear to vanish.

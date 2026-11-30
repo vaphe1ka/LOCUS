@@ -14,6 +14,13 @@ add_library(locus_session_actions STATIC
 )
 target_link_libraries(locus_session_actions PUBLIC locus_game_session locus_screen_flow)
 
+# Shared editor confirmation lifecycle; production and integration tests use
+# the same compiled implementation and pure navigation policy.
+add_library(locus_editor_navigation STATIC
+    src/app/editor_confirmation.cpp
+)
+target_link_libraries(locus_editor_navigation PUBLIC locus_editor_workspace locus_editor_discard locus_session_actions)
+
 add_library(locus_play_presentation STATIC
     src/app/play_presentation.cpp
 )
@@ -61,7 +68,7 @@ target_link_libraries(locus_skin_profiles PUBLIC locus_skin_model locus_chart_st
 if(WIN32)
     target_link_libraries(locus_native_input PRIVATE user32)
 endif()
-foreach(module IN ITEMS locus_screen_flow locus_session_actions locus_play_presentation locus_library_activation locus_library_browser locus_brand_assets locus_menu_canvas locus_settings_input locus_native_input locus_listen_session locus_skin_profiles)
+foreach(module IN ITEMS locus_screen_flow locus_session_actions locus_editor_navigation locus_play_presentation locus_library_activation locus_library_browser locus_brand_assets locus_menu_canvas locus_settings_input locus_native_input locus_listen_session locus_skin_profiles)
     set_target_properties(${module} PROPERTIES CXX_EXTENSIONS OFF)
     if(MSVC)
         target_compile_options(${module} PRIVATE /W4 /permissive- /utf-8)

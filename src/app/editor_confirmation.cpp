@@ -65,11 +65,11 @@ void EditorNavigation::Handle(FrameInput& input,ConfirmationChoice choice) {
     }
 }
 
-void EditorNavigation::SaveForQuit(FrameInput& input,bool dirtySkin) {
-    // Save and quit may never discard an unrelated, unsaved skin.
+void EditorNavigation::SaveForQuit(FrameInput& input,bool blockedByUncommittedEdit) {
+    // Save and quit may never discard an unrelated skin or native edit buffer.
     input.quitConfirmed=false;
     input.quitCanceled=false;
-    if (dirtySkin || !files_.AnyDirty()) return;
+    if (blockedByUncommittedEdit || !files_.AnyDirty()) return;
     double now=clock_();
     input.quitConfirmed=files_.SaveAll(now);
 }

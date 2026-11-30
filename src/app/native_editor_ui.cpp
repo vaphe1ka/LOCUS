@@ -362,6 +362,17 @@ void NativeEditorUi::SyncDifficultyList(const EditorUiState& ui,
         }
     }
 }
+bool NativeEditorUi::HasPendingDocumentEdit() const {
+    if (!document_) return false;
+    const auto* field=dynamic_cast<const Rml::ElementFormControl*>(
+        document_->GetContext()->GetFocusElement());
+    if (!field) return false;
+    const auto kind=field->GetAttribute<Rml::String>("data-kind","");
+    return (kind=="set-field" || kind=="difficulty-title" || kind=="preview-ms" ||
+            kind=="tempo-offset" || kind=="tempo-bpm") &&
+        field->GetValue()!=focusedInitialValue_;
+}
+
 void NativeEditorUi::CancelFocusedField() {
     if (!document_) return;
     if (auto* field = dynamic_cast<Rml::ElementFormControl*>(document_->GetContext()->GetFocusElement())) {

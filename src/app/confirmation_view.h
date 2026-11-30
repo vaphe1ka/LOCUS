@@ -49,7 +49,7 @@ inline ConfirmationView GlobalConfirmationView(bool quit, bool leaveLevel,
     view.message = "This will close the game.";
     view.approveLabel = "Y / QUIT";
     view.saveLabel = "S / SAVE + QUIT";
-    view.canSave = dirtyCharts && !dirtySkin;
+    view.canSave = dirtyCharts && !dirtySkin && !dirtyText;
     if ((dirtyCharts || dirtyText) && dirtySkin)
         view.message += " Unsaved chart and skin changes will be lost.";
     else if (dirtyCharts || dirtyText)
@@ -57,6 +57,7 @@ inline ConfirmationView GlobalConfirmationView(bool quit, bool leaveLevel,
     else if (dirtySkin)
         view.message += " Unsaved skin changes will be lost.";
     if (dirtySkin && dirtyCharts) view.notice = "Cancel quit and save the skin first.";
+    else if (dirtyText) view.notice = "Cancel quit and finish the text edit first.";
     else if (view.canSave && status.find("SAVE FAILED") != std::string::npos)
         view.notice = status;
     return view;

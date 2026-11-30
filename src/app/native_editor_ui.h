@@ -28,6 +28,7 @@ public:
               const EditorSetView* setView = nullptr);
     void EndFrame() noexcept;
     void CancelFocusedField();
+    bool HasPendingDocumentEdit() const;
 private:
     void SetText(const char* id, const std::string& value);
     Rml::ElementDocument* document_ = nullptr;

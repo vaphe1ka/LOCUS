@@ -958,7 +958,9 @@ int main(int argc, char** argv) {
         const auto quit = locus::app::GlobalConfirmationView(true,false,true,false,false,"");
         const auto skinQuit = locus::app::GlobalConfirmationView(true,false,true,true,false,"");
         const auto leave = locus::app::GlobalConfirmationView(false,true,true,false,false,"");
-        ok &= Check(quit.canSave && !skinQuit.canSave && !leave.canSave &&
+        const auto textQuit = locus::app::GlobalConfirmationView(true,false,true,false,true,"");
+        ok &= Check(quit.canSave && !skinQuit.canSave && !leave.canSave && !textQuit.canSave &&
+            textQuit.notice=="Cancel quit and finish the text edit first." &&
             quit.approveLabel=="Y / QUIT" && leave.approveLabel=="Y / LEAVE" &&
             locus::app::ChooseConfirmation(quit,true,true,true)==locus::app::ConfirmationChoice::Cancel,
             "global prompts preserve save policy and cancel precedence");

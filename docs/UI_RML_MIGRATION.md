@@ -67,7 +67,9 @@ immediately. A page awaiting presenter synchronization uses a black surface,
 never a duplicate menu. The result reveal covers the complete native document.
 EditorNavigation dispatches one confirmation decision per frame, in the same
 priority order as the displayed prompt. Import cancellation drains the worker
-before global quit, and Save + Quit cannot discard an unsaved skin.
+before global quit, and Save + Quit cannot discard an unsaved skin or
+uncommitted native chart/metadata field. The production coordinator is
+exercised by the on-disk editor workflow test.
 Global and editor confirmations are drawn and receive all input in the
 isolated native context. The editor character queue is never consumed by
 canvas input while a Taiko tuning prompt is open.

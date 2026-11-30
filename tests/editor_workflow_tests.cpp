@@ -210,6 +210,7 @@ int main() {
     app::EditorSetController sets{
         {library, files, editor, editorUi, chartPath, status, libraryUi, menuStatus},
         {PickImport, CancelSave}};
+    app::EditorNavigation editorNavigation{files,sets,editorUi,status,TestClock};
     const auto indexFor = [&](const fs::path& path) {
         const auto view = sets.View();
         for (std::size_t i = 0; i < view.comparisonOptions.size(); ++i)
@@ -305,8 +306,11 @@ int main() {
     ok &= Check(editorUi.comparisonPickerOpen && files.PendingClose()==installedHard &&
                 files.HasDirtyParked(),
                 "native minus uses dirty reference guard without closing picker");
-    ok &= Check(files.ResolveClose(false,false,now) && editorUi.comparisonPickerOpen &&
-                files.PendingClose().empty() && files.HasDirtyParked(),
+    app::FrameInput closePane;
+    closePane.editorSave=true; // cannot leak through the pending prompt
+    editorNavigation.Handle(closePane,app::ConfirmationChoice::Cancel);
+    ok &= Check(!closePane.editorSave && !editorNavigation.HasPrompt() &&
+                editorUi.comparisonPickerOpen && files.PendingClose().empty() && files.HasDirtyParked(),
                 "cancel dirty reference removal restores native picker");
     compare.compareAction = app::ComparePickerAction::Dismiss;
     sets.HandleControls(compare);
@@ -317,32 +321,33 @@ int main() {
 
     // The real editor guard suppresses unrelated shortcut actions while
     // its modal is active. Cancel/Esc returns to the two dirty documents.
-    app::EditorDiscardGuard discardGuard;
     app::FrameInput attemptLeave;
     attemptLeave.homePressed = true;
-    attemptLeave.editorTest = true; // must not be passed beneath the modal.
-    ok &= Check(discardGuard.Handle(
-                    attemptLeave, files.AnyDirty(), false, false) ==
-                    app::EditorDiscardOutcome::PromptOpened &&
-                discardGuard.Pending() == app::EditorPending::Home &&
+    attemptLeave.editorTest = true;
+    editorNavigation.Handle(attemptLeave,app::ConfirmationChoice::None);
+    ok &= Check(editorNavigation.HasPrompt() && editorNavigation.View().canSave &&
                 !attemptLeave.homePressed && !attemptLeave.editorTest,
                 "Editor > Home with unsaved work opens exclusive leave guard");
     app::FrameInput canceledLeave;
     canceledLeave.editorNew = true;
-    ok &= Check(discardGuard.Handle(
-                    canceledLeave, files.AnyDirty(), false, true) ==
-                    app::EditorDiscardOutcome::ChangesKept &&
-                discardGuard.Pending() == app::EditorPending::None &&
-                !canceledLeave.editorNew && files.AnyDirty(),
+    editorNavigation.Handle(canceledLeave,app::ConfirmationChoice::Cancel);
+    ok &= Check(!editorNavigation.HasPrompt() && !canceledLeave.editorNew && files.AnyDirty(),
                 "Editor > Esc cancel keeps both dirty histories");
+
+    app::FrameInput blockedSave;
+    editorNavigation.SaveForQuit(blockedSave,true);
+    ok &= Check(!blockedSave.quitConfirmed && files.HasDirtyParked(),
+                "uncommitted edit blocks save and quit without touching drafts");
 
     // Native OS close takes precedence over the editor discard prompt.
     // Canceling the quit dialog must leave the dirty workspace untouched.
+    app::FrameInput reopen;
+    reopen.homePressed=true;
+    editorNavigation.Handle(reopen,app::ConfirmationChoice::None);
     app::FrameInput windowClose;
     windowClose.closeRequested = true;
-    ok &= Check(discardGuard.Handle(windowClose, files.AnyDirty(), false, false) ==
-                    app::EditorDiscardOutcome::None &&
-                discardGuard.Pending() == app::EditorPending::None,
+    editorNavigation.Handle(windowClose,app::ConfirmationChoice::None);
+    ok &= Check(!editorNavigation.HasPrompt() && windowClose.closeRequested,
                 "Editor > Windows close bypasses the editor-specific modal");
     app::NavigationInput requestQuit;
     requestQuit.closeRequested = windowClose.closeRequested;
@@ -444,8 +449,10 @@ int main() {
         }
     }
 #endif
-    ok &= Check(files.SaveAll(now) && !files.AnyDirty(),
-                "Save All retries remaining dirty document without duplicating first");
+    app::FrameInput saveAndQuit;
+    editorNavigation.SaveForQuit(saveAndQuit,false);
+    ok &= Check(saveAndQuit.quitConfirmed && !files.AnyDirty(),
+                "Save + Quit retries remaining dirty document without duplicating first");
 
     // Force a real failure AFTER a chart file has been renamed but BEFORE
     // the new JSON can publish: the backup destination is replaced by a
@@ -783,8 +790,11 @@ int main() {
     sets.Request(app::EditorSetAction::Import);
     sets.EditTaiko({app::TaikoEditKind::Expand});
     sets.EditTaiko({app::TaikoEditKind::Weight,static_cast<int>(core::TaikoWeight::Diagonals),0});
-    sets.Confirm(true,false);
-    ok &= Check(sets.ImportBusy() && sets.HasPending() && library.ChartCount()==countBefore,
+    app::FrameInput importApproval;
+    importApproval.editorTest=true;
+    editorNavigation.Handle(importApproval,app::ConfirmationChoice::Approve);
+    ok &= Check(!importApproval.editorTest && editorNavigation.HasPrompt() &&
+                sets.ImportBusy() && sets.HasPending() && library.ChartCount()==countBefore,
                 "import does not publish on the UI call");
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
     while (sets.ImportBusy() && std::chrono::steady_clock::now()<deadline) {
@@ -804,11 +814,16 @@ int main() {
     sets.Request(app::EditorSetAction::Import);
     sets.EditTaiko({app::TaikoEditKind::Reset});
     ok &= Check(sets.Pending() && sets.Pending()->taiko==core::TaikoOptions{},"reset pending import");
-    sets.Confirm(false,true);
+    app::FrameInput cancelImport;
+    editorNavigation.Handle(cancelImport,app::ConfirmationChoice::Cancel);
     sets.Request(app::EditorSetAction::Import);
     ok &= Check(sets.Pending() && sets.Pending()->taiko.weights.Value(core::TaikoWeight::Diagonals)==0 &&
                 !sets.Pending()->tuning.expanded && library.ChartCount()==countBefore+1,
                 "cancelled reset keeps the previously accepted import settings");
-    sets.Confirm(false,true);
+    app::FrameInput closeImport;
+    closeImport.closeRequested=true;
+    editorNavigation.Handle(closeImport,app::ConfirmationChoice::None);
+    ok &= Check(closeImport.closeRequested && !editorNavigation.HasPrompt(),
+                "OS close retires unstarted import before global quit");
     return ok ? 0 : 1;
 }
