@@ -16,6 +16,14 @@ inline double AccentReward(bool strong,double attack,double median,bool flow) no
     return (strong ? 4.5 : 0.0)+(flow ? 0.0 : 4.0*std::max(0.0,attack-median));
 }
 
+// A modest tie-break between adjacent big hits. The source beat and bar
+// phases run from the timing marker, including before time zero. No timing
+// is snapped and a metrical position alone never creates an accent.
+inline double MetricalAccent(double beat,int meter,double neighbourBeats) noexcept {
+    const auto pulse=[](double phase) {return 1.-2.*std::abs(phase-std::round(phase));};
+    return pulse(beat)*(.75+.25*pulse(beat/meter))/(1.+neighbourBeats);
+}
+
 // All gaps below are seconds. The time constants set continuous cost
 // scales, never minimum permissible intervals.
 inline double ReadingTransition(unsigned previous,unsigned current,double gap) noexcept {
@@ -33,6 +41,37 @@ inline double ReadingTransition(unsigned previous,unsigned current,double gap) n
 inline double ChordContext(double before,double after) noexcept {
     return 2.0*(input_strain::SameFingerImpulse(before)+input_strain::SameFingerImpulse(after));
 }
+
+// Absolute deviation above the best distribution possible for this total.
+// A single extra press from a musical accent can be perfectly balanced
+// even when the number of physical presses is not divisible by four.
+inline double ExcessKeyImbalance(const std::array<int,4>& presses) noexcept {
+    const int total=presses[0]+presses[1]+presses[2]+presses[3];
+    const double mean=total*.25;
+    const int remainder=total%4;
+    const double unavoidable=.5*remainder*(4-remainder);
+    double deviation=0;
+    for (int count:presses) deviation+=std::abs(count-mean);
+    return deviation-unavoidable;
+}
+
+// Short-term coordination in Musical. Only performed gestures contribute.
+// A fresh hand can play a single accent at its ordinary cost. Another chord
+// or shared-finger retrigger soon afterwards carries the residual demand.
+struct CoordinationHistory {
+    double load=0;
+
+    double Add(unsigned previous,unsigned current,double gap) noexcept {
+        // Exponential recovery composes across intervening single taps.
+        const double recovered=load*std::exp(-gap/.55);
+        const double chord=input_strain::Bits(current)==2 ? 1.0 : 0.0;
+        const double reused=input_strain::Bits(current&previous);
+        const double retrigger=reused*.125/(gap+.125);
+        const double demand=chord+retrigger;
+        load=recovered+demand;
+        return demand*recovered;
+    }
+};
 
 // Bounded local geometry in constant-speed route units (seconds of travel).
 // A nearby segment is evidence of clutter, not a forbidden route shape.

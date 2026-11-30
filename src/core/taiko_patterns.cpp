@@ -224,8 +224,16 @@ Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
     const float median=sorted[(n-1)/2];
     for (auto i=begin;i<end;++i) {
         const auto j=i-begin;
-        p.accent.push_back(taiko::AccentReward(hits[i].strong,attacks[j],median,
-                                               style==TaikoStyle::Flow));
+        double salience=taiko::AccentReward(hits[i].strong,attacks[j],median,style==TaikoStyle::Flow);
+        if (style==TaikoStyle::Musical && hits[i].strong) {
+            double gap=std::numeric_limits<double>::infinity();
+            if (i && hits[i-1].strong) gap=hits[i].timeMs-hits[i-1].timeMs;
+            if (i+1<hits.size() && hits[i+1].strong)
+                gap=std::min(gap,double(hits[i+1].timeMs-hits[i].timeMs));
+            const double beat=(hits[i].timeMs-timing.startMs)/timing.beatMs;
+            salience+=taiko::MetricalAccent(beat,timing.meter,gap/timing.beatMs);
+        }
+        p.accent.push_back(salience);
     }
     return p;
 }
@@ -310,11 +318,14 @@ struct Hands {
     std::int64_t lastTime=-10000;
     std::array<double,4> fatigue{};
     taiko::ReadingState reading;
+    taiko::CoordinationHistory coordination;
 
     double Press(H h,std::int64_t ms,TaikoStyle style) {
         const unsigned keys=HeadingArrowMask(h);
         const double dt=previous ? (ms-lastTime)/1000.0 : 0.0;
         double cost=1.25*input_strain::CoordinationImpulse(keys,previous,dt);
+        if (style==TaikoStyle::Musical)
+            cost+=.85*coordination.Add(previous,keys,dt);
         for (int k=0;k<4;++k) {
             if (!(keys & (1u<<k))) continue;
             if (count[k]) {
@@ -336,10 +347,7 @@ struct Hands {
     }
 
     double Imbalance() const {
-        const double mean=(count[0]+count[1]+count[2]+count[3])*.25;
-        double deviation=0;
-        for (const int presses:count) deviation+=std::abs(presses-mean);
-        return deviation;
+        return taiko::ExcessKeyImbalance(count);
     }
 };
 
@@ -682,7 +690,7 @@ std::vector<Phrase> AnalyzePhrases(const TaikoBeatmap& map,const TaikoOptions& o
 }
 
 struct AlternatePhrase {
-    Shape played;
+    Shape played,skeleton;
     double priorDelta=0;
 };
 struct PlannedPhrase {
@@ -766,13 +774,35 @@ double BeamRank(const BeamState& state,double balanceWeight) {
 
 bool SameFuture(const Hands& a,const Hands& b) {
     return a.count==b.count && a.last==b.last && a.previous==b.previous &&
-        a.lastTime==b.lastTime && a.fatigue==b.fatigue && a.reading==b.reading;
+        a.lastTime==b.lastTime && a.fatigue==b.fatigue && a.reading==b.reading &&
+        a.coordination.load==b.coordination.load;
 }
+
+template<std::size_t Width>
+void SelectBeam(std::vector<BeamState>& candidates,std::vector<BeamState>& next,
+                std::array<BeamTrace,Width>& trace,double weight,bool keepVariant) {
+    // Stable tie breaking guarantees reproducibility without random seeds.
+    std::stable_sort(candidates.begin(),candidates.end(),[weight](const auto& a,const auto& b) {
+        return BeamRank(a,weight)<BeamRank(b,weight);
+    });
+    next.clear();
+    for (const auto& candidate:candidates) {
+        if (std::any_of(next.begin(),next.end(),[&](const auto& prior) {
+                return (!keepVariant || prior.variant==candidate.variant) &&
+                    SameFuture(prior.hands,candidate.hands);
+            })) continue;
+        trace[next.size()]={candidate.parent,candidate.variant};
+        next.push_back(candidate);
+        if (next.size()==Width) break;
+    }
+}
+
+constexpr double prefixBalance=.65, finalBalance=2.0;
 
 void OptimizePlan(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
                           TaikoStyle style,std::vector<PlannedPhrase>& plan) {
     if (plan.size()<2) return;
-    constexpr double prefixBalance=.65, finalBalance=2.0, changeCost=1.25;
+    constexpr double changeCost=1.25;
     // Musical prioritizes recognizable themes; Flow keeps its original objective.
     constexpr double themeCost=2.5;
     const auto themes=style==TaikoStyle::Musical ? ThemeTransitions(phrases,plan) :
@@ -823,21 +853,8 @@ void OptimizePlan(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
             }
         }
         const double weight=i+1==plan.size() ? finalBalance : prefixBalance;
-        // Stable tie breaking guarantees reproducibility without random seeds.
-        std::stable_sort(candidates.begin(),candidates.end(),[weight](const auto& a,const auto& b) {
-            return BeamRank(a,weight)<BeamRank(b,weight);
-        });
-        next.clear();
         std::array<BeamTrace,beamWidth> trace{};
-        for (const auto& candidate:candidates) {
-            if (std::any_of(next.begin(),next.end(),[&](const auto& prior) {
-                    return (!outgoingTheme || prior.variant==candidate.variant) &&
-                        SameFuture(prior.hands,candidate.hands);
-                })) continue;
-            trace[next.size()]={candidate.parent,candidate.variant};
-            next.push_back(candidate);
-            if (next.size()==beamWidth) break;
-        }
+        SelectBeam(candidates,next,trace,weight,outgoingTheme);
         history.push_back(trace);
         beam.swap(next);
     }
@@ -847,9 +864,64 @@ void OptimizePlan(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
         const auto choice=history[i-1][selected];
         auto& phrase=plan[i-1];
         const auto family=choice.variant/8;
-        if (family) phrase.played=std::move(phrase.alternatives[family-1].played);
+        if (family) {
+            phrase.played=std::move(phrase.alternatives[family-1].played);
+            phrase.skeleton=std::move(phrase.alternatives[family-1].skeleton);
+        }
+        for (auto& h:phrase.skeleton) h=Transform(h,choice.variant%8);
         for (auto& h:phrase.played) h=Transform(h,choice.variant%8);
         selected=choice.parent;
+    }
+}
+
+// Phrase selection fixes the cardinal motif. Its original chord choices were
+// made before neighbouring phrases received their final orientations. Revoice
+// just the marked hits with the actual incoming hands and the following notes.
+// All phrase/shape priors are constant in this search.
+void RefineAccents(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
+                   std::vector<PlannedPhrase>& plan) {
+    const bool accented=std::any_of(phrases.begin(),phrases.end(),[](const Phrase& p) {
+        return std::any_of(p.accent.begin(),p.accent.end(),[](double a){return a>0;});
+    });
+    if (!accented) return;
+
+    std::vector<BeamState> beam(1),next,choices;
+    next.reserve(articulationWidth);
+    choices.reserve(3*articulationWidth);
+    std::vector<std::array<BeamTrace,articulationWidth>> trace(map.notes.size());
+    BeamState original;
+    for (std::size_t i=0;i<phrases.size();++i) {
+        const auto& p=phrases[i];
+        for (std::size_t j=0;j<p.tokens.size();++j) {
+            const auto note=p.begin+j;
+            const auto base=plan[i].skeleton[j];
+            original.cost+=NoteCost(plan[i].played[j],p,j,map.notes,original.hands,TaikoStyle::Musical);
+            const int forms=p.accent[j]>0 ? 3 : 1;
+            choices.clear();
+            for (int k=0;k<forms;++k) {
+                const auto h=RotateHeading(base,k==2 ? -1 : k);
+                for (std::size_t parent=0;parent<beam.size();++parent) {
+                    auto state=beam[parent];
+                    state.cost+=NoteCost(h,p,j,map.notes,state.hands,TaikoStyle::Musical);
+                    state.parent=static_cast<std::uint8_t>(parent);
+                    state.variant=static_cast<std::uint8_t>(h);
+                    choices.push_back(state);
+                }
+            }
+            const double weight=note+1==map.notes.size() ? finalBalance : prefixBalance;
+            SelectBeam(choices,next,trace[note],weight,false);
+            beam.swap(next);
+        }
+    }
+    if (BeamRank(beam.front(),finalBalance)>=BeamRank(original,finalBalance)) return;
+    std::size_t selected=0;
+    for (std::size_t i=plan.size();i>0;--i) {
+        auto& played=plan[i-1].played;
+        for (std::size_t j=played.size();j>0;--j) {
+            const auto step=trace[phrases[i-1].begin+j-1][selected];
+            played[j-1]=static_cast<H>(step.variant);
+            selected=step.parent;
+        }
     }
 }
 
@@ -980,7 +1052,7 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
         planned.motif=&motif;
         for (auto& candidate:retained)
             if (!EquivalentSkeleton(candidate,best))
-                planned.alternatives.push_back({std::move(candidate.played),candidate.prior-best.prior});
+                planned.alternatives.push_back({std::move(candidate.played),std::move(candidate.skeleton),candidate.prior-best.prior});
         planned.played=std::move(best.played);
         planned.skeleton=std::move(best.skeleton);
         plan.push_back(std::move(planned));
@@ -988,6 +1060,8 @@ void GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
     }
     if (options.variation==TaikoVariation::Transform)
         OptimizePlan(map,phrases,options.style,plan);
+
+    if (options.style==TaikoStyle::Musical) RefineAccents(map,phrases,plan);
 
     const TempoProjection projection(route,0);
     for (std::size_t i=0;i<phrases.size();++i)

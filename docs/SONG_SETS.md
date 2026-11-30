@@ -212,7 +212,17 @@ press **S** (style), **G** (grid), **R** (motif repeats), then **Y** to import.
   with recurring don and kat voices, Musical can give each voice its own pair of
   adjacent directions, alternating within each pair. A rotation or reflection
   moves both pairs together. This competes with the existing gestures under
-  the same strain and reading costs. Musical also considers two-part compositions for
+  the same strain and reading costs. Evenly distributed totals with a remainder
+  (for example, 11/10/10/10) incur zero balance cost. In Musical, a chord or
+  a rapid shared-key retrigger leaves a decaying coordination load. A following
+  demanding hit costs more while that load persists. When adjacent hits both
+  carry a strong source accent, beat and bar position give a small preference
+  to a metrically prominent hit. Offbeat hits retain their source and audio
+  evidence. Ordinary alternating taps
+  and rests let it subside across phrase boundaries. After the route is oriented,
+  a bounded pass revisits marked accents across the song: each can stay on its
+  cardinal heading or use either neighbouring diagonal. It keeps the existing
+  articulation on a tie. Musical also considers two-part compositions for
   new motifs of at least six hits. Candidate split locations are ranked by
   local rhythmic fit, with a central alternative. Each part can use its own
   gesture and orientation. A bounded prefix search carries physical/reading

@@ -87,6 +87,59 @@ void Playability() {
     Check(spaced==Convert(map));
 }
 
+void AccentRecovery() {
+    // There is no global balance penalty for a correctly distributed odd
+    // number of presses, including the extra key of a single accent.
+    for (int remainder=0;remainder<4;++remainder) {
+        std::array<int,4> counts{{4,4,4,4}};
+        for (int k=0;k<remainder;++k) ++counts[k];
+        Check(taiko::ExcessKeyImbalance(counts)==0);
+    }
+    Check(taiko::ExcessKeyImbalance({5,3,4,4})>0);
+    const auto downbeat=taiko::MetricalAccent(0,3,.25);
+    Check(downbeat>taiko::MetricalAccent(1,3,.25));
+    Check(downbeat==taiko::MetricalAccent(-3,3,.25));
+    Check(taiko::MetricalAccent(.5,3,.25)==0);
+    Check(downbeat>taiko::MetricalAccent(0,3,4));
+
+    taiko::CoordinationHistory rested;
+    Check(rested.Add(0,3,0)==0);
+    auto busy=rested;
+    auto intervening=rested;
+    const double quick=busy.Add(3,12,.2);
+    // A stream of ordinary alternating singles also allows recovery, even
+    // when those notes belong to the next source measure.
+    Check(intervening.Add(3,4,.1)==0);
+    const double split=intervening.Add(4,3,.1);
+    Check(std::abs(quick-split)<1e-12);
+    Check(quick>rested.Add(3,12,1.5));
+    auto shared=busy;
+    Check(shared.Add(12,4,.1)>busy.Add(12,1,.1));
+
+    TaikoBeatmap map;
+    map.timing={{0,1000,250,4}};
+    for (int bar=0;bar<8;++bar) {
+        for (int j=0;j<8;++j)
+            map.notes.push_back({(bar*32+j)*250,j%4>=2,true});
+        map.notes.push_back({(bar*32+16)*250,false,true});
+        map.notes.push_back({(bar*32+24)*250,true,true});
+    }
+    const auto layout=Convert(map);
+    Check(layout==Convert(map));
+    int clustered=0,isolated=0,adjacentChords=0;
+    for (std::size_t i=0;i<layout.size();++i) {
+        if (!IsDiagonal(layout[i])) continue;
+        if (i%10>=8) ++isolated;
+        else {
+            ++clustered;
+            if (i%10 && IsDiagonal(layout[i-1])) ++adjacentChords;
+        }
+    }
+    // Same source accents, different preparation/recovery. Both single
+    // taps and chords should survive inside the run, with room to release.
+    Check(isolated==16 && clustered>0 && clustered<48 && adjacentChords<16);
+}
+
 void CandidateRetention() {
     struct Candidate { int family,orientation; double cost; };
     std::vector<Candidate> candidates;
@@ -356,6 +409,7 @@ int main() {
     CompositionCandidates();
     CandidateRetention();
     Playability();
+    AccentRecovery();
     const std::string header="osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:鬼\n";
     const std::string map=header+
         "[TimingPoints]\n100,600,4,2,0,100,1,0\n"
