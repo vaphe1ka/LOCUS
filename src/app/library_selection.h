@@ -24,22 +24,25 @@ struct LibraryTreeEntry {
 // Cached Unicode-normalized fields for the currently published catalog.
 // The index is refreshed by generation, not rebuilt on every search keypress
 // or drawing frame. It never owns a copy of the heavy chart note vectors.
-enum class LibrarySort { Title, Artist, Mapper, Difficulty, Bpm };
+enum class LibrarySort { Title, Artist, Mapper, Difficulty, Bpm, DifficultyName };
 enum class LibrarySearchField { All, Title, Artist, Mapper, Tags, DifficultyName };
 struct LibraryFilter {
     LibrarySort sort = LibrarySort::Title;
     LibrarySearchField field = LibrarySearchField::All;
     bool descending = false;
+    bool chartsOnly = false;
+    bool Flat() const noexcept {
+        return chartsOnly || sort==LibrarySort::Difficulty || sort==LibrarySort::DifficultyName;
+    }
     std::optional<double> minimumDifficulty, maximumDifficulty;
     bool operator==(const LibraryFilter& other) const noexcept {
-        return std::tie(sort,field,descending,minimumDifficulty,maximumDifficulty) ==
-            std::tie(other.sort,other.field,other.descending,other.minimumDifficulty,other.maximumDifficulty);
+        return std::tie(sort,field,descending,chartsOnly,minimumDifficulty,maximumDifficulty) ==
+            std::tie(other.sort,other.field,other.descending,other.chartsOnly,other.minimumDifficulty,other.maximumDifficulty);
     }
 };
 struct LibrarySearchMatch {
     int song = 0;
     std::vector<int> charts;
-    double highestDifficulty = 0.0;
 };
 
 struct LibrarySearchCache {
@@ -55,6 +58,9 @@ struct LibrarySearchCache {
     // Retain compact matching difficulty indices, never note payloads.
     std::vector<LibrarySearchMatch> matches;
     std::vector<std::size_t> matchPositions;
+    std::vector<LibraryTreeEntry> orderedCharts;
+    std::vector<std::vector<std::size_t>> chartPositions;
+    std::size_t ChartPosition(int song,int chart) const noexcept;
     std::size_t matchedChartCount = 0;
     std::size_t Position(int song) const noexcept;
     const LibrarySearchMatch* Find(int song) const noexcept;
@@ -76,6 +82,8 @@ struct LibraryTreeCache {
     std::uint64_t sourceRevision = 0;
     std::uint64_t generation = 0;
     int expandedSong = -1;
+    bool flat = false;
+    std::vector<std::vector<std::size_t>> flatPositions;
     std::uint64_t matchGeneration = 0;
     std::vector<LibraryTreeEntry> rows;
     std::vector<std::size_t> parents, children, matchedCounts;

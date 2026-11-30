@@ -218,3 +218,7 @@ Only the difficulty identity is selectable; the redundant parent-focus flag
 is removed. Launch, artwork, menu preview and history use visible selection.
 Stale history rows cannot activate while the new chart history is pending;
 empty filters retire the preview and do not silently launch a hidden chart.
+
+PLAY supports grouped packs and a flat individual-chart view. Difficulty and
+chart-name sorting always use the global chart order, never a pack maximum.
+Flat rows include song and difficulty names, and navigation follows that order.

@@ -366,6 +366,13 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         context->Update();
         ok &= Check(reset && selection.search.empty() && ChartRow(tree,1,0) &&
                     ChartRow(tree,1,1),"reset restores complete catalog projection");
+        auto* viewButton=document->GetElementById("library-view");
+        if (viewButton) viewButton->Click();
+        presenter.Sync(); context->Update();
+        ok &= Check(viewButton && selection.filter.Flat() && !ChartRow(tree,1,-1) &&
+                    ChartRow(tree,1,0) && ChartRow(tree,1,1),"flat view displays each chart separately");
+        if (viewButton) viewButton->Click();
+        presenter.Sync(); context->Update();
         auto* parent=ChartRow(tree,1,-1);
         if (parent) parent->Click();
         presenter.Sync();

@@ -6,6 +6,7 @@
 #include "app/library_launch_actions.h"
 #include "app/song_set_storage.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -444,6 +445,31 @@ int main() {
         ok &= Check(!ordered.empty() && ordered.front().song==1 &&
                     filtered.treeCache.Find(0,-1)<ordered.size(),
                     "descending title order retains constant-time row lookup");
+    }
+    {
+        SongSelectUi flat;
+        flat.filter.sort=LibrarySort::Difficulty;
+        const auto& rows=LibraryTreeRows(library,flat);
+        const auto rating=[&](const auto& row) {
+            return row.song==0?DemoChartDifficulty().overall:
+                library.Songs()[static_cast<std::size_t>(row.song-1)].charts[static_cast<std::size_t>(row.chart)].difficulty.overall;
+        };
+        ok &= Check(rows.size()==3 && std::all_of(rows.begin(),rows.end(),[](const auto& row){return row.chart>=0;}) &&
+                    std::is_sorted(rows.begin(),rows.end(),[&](const auto& a,const auto& b){return rating(a)<rating(b);}),
+                    "difficulty sorts all charts globally without parent rows");
+        const auto first=rows.front(), last=rows.back();
+        const auto generation=flat.treeCache.generation;
+        flat.selectedSong=first.song; flat.selectedChart=first.chart;
+        flat.MoveTree(2,library);
+        ok &= Check(flat.selectedSong==last.song && flat.selectedChart==last.chart &&
+                    flat.treeCache.Find(last.song,last.chart)==2 &&
+                    (LibraryTreeRows(library,flat),flat.treeCache.generation==generation),
+                    "flat navigation follows global order without rebuilding the list");
+        flat.filter.descending=true;
+        const auto& descending=LibraryTreeRows(library,flat);
+        ok &= Check(descending.size()==3 && std::is_sorted(descending.begin(),descending.end(),
+                    [&](const auto& a,const auto& b){return rating(a)>rating(b);}),
+                    "global difficulty descending");
     }
     ui.search = "ZZ-SONG";
     const auto songFiltered = LibraryTreeRows(library, ui);

@@ -157,9 +157,10 @@ bool NativePlayUi::IsFilterInputFocused() const {
 void NativePlayUi::SyncFilterControls(const SongSelectUi& ui) {
     if (lastFilter_ && *lastFilter_==ui.filter) return;
     static const char* const fields[]={"ALL FIELDS","TITLE","ARTIST","MAPPER","TAGS","DIFF NAME"};
-    static const char* const sorts[]={"TITLE","ARTIST","MAPPER","MAX DIFF","BPM"};
+    static const char* const sorts[]={"TITLE","ARTIST","MAPPER","DIFFICULTY","BPM","CHART NAME"};
     SetText("search-field",fields[static_cast<int>(ui.filter.field)]);
     SetText("library-sort",sorts[static_cast<int>(ui.filter.sort)]);
+    SetText("library-view",ui.filter.Flat()?"CHARTS":"PACKS");
     SetText("library-sort-direction",ui.filter.descending?"DESC":"ASC");
     for (const auto& bound : {std::pair{"library-min",ui.filter.minimumDifficulty},
                               std::pair{"library-max",ui.filter.maximumDifficulty}}) {
@@ -320,7 +321,13 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
         field=static_cast<LibrarySearchField>((static_cast<int>(field)+1)%6);
     } else if (action == "library-sort") {
         auto& sort=currentUi_->filter.sort;
-        sort=static_cast<LibrarySort>((static_cast<int>(sort)+1)%5);
+        sort=static_cast<LibrarySort>((static_cast<int>(sort)+1)%6);
+    } else if (action == "library-view") {
+        auto& filter=currentUi_->filter;
+        const bool flat=filter.Flat();
+        filter.chartsOnly=!flat;
+        if (flat && (filter.sort==LibrarySort::Difficulty || filter.sort==LibrarySort::DifficultyName))
+            filter.sort=LibrarySort::Title;
     } else if (action == "library-sort-direction") {
         currentUi_->filter.descending=!currentUi_->filter.descending;
     } else if (action == "library-reset") {
@@ -470,7 +477,11 @@ void NativePlayUi::RebuildRows(const SongLibrary& library, SongSelectUi& ui) {
                 difficulty = chart.difficulty.overall;
             }
         }
+        if (isChart && ui.filter.Flat()) {
+            name=(item.song==0?std::string("BUILT-IN DEMO"):library.Songs()[static_cast<std::size_t>(item.song-1)].title)+" ["+name+"]";
+        }
         html << "<button class='" << (isChart ? "chart-row" : "song-row")
+             << (isChart && ui.filter.Flat()?" flat-chart":"")
              << (active ? " active" : "")
              << "' data-action='" << (isChart ? "chart" : "song")
              << "' data-song='" << item.song << "'";
