@@ -11,6 +11,8 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include <unordered_map>
+#include <utility>
 
 namespace locus::app {
 
@@ -174,6 +176,8 @@ public:
                             std::string& error);
     bool FindChart(const std::filesystem::path& path,
                    int& songIndex, int& chartIndex) const;
+    bool FindChartById(const std::string& songSetId,const std::string& difficultyId,
+                       int& songIndex,int& chartIndex) const;
 
     const std::filesystem::path& Root() const noexcept { return root_; }
     const std::vector<LibrarySong>& Songs() const noexcept { return songs_; }
@@ -199,8 +203,16 @@ private:
                              std::vector<std::string>& incomingIds, std::string& error);
     void VerifyImports(LibraryImportBatch& batch,
                        const std::vector<std::vector<std::string>>& packageIds);
+    struct CatalogLookup {
+        std::unordered_map<std::filesystem::path,std::pair<int,int>> files;
+        std::unordered_map<std::string,int> sets;
+        std::vector<std::unordered_map<std::string,int>> difficulties;
+    };
+    static CatalogLookup BuildLookup(const std::vector<LibrarySong>& songs);
+    void UpdateSongPositions(int songIndex);
     std::filesystem::path root_;
     std::vector<LibrarySong> songs_;
+    CatalogLookup lookup_;
     LibraryRefreshStats lastRefreshStats_{};
     std::uint64_t revision_ = 0;
     std::uint64_t diskMutationEpoch_ = 0;

@@ -74,6 +74,11 @@ locus::core::LoadedChart LoadPayload(const LibraryChart& chart) {
 bool HasConsistentCatalogMetadata(const SongLibrary& library) {
     for (const auto& song : library.Songs()) {
         for (const auto& chart : song.charts) {
+            int s=-1,c=-1,ids=-1,idc=-1;
+            if (!library.FindChart(chart.file,s,c) ||
+                !library.FindChartById(song.id,chart.metadata.difficultyId,ids,idc) ||
+                s!=ids || c!=idc || &library.Songs()[static_cast<std::size_t>(s)].charts[static_cast<std::size_t>(c)]!=&chart)
+                return false;
             const auto loaded=LoadPayload(chart);
             if (chart.metadata.title != loaded.title ||
                 chart.metadata.difficultyId != loaded.difficultyId ||
@@ -1213,6 +1218,7 @@ int main(int argc,char** argv) {
     ok &= Check(HasConsistentCatalogMetadata(library),
                 "warm scan preserves title, difficulty ID and note count");
     {
+        fs::remove(library.Root()/L".locus-index",ec);
         SongLibrary firstProcess(library.Root());
         ok &= Check(firstProcess.Refresh(note,nullptr,true) &&
                     firstProcess.LastRefreshStats().parsedCharts==chartTotal,

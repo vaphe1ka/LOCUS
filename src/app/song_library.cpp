@@ -101,30 +101,67 @@ std::filesystem::path UserDataDirectory() {
 bool SongLibrary::PublishScannedIndex(SongLibrary&& scanned) {
     if (root_ != scanned.root_) return false;
     songs_.swap(scanned.songs_);
+    std::swap(lookup_,scanned.lookup_);
     lastRefreshStats_ = scanned.lastRefreshStats_;
     ++revision_;
     return true;
 }
 
-std::size_t SongLibrary::ChartCount() const noexcept {
-    std::size_t count = 0;
-    for (const auto& song : songs_) count += song.charts.size();
-    return count;
-}
-
-bool SongLibrary::FindChart(const fs::path& path,
-                            int& songIndex, int& chartIndex) const {
-    for (std::size_t s = 0; s < songs_.size(); ++s)
-        for (std::size_t c = 0; c < songs_[s].charts.size(); ++c) {
-            if (songs_[s].charts[c].file == path) {
-                songIndex = static_cast<int>(s);
-                chartIndex = static_cast<int>(c);
-                return true;
-            }
+SongLibrary::CatalogLookup SongLibrary::BuildLookup(const std::vector<LibrarySong>& songs) {
+    CatalogLookup lookup;
+    std::size_t count=0;
+    for (const auto& song:songs) count+=song.charts.size();
+    lookup.files.reserve(count);
+    lookup.sets.reserve(songs.size());
+    lookup.difficulties.resize(songs.size());
+    for (std::size_t s=0;s<songs.size();++s) {
+        const auto& song=songs[s];
+        lookup.sets.emplace(song.id,static_cast<int>(s));
+        auto& ids=lookup.difficulties[s];
+        ids.reserve(song.charts.size());
+        for (std::size_t c=0;c<song.charts.size();++c) {
+            const auto& chart=song.charts[c];
+            lookup.files.emplace(chart.file,std::make_pair(static_cast<int>(s),static_cast<int>(c)));
+            ids.emplace(chart.metadata.difficultyId,static_cast<int>(c));
         }
-    return false;
+    }
+    return lookup;
 }
 
+void SongLibrary::UpdateSongPositions(int songIndex) {
+    // Shared timing edits may reorder only this set's existing charts.
+    // Updating known keys needs no allocation or catalog-wide rebuild.
+    const auto index=static_cast<std::size_t>(songIndex);
+    const auto& charts=songs_[index].charts;
+    auto& ids=lookup_.difficulties[index];
+    for (std::size_t c=0;c<charts.size();++c) {
+        lookup_.files.at(charts[c].file).second=static_cast<int>(c);
+        ids.at(charts[c].metadata.difficultyId)=static_cast<int>(c);
+    }
+}
 
+std::size_t SongLibrary::ChartCount() const noexcept {
+    return lookup_.files.size();
+}
+
+bool SongLibrary::FindChart(const fs::path& path,int& songIndex,int& chartIndex) const {
+    const auto found=lookup_.files.find(path);
+    if (found==lookup_.files.end()) return false;
+    songIndex=found->second.first;
+    chartIndex=found->second.second;
+    return true;
+}
+
+bool SongLibrary::FindChartById(const std::string& songSetId,const std::string& difficultyId,
+                                int& songIndex,int& chartIndex) const {
+    const auto set=lookup_.sets.find(songSetId);
+    if (set==lookup_.sets.end()) return false;
+    const auto& ids=lookup_.difficulties[static_cast<std::size_t>(set->second)];
+    const auto chart=ids.find(difficultyId);
+    if (chart==ids.end()) return false;
+    songIndex=set->second;
+    chartIndex=chart->second;
+    return true;
+}
 
 } // namespace locus::app

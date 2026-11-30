@@ -333,6 +333,7 @@ bool SongLibrary::Refresh(std::string& message,
         message = "Library scan cancelled.";
         return false;
     }
+    auto lookup=BuildLookup(next);
     if (persistentCache && !(cancelled && cancelled->load(std::memory_order_relaxed)))
         WriteLibraryCache(root,next);
     if (cancelled && cancelled->load(std::memory_order_relaxed)) {
@@ -340,6 +341,7 @@ bool SongLibrary::Refresh(std::string& message,
         return false;
     }
     songs_ = std::move(next);
+    lookup_=std::move(lookup);
     ++revision_;
     lastRefreshStats_ = stats;
     message = "LIBRARY: " + std::to_string(songs_.size()) + " SONGS / " +

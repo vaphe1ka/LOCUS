@@ -411,20 +411,8 @@ void RestoreLibrarySelection(SongLibrary& library, SongSelectUi& ui,
     int song = -1, chart = -1;
     // The durable chart identity survives a real filesystem rename. Match
     // that first; matching the old path is only a fallback for legacy drafts.
-    if (!bookmark.songSetId.empty() && !bookmark.difficultyId.empty()) {
-        for (std::size_t s = 0; s < library.Songs().size(); ++s) {
-            const auto& set = library.Songs()[s];
-            if (set.id != bookmark.songSetId) continue;
-            for (std::size_t c = 0; c < set.charts.size(); ++c) {
-                if (set.charts[c].metadata.difficultyId == bookmark.difficultyId) {
-                    song = static_cast<int>(s);
-                    chart = static_cast<int>(c);
-                    break;
-                }
-            }
-            break;
-        }
-    }
+    if (!bookmark.songSetId.empty() && !bookmark.difficultyId.empty())
+        library.FindChartById(bookmark.songSetId,bookmark.difficultyId,song,chart);
     if (song < 0 && !bookmark.file.empty())
         library.FindChart(bookmark.file, song, chart);
     if (song >= 0 && chart >= 0) {

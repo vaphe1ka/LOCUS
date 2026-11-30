@@ -127,6 +127,7 @@ bool SongLibrary::SetSongTempoMap(
         song.charts[i].gameplayRevision = std::move(adjusted[i].revision);
     }
     SortChartDifficulties(song.charts);
+    UpdateSongPositions(songIndex);
     ++revision_;
     error.clear();
     return true;

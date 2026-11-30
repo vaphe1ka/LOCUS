@@ -115,16 +115,7 @@ bool LaunchSavedReplay(const LibraryLaunchContext& ctx,
     } else {
         int songIndex=-1, chartIndex=-1;
         const auto& songs=ctx.library.Songs();
-        for (std::size_t i=0;i<songs.size() && songIndex<0;++i) {
-            if (songs[i].id!=result.songSetId) continue;
-            for (std::size_t j=0;j<songs[i].charts.size();++j) {
-                if (songs[i].charts[j].metadata.difficultyId!=result.difficultyId) continue;
-                songIndex=static_cast<int>(i);
-                chartIndex=static_cast<int>(j);
-                break;
-            }
-        }
-        if (songIndex<0) {
+        if (!ctx.library.FindChartById(result.songSetId,result.difficultyId,songIndex,chartIndex)) {
             ctx.error="The recorded difficulty is not installed.";
             return false;
         }
