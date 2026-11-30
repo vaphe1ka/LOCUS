@@ -30,6 +30,55 @@ Chart Sequence(std::size_t n, const std::vector<int>& gaps,
     chart.lengthBeats = chart.turns.empty() ? 48 : chart.turns.back().beat + 48;
     return chart;
 }
+// Anonymized calibration input sequences: only relative gaps and physical
+// headings, no song assets, metadata, absolute offsets or authored IDs.
+// Each pair consists of a gap-table index (a..z) and heading index (0..7).
+template<std::size_t N,std::size_t M>
+Chart ReferencePattern(const int (&gaps)[N],const char (&events)[M]) {
+    static_assert((M-1)%2==0,"reference pattern encoding");
+    constexpr Heading headings[]={Heading::Up,Heading::Right,Heading::Down,Heading::Left,
+        Heading::UpRight,Heading::DownRight,Heading::DownLeft,Heading::UpLeft};
+    Chart chart;
+    int ms=5000;
+    for (std::size_t i=0;i<M-1;i+=2) {
+        const auto gap=static_cast<std::size_t>(events[i]-'a');
+        const auto key=static_cast<std::size_t>(events[i+1]-'0');
+        if (gap>=N || key>=8) return {};
+        ms+=gaps[gap];
+        chart.turns.push_back({static_cast<int>(i/2+1),headings[key],ms});
+    }
+    chart.lengthBeats=static_cast<int>(chart.turns.size()+1);
+    return chart;
+}
+Chart SparseReference() {
+    constexpr int gaps[]={0,342,343,353,363,364,387,400,514,515,685,686,718,754,755,857,
+        1028,1029,1049,1371,1372,2400,2742,2743,7771,10971};
+    return ReferencePattern(gaps,
+"a3q0c5r3c0q1c6r0b3j2i1c2i1p0j3i0c1i2p1r2c7q1c2r3b4r2c1i0i3c0j3p2x2i1i7c1r2b3j0i1c7q3c0j1i2c3i0p3i2j1"
+"c2i3p0i1j6b1r0c3i0i5c0r3c2i1i2c1i0j3c0w3x2x1x1t3c0c0c2c1l2k3l2l1k0l3l0l1k2c1c0l3c0b3c2c0c3c2t5v5c3l0"
+"l3b3c0c3c2r1b6r1c6q1c2r1c0k1l0c3c1c0c3k2l1c1c2c1b6r0c6l0b3c4l2l3c2b1c2c4r0c3b3c0c3c2r1b2c2c1c2c1c0i3"
+"i0j3i0c6k1c2c3c3c2c3c0q1c1c0c2c1b0r0c1c2c2b0c3l0l1k0l3i2j1i2i1c2c7v7c1l2k2c1c3c2c7q0c5r0c6q1c7r2b3c0"
+"j1i2i1i2c7c2i1j0i3i0c5r1c0k1c0c5l3k0c3c2c3c0z1u2q1c2u3q0c3i2j1b2j1p0i3i0c1l2c1c2t3r0c3t0r3b2j1i2c1i0"
+"p3j0i3c2k1c2c3x0x1x1t3c0c4c2c1k0l3l0k1l2l1l2k3l0c3c2k1c2c3c3c0c3c0t4v5c3l0k0c3c1c0c5q2c3r1c7q1c6r2b4"
+"l2l1c1c2b1c0l3l0c1b3c0c3r2c1k2c1c6l0k1c0c3c0c6q2c1c0c2c1c6q0c3c3c0c3c2q1c2c3c1c2b4r0c3c3c0b3c2r2c1c1"
+"b2c1c7r0c3b2c2c0c1l2k1l0l3i0i3j0i3c0c5v4c3k2l2c3c1c2b4r2c4q2c7r3c0q3c2c1i0j3i0i3c0c3i2i1j2i3c5s3d0m1"
+"e1f6n1o2g2g3h3h0y4");
+}
+Chart StreamReference() {
+    constexpr int gaps[]={0,125,187,188,250,281,375,562,625,750,1125,1500,1875,3375};
+    return ReferencePattern(gaps,
+"a0g1c2g3d0g3c0g1d2g3c0d1g0c3g2d1g2c1g0d3g2c1d2g3c0d1c1d2g1c2d3c3g0d1c2d3g2c1d2c3d0c3d0g1g2g1g0j3g0g3"
+"g3g2g2g1g1g2g2g1g1g0j1g1g0g0g3g3g0g0g3g3g0g0g3g3g2j3g3g5j4j2g1g2g2g1g1g2g2g3j0g0g3g3g0g0g3g3g0g0g1g1"
+"g2g2g3g3g0g1g2g1k0g3e0b3g3g2g2e1b2g2g4j3e0e1e2g1e2b1g0e3b0g3g0g1e2b1g2e3b0g1e2b1j7j0g3g0g3g3g2e2b1g0"
+"g0g3e3b0g1e2b1l5g3g0g1e2b1g2g3g2e1b2g1g2g3g0g3g0j3g0g1j0g1g2j1g2g3j2g3g0f1f0d3f0f3d2f3f2d1f2f1d2f3f2"
+"d1f2f1d2g3g0j3g3g0g3g0g0g1g0g1g1g2g1g0g0g3f0f2d3g2g1g2g3g2g1g2g3g3g0g3g0g1g2j1g1g2g1g2g3g0g3g0g0g3g3"
+"g0g1g2f1f0d3g2g1g2g1g0g3g0g1g0g3g0g3g2g1g2g1h2d2h3d0h3d3j0g1c2d1g0c3d0g1c2d3g0g3g2c1d2g3c0d3g2c1d2g1"
+"c0d3g2c1d2g3c0d3g0c1d2j3g2c1d2g3c0d3g2c1d2g3c0d1g0c3d0g1c2d1g0c3d0g1g2g2g1g2g4g0g1g0n5g2g1g3g0b3e2g1"
+"b2i7g1g1g2g1b2e3g0b3i7g3g2g0g3b0e1g2b1i7g2g2g1g0g3g0g6g0g0g3g1g2b1e0g3b0i5g3g3g0g3b0e1g2b1i5g1g0g2g1"
+"b2e3g0b3i0g0g1g1m4g2c1d2g3g2g1c2d1j2g3c0d3g0g3g2c1d2j3g0c3d0g1g2g1c2d1j3g0g0g1g2g1g2g7g1g0c3d0g3g2g3"
+"c0d3j2g1c2d1g0g3g0g1j2g3c0d3g0g3g2c1d2j7g2g1g2g4g3g2g7g4");
+}
+
 bool Finite(const ChartDifficulty& d) {
     for (double value : {d.overall,d.speed,d.fingerStrain,d.rhythm,d.coordination,d.reading,
                          d.stamina,d.peak,d.notesPerSecondPeak,
@@ -336,6 +385,22 @@ int main() {
         {Heading::Right,Heading::Up,Heading::Left,Heading::Down}));
     ok &= Check(beginner.overall<2.0 && intermediate.overall>beginner.overall*1.35,
                 "sparse chord chart cannot rival dense variable streams");
+    const auto sparseReference=SparseReference();
+    const auto streamReference=StreamReference();
+    ok &= Check(sparseReference.turns.size()==409 && streamReference.turns.size()==478,
+                "reference fixture event counts");
+    double priorSparse=0,priorStream=0;
+    for (double rate:{0.75,1.0,1.25,1.5}) {
+        const auto sparse=CalculateChartDifficulty(sparseReference,0,nullptr,0,rate);
+        const auto stream=CalculateChartDifficulty(streamReference,0,nullptr,0,rate);
+        ok &= Check(Finite(sparse) && Finite(stream) && sparse.notes==409 && stream.notes==478 &&
+                    sparse.keyPresses==455 && stream.keyPresses==497 &&
+                    sparse.overall>priorSparse && stream.overall>priorStream &&
+                    stream.overall>sparse.overall*1.6,"reference patterns separate consistently across rates");
+        if (rate==1.0) ok &= Check(std::abs(sparse.overall-1.4955)<0.035 &&
+            std::abs(stream.overall-2.6037)<0.035,"V5 supplied chart calibration anchors");
+        priorSparse=sparse.overall; priorStream=stream.overall;
+    }
     Chart invalid = transformed;
     invalid.bpm = 0.0;
     ok &= Check(CalculateChartDifficulty(invalid).notes == 0,
