@@ -14,7 +14,6 @@
 #include "app/music_picker.h"
 #include "app/chart_editor_ui.h"
 #include "app/app_input.h"
-#include "app/library_file_actions.h"
 #include "app/screen_action_buttons.h"
 #include "app/app_runtime_policy.h"
 #include "app/play_screen_actions.h"
@@ -313,12 +312,6 @@ int main(int argc, char** argv) try {
     const locus::app::LibraryLaunchContext libraryLaunch{
         library, libraryUi, editorFiles, transitions, loadedAudioPath,
         state, musicError
-    };
-    locus::app::LibraryFileActions libraryFileActions{
-        library, libraryUi, menuStatus, musicError,
-        {locus::app::ChooseLibraryImportFiles,
-         locus::app::ChooseSongSetExportFile, MonotonicSeconds,
-         locus::app::ChooseSongBackgroundFile}
     };
     locus::app::PlayPresentation presentation;
     locus::app::PathRibbonWorkspace ribbonWorkspace;
@@ -1221,8 +1214,6 @@ int main(int argc, char** argv) try {
                 libraryUi.notice = accepted ? queued : "RESCAN FAILED: " + queued;
                 menuStatus = libraryUi.notice;
             }
-            if (menuEvents.import)
-                libraryFileActions.Apply(menuEvents, false, now);
             loadedNewChart = locus::app::LaunchLibrarySelection(
                 libraryLaunch, menuEvents, now);
             if (state.screen == Screen::Editor)

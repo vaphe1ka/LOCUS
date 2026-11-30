@@ -11,11 +11,9 @@ namespace fs = std::filesystem;
 }
 
 void LibraryFileActions::Apply(const MenuEvents& event,
-                               bool importFromHome, double& now) {
+                               double& now) {
     if (event.refresh)
         RefreshLibraryBrowser(library_, ui_, menuStatus_);
-    if (event.import || importFromHome)
-        Import(event.importIntoSelected, now);
     if (event.exportSelected)
         Export(now);
     if (event.restoreDeleted)
@@ -34,55 +32,6 @@ void LibraryFileActions::PickerReturned(double& now) const {
     // A native dialog can keep the app blocked for seconds. Never use an
     // old timestamp for the next audio or preview update.
     if (pickers_.now) now = pickers_.now();
-}
-
-void LibraryFileActions::Import(bool intoSelectedSet, double& now) {
-    if (!pickers_.chooseImport) {
-        ui_.notice = "IMPORT FAILED: FILE PICKER UNAVAILABLE";
-        return;
-    }
-    const auto selected=pickers_.chooseImport();
-    PickerReturned(now);
-    if (selected.paths.empty()) {
-        if (!selected.canceled) ui_.notice="IMPORT FAILED: "+selected.error;
-        return;
-    }
-    fs::path target;
-    if (intoSelectedSet) {
-        if (ui_.selectedSong<=0 || ui_.selectedSong>static_cast<int>(library_.Songs().size()) ||
-            !library_.Songs()[ui_.selectedSong-1].managed) {
-            ui_.notice="SELECT A MANAGED SONG SET FIRST";
-            return;
-        }
-        target=library_.Songs()[ui_.selectedSong-1].folder;
-    }
-    const auto bookmark=CaptureLibrarySelection(library_,ui_);
-    const auto batch=library_.ImportFiles(selected.paths,target);
-    const auto notice=batch.Summary();
-    RestoreLibrarySelection(library_,ui_,bookmark,notice,menuStatus_);
-    // Focus the last successful import; a failed final file cannot move
-    // selection to an unrelated difficulty.
-    for (auto it=batch.files.rbegin();it!=batch.files.rend();++it) {
-        if (!it->indexed) continue;
-        if (it->package) {
-            for (std::size_t i=0;i<library_.Songs().size();++i)
-                if (library_.Songs()[i].folder==it->installed) {
-                    ui_.SelectSong(static_cast<int>(i)+1,library_);
-                    break;
-                }
-        } else {
-            int song=-1,chart=-1;
-            if (library_.FindChart(it->installed,song,chart)) {
-                ui_.SelectSong(song+1,library_);
-                ui_.SelectChart(chart,library_);
-            }
-        }
-        break;
-    }
-    for (const auto& item : batch.files)
-        if (!item.indexed) std::cerr << "IMPORT: " << item.source.u8string()
-                                    << ": " << item.error << '\n';
-    PickerReturned(now);
 }
 
 void LibraryFileActions::SetBackground(double& now) {

@@ -127,7 +127,7 @@ SKIN -> SKINS -> OPEN FOLDER opens the personal Profiles directory.
    creates a new identity. If an ID matches multiple sets, select the target.
    Changed files are backed up; batches are validated before writing and
    attempt rollback on a publication failure.
-   PLAY and Song Setup import dialogs accept multiple packs/JSON files via Ctrl/Shift. Each file is processed independently; a failed file does not undo other successful imports, and one final library refresh publishes the batch. The summary distinguishes failed imports from saved-but-unindexed files. The first failure is shown in the notice; individual failures are logged.
+   Song Setup is the single import entry point; its dialog accepts multiple packs/JSON or osu! files via Ctrl/Shift. PLAY contains only library browsing, Edit, Mods and Rescan actions. Each file is processed independently; a failed file does not undo other successful imports, and one final library refresh publishes the batch. The summary distinguishes failed imports from saved-but-unindexed files. The first failure is shown in the notice; individual failures are logged.
 7. **Delete:** Song Setup has separate DELETE CHART (selected difficulty) and
    DELETE SET (entire song) buttons. Y confirms, N/Esc cancels. You cannot
    delete the final difficulty alone: delete the whole Set instead.

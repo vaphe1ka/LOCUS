@@ -122,6 +122,7 @@ tempo publication verifies the same bytes under its writer lock, so an
 external same-size/same-timestamp edit cannot silently reuse stale notes.
 Known-new or modified chart files are parsed and fingerprinted from the same bytes; unchanged candidates use a streaming fingerprint to avoid parsing and rating again. The published catalog retains compact metadata, ratings and fingerprints rather than note vectors, materializing verified payloads on selection. AsyncLibraryRefresh publishes complete revisions and cancels stale scans; Unicode search and tree projections are cached, and result history uses a separate cancellable worker. CI exercises 8,193 charts and a dense 786,432-note catalog.
 
+The editor is the single entry point for importing local maps; the Play browser has no import command or duplicate file picker.
 Editor imports run in an owned background job with a private compact catalog,
 immutable paths/settings and a cooperative cancellation token. The editor modal
 prevents concurrent in-process writes; the frame thread alone publishes the

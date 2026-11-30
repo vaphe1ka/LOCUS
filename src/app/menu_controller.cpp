@@ -356,7 +356,6 @@ MenuEvents HandleMenuInput(const AppState& state, FrameInput& input,
 
     if (state.screen == Screen::SongSelect) {
         if (hit(LibraryModsButton())) { libraryUi.modsOpen=true; return events; }
-        if (hit(LibraryImportButton())) { events.import=true; return events; }
         if (hit(LibraryRefreshButton())) { events.refresh=true; return events; }
         if (hit(locus::app::LibraryEditButton())) { events.editSelected=true; return events; }
         const int historySize = static_cast<int>(libraryUi.results.size());

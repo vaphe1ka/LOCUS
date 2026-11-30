@@ -56,7 +56,6 @@
       <div id="library-footer">
         <button id="edit" data-action="edit" class="quiet"><span class="button-label">EDIT</span></button>
         <button id="mods-button" data-action="mods-open" class="secondary"><span class="button-label">MODS</span></button>
-        <button data-action="import" class="quiet"><span class="button-label">IMPORT</span></button>
         <button data-action="rescan" class="quiet"><span class="button-label">RESCAN</span></button>
       </div>
     </div>

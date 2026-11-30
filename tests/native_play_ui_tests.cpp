@@ -59,6 +59,12 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         presenter.Attach(document);
         document->Show();
         context->Update();
+        auto* footer=document->GetElementById("library-footer");
+        ok &= Check(footer && footer->GetNumChildren()==3 &&
+            footer->GetChild(0)->GetAttribute<Rml::String>("data-action","")=="edit" &&
+            footer->GetChild(1)->GetAttribute<Rml::String>("data-action","")=="mods-open" &&
+            footer->GetChild(2)->GetAttribute<Rml::String>("data-action","")=="rescan",
+            "PLAY exposes Edit, Mods and Rescan, not Import");
         SongSelectUi selection;
         selection.SelectSong(1,library);
         selection.SelectChart(1,library);

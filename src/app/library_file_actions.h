@@ -12,7 +12,6 @@ namespace locus::app {
 // File and library-index commands are separate from game-session navigation.
 // Native pickers and the monotonic clock are injected for headless tests.
 struct LibraryFilePickers {
-    ImportPickResult (*chooseImport)() = nullptr;
     MusicPickResult (*chooseExport)(const std::wstring&) = nullptr;
     double (*now)() = nullptr;
     MusicPickResult (*chooseBackground)() = nullptr;
@@ -26,10 +25,9 @@ public:
         : library_(library), ui_(ui), menuStatus_(menuStatus),
           error_(error), pickers_(pickers) {}
 
-    void Apply(const MenuEvents& menuEvents, bool importFromHome, double& now);
+    void Apply(const MenuEvents& menuEvents, double& now);
 
 private:
-    void Import(bool intoSelectedSet, double& now);
     void Export(double& now);
     void Restore();
     void TrashDifficulty();

@@ -20,7 +20,6 @@ struct ImportPickResult {
     std::string error;
     bool canceled = false;
 };
-ImportPickResult ChooseLibraryImportFiles();
 ImportPickResult ChooseEditorImportFiles();
 MusicPickResult ChooseSongSetExportFile(const std::wstring& suggestedPath);
 MusicPickResult ChooseChartSaveFile(const std::wstring& suggestedPath);

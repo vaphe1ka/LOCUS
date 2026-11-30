@@ -167,7 +167,6 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
     }
     else if (action == "edit") pending_.editSelected = true;
     else if (action == "rescan") pending_.refresh = true;
-    else if (action == "import") pending_.import = true;
     else if (action == "song") {
         const int song = target->GetAttribute<int>("data-song", -1);
         if (song >= 0) {
@@ -491,7 +490,7 @@ void NativePlayUi::ProcessKeyboard(FrameInput& input) {
         // An explicit action button, such as Edit, still owns its activation.
         if (action != "song" && action != "chart") {
             if (!pending_.playSelected && !pending_.editSelected &&
-                pending_.viewResultIndex < 0 && !pending_.import && !pending_.refresh &&
+                pending_.viewResultIndex < 0 && !pending_.refresh &&
                 !focus->HasAttribute("disabled")) focus->Click();
             SuppressGlobalMenuShortcuts(input);
             return;
@@ -505,7 +504,7 @@ void NativePlayUi::ProcessKeyboard(FrameInput& input) {
     // A pointer command already emitted by RmlUi owns this frame. Otherwise
     // resolve the same configured shortcuts as the fallback browser.
     if (!pending_.playSelected && !pending_.editSelected &&
-        pending_.viewResultIndex < 0 && !pending_.import && !pending_.refresh) {
+        pending_.viewResultIndex < 0 && !pending_.refresh) {
         if (input.openEditorPressed) pending_.editSelected = true;
         else if (input.startPressed) pending_.playSelected = true;
         else if (input.refreshLibraryPressed) pending_.refresh = true;

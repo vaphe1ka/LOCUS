@@ -47,7 +47,6 @@ Rectangle LibraryRefreshButton();
 Rectangle LibraryBackButton();
 Rectangle LibrarySearchField();
 Rectangle LibraryModsButton();
-Rectangle LibraryImportButton();
 Rectangle LibraryRateSlider(int index);
 Rectangle LibraryModsClose();
 Rectangle LibraryModsReset();

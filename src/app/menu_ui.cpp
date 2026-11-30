@@ -43,9 +43,8 @@ Rectangle LibrarySongRow(int row) {
 Rectangle LibraryChartRow(int row) {
     return {414.0f, 154.0f + 39.0f * row, 519.0f, 35.0f};
 }
-Rectangle LibraryRefreshButton() { return {806, 480, 126, 37}; }
-Rectangle LibraryImportButton() { return {670,480,126,37}; }
-Rectangle LibraryModsButton() { return {534,480,126,37}; }
+Rectangle LibraryRefreshButton() { return {758, 480, 174, 37}; }
+Rectangle LibraryModsButton() { return {578,480,170,37}; }
 Rectangle LibraryRateSlider(int index) { return {410,142.0f+index*43,270,24}; }
 Rectangle LibraryModsClose() { return {634,76,90,30}; }
 Rectangle LibraryModsReset() { return {634,426,90,30}; }
@@ -61,7 +60,7 @@ Rectangle LibraryModButton(int index) {
     const int i=index-2;
     return {237.0f+(i%2)*248,225.0f+(i/2)*38,238,32};
 }
-Rectangle LibraryEditButton() { return {398,480,126,37}; }
+Rectangle LibraryEditButton() { return {398,480,170,37}; }
 Rectangle SettingsBindingButton(int row) {
     return {737.0f, 217.0f + 37.0f * row, 165.0f, 31.0f};
 }
@@ -344,7 +343,6 @@ void DrawSongSelectMenu(Font font, const SongLibrary& library,
         Label(font, "NO MATCHING SONGS", 410, 176, 14, faint);
     action(LibraryEditButton(), "EDIT", UiButtonVariant::Rose);
     Button(font,LibraryModsButton(),"MODS",lilac,ui.mods.rateMod!=core::RateMod::None || ui.mods.flags!=0);
-    action(LibraryImportButton(),"IMPORT",UiButtonVariant::Quiet);
     action(LibraryRefreshButton(), "RESCAN", UiButtonVariant::Neutral);
     if (ui.modsOpen) {
         DrawRectangle(0,0,960,540,Color{9,11,21,232});

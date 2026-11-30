@@ -46,15 +46,8 @@ bool WriteAudio(const fs::path& file) {
     return static_cast<bool>(stream);
 }
 
-fs::path pickedChart, exportedPackage;
-bool cancelImport = false;
-int importPickerCalls = 0, exportPickerCalls = 0, clockCalls = 0;
-std::vector<fs::path> pickedBatch;
-ImportPickResult PickImport() {
-    ++importPickerCalls;
-    return cancelImport ? ImportPickResult{{}, {}, true}
-                        : ImportPickResult{pickedBatch.empty()?std::vector<fs::path>{pickedChart}:pickedBatch, {}, false};
-}
+fs::path exportedPackage;
+int exportPickerCalls = 0, clockCalls = 0;
 MusicPickResult PickExport(const std::wstring& suggestion) {
     ++exportPickerCalls;
     return suggestion.empty() ? MusicPickResult{{}, "EMPTY SUGGESTION", false}
@@ -497,61 +490,51 @@ int main() {
 
     // File workflows can now be exercised without the game's main loop,
     // a real file-picker window or a real clock/audio device.
-    pickedChart = easy;
     exportedPackage = root / "exported-song.locuspack";
     std::string fileError;
     LibraryFileActions commands{
         library, ui, menuStatus, fileError,
-        {PickImport, PickExport, FakeClock}
+        {PickExport, FakeClock}
     };
     MenuEvents request;
     double eventTime = 1.0;
-    cancelImport = true;
-    request.import = true;
-    const int beforeCancel = library.ChartCount();
-    commands.Apply(request, false, eventTime);
-    ok &= Check(importPickerCalls == 1 && clockCalls == 1 &&
-                eventTime == 44.5 && beforeCancel == library.ChartCount() &&
-                ui.Selected(library) && ui.Selected(library)->file == selectedFile,
-                "cancelled import stays in library UI and refreshes time");
-    cancelImport = false;
-    commands.Apply(request, false, eventTime);
-    ok &= Check(importPickerCalls == 2 && library.ChartCount() == 3 &&
-                ui.notice.find("IMPORTED") != std::string::npos,
-                "injected import picker updates library without main.cpp");
-
+    // Import belongs to the editor now. Keep the low-level reimport and
+    // batch invariants covered without a second UI command path.
+    const auto reimportBookmark=CaptureLibrarySelection(library,ui);
+    const auto reimport=library.ImportFiles({easy});
+    RestoreLibrarySelection(library,ui,reimportBookmark,reimport.Summary(),menuStatus);
+    ok &= Check(reimport.ImportedCount()==1 && library.ChartCount()==3,
+                "reimport updates the existing chart");
     request = MenuEvents{};
     request.exportSelected = true;
-    commands.Apply(request, false, eventTime);
+    commands.Apply(request, eventTime);
     ok &= Check(exportPickerCalls == 1 && fs::exists(exportedPackage) &&
                 ui.notice == "SONG SET EXPORTED",
                 "controller exports selected song with native dialog injected");
 
     // A mixed-success batch continues past an invalid archive, refreshes
     // once, and leaves the successful package indexed.
-    pickedBatch={root/"missing.locuspack",exportedPackage};
     const auto revisionBeforeBatch=library.Revision();
-    request=MenuEvents{};
-    request.import=true;
-    commands.Apply(request,false,eventTime);
+    const auto bookmarkBeforeBatch=CaptureLibrarySelection(library,ui);
+    const auto batch=library.ImportFiles({root/"missing.locuspack",exportedPackage});
+    RestoreLibrarySelection(library,ui,bookmarkBeforeBatch,batch.Summary(),menuStatus);
     ok &= Check(library.Revision()==revisionBeforeBatch+1 && library.ChartCount()==3 &&
                 ui.notice.find("IMPORTED 1/2")!=std::string::npos &&
                 ui.notice.find("1 FAILED")!=std::string::npos,
                 "multi-file import preserves valid packages and publishes one index");
-    pickedBatch.clear();
 
     // Explicit actions reuse the existing recoverable Trash semantics.
     ui.SelectSong(2, library);
     ui.SelectChart(1, library);
     request = MenuEvents{};
     request.trashDifficulty = true;
-    commands.Apply(request, false, eventTime);
+    commands.Apply(request, eventTime);
     ok &= Check(library.ChartCount() == 2 &&
                 !fs::exists(selectedFile),
                 "file command moves only selected difficulty to Trash");
     request = MenuEvents{};
     request.restoreDeleted = true;
-    commands.Apply(request, false, eventTime);
+    commands.Apply(request, eventTime);
     ok &= Check(library.ChartCount() == 3 &&
                 fs::exists(selectedFile),
                 "file command can restore a trashed difficulty after rescan");

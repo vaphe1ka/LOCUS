@@ -56,7 +56,7 @@ MusicPickResult ChooseLocalMusicFile() {
                     L"OGG Vorbis (*.ogg)\0*.ogg\0\0");
 }
 
-static ImportPickResult ChooseImportFiles(bool osu) {
+ImportPickResult ChooseEditorImportFiles() {
 #ifdef _WIN32
     // Explorer returns either one full path or a directory followed by a
     // NUL-delimited list of filenames. Other pickers remain single-select.
@@ -67,14 +67,9 @@ static ImportPickResult ChooseImportFiles(bool osu) {
     dialog.lpstrFile=buffer.data();
     dialog.nMaxFile=static_cast<DWORD>(buffer.size());
     dialog.lpstrTitle=L"LOCUS - Import Charts or Song Sets";
-    dialog.lpstrFilter=osu
-        ? L"Supported files (*.locuspack;*.json;*.osu;*.osz)\0*.locuspack;*.json;*.osu;*.osz\0"
+    dialog.lpstrFilter=L"Supported files (*.locuspack;*.json;*.osu;*.osz)\0*.locuspack;*.json;*.osu;*.osz\0"
           L"osu! files (*.osu;*.osz)\0*.osu;*.osz\0"
-          L"LOCUS files (*.locuspack;*.json)\0*.locuspack;*.json\0\0"
-        : L"LOCUS files (*.locuspack;*.locus.json;*.json)\0"
-                       L"*.locuspack;*.locus.json;*.json\0"
-                       L"Song Set (*.locuspack)\0*.locuspack\0"
-                       L"Chart (*.locus.json;*.json)\0*.locus.json;*.json\0\0";
+          L"LOCUS files (*.locuspack;*.json)\0*.locuspack;*.json\0\0";
     dialog.Flags=OFN_EXPLORER|OFN_ALLOWMULTISELECT|OFN_FILEMUSTEXIST|
                  OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_HIDEREADONLY;
     if (!GetOpenFileNameW(&dialog)) {
@@ -95,13 +90,10 @@ static ImportPickResult ChooseImportFiles(bool osu) {
     }
     return result;
 #else
-    (void)osu;
     return {{},"File picker requires Windows.",false};
 #endif
 }
 
-ImportPickResult ChooseLibraryImportFiles() { return ChooseImportFiles(false); }
-ImportPickResult ChooseEditorImportFiles() { return ChooseImportFiles(true); }
 
 MusicPickResult ChooseChartFile() {
     return PickFile(L"LOCUS - Open a Chart JSON",
