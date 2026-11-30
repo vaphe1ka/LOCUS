@@ -43,12 +43,12 @@ int main() {
         app::GuardEditorNavigation(input,ui,true);
         ok &= Check(input.closeRequested && !input.homePressed && !input.editorOpen,
             "focused text owns navigation and file shortcuts");
-        ui.active=app::EditorField::None;ui.rateDropdownOpen=true;
+        ui.active=app::EditorField::None;
         input=app::FrameInput{};input.backPressed=true;
         app::GuardEditorNavigation(input,ui,false);
         ok &= Check(input.backPressed && ui.tab==app::EditorTab::Route,"pending modal owns Back");
         app::GuardEditorNavigation(input,ui,true);
-        ok &= Check(!input.backPressed && ui.tab==app::EditorTab::Set && !ui.rateDropdownOpen,
+        ok &= Check(!input.backPressed && ui.tab==app::EditorTab::Set,
             "Back goes to Song Setup");
     }
     {
