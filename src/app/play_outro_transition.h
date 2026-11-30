@@ -16,7 +16,6 @@ struct PlayOutroFrame {
     bool active = false;
     core::GridPoint frozenCamera{};
     double frozenSongSeconds = 0.0;
-    core::Heading outgoing = core::Heading::Right;
     float distancePx = 0.0f;
     float blackOpacity = 0.0f;
     float resultBlackOpacity = 0.0f;
@@ -30,13 +29,6 @@ inline double OutroRouteSeconds(const PlayOutroFrame& frame,float speed,
     return frame.frozenSongSeconds+
         (speed>0.0f && rate>0.0 ? frame.distancePx*rate/speed : 0.0);
 }
-inline float OutroPastEndPx(const PlayOutroFrame& frame,double routeEnd,
-                            float speed,double rate) noexcept {
-    if (speed<=0.0f || rate<=0.0) return 0.0f;
-    return static_cast<float>(std::max(0.0,
-        (OutroRouteSeconds(frame,speed,rate)-routeEnd)*speed/rate));
-}
-
 inline constexpr double kPlayOutroSeconds = 0.96;
 inline constexpr double kResultsRevealSeconds = 0.34;
 
@@ -69,10 +61,6 @@ public:
         anchorSongSeconds_ = std::clamp(songSeconds,
             route.StartSeconds(), route.EndSeconds());
         anchor_ = route.PositionAt(anchorSongSeconds_);
-        // A final note can score early. This heading is used ONLY after
-        // the avatar has traversed the entire authored route.
-        outgoing_ = chart.turns.empty()
-            ? chart.initialHeading : chart.turns.back().direction;
         start_ = now;
         active_ = true;
         resultsAt_ = -1.0;
@@ -94,7 +82,6 @@ public:
             result.active = true;
             result.frozenCamera = anchor_;
             result.frozenSongSeconds = anchorSongSeconds_;
-            result.outgoing = outgoing_;
             const double t = std::clamp(
                 (now - start_) / kPlayOutroSeconds, 0.0, 1.0);
             // Slow departure first, then rapid exit. Full opacity arrives
@@ -118,7 +105,6 @@ private:
     double resultsAt_ = -1.0;
     core::GridPoint anchor_{};
     double anchorSongSeconds_ = 0.0;
-    core::Heading outgoing_ = core::Heading::Right;
 };
 
 } // namespace locus::app

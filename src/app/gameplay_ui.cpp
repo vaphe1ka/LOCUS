@@ -61,15 +61,14 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
     if (!route) return;
     RoutePreviewFrame standalone;
     if (!gameplay.routePreview)
-        PrepareRoutePreview(*route, gameplay.outro.active
-            ? std::min(displaySeconds,route->EndSeconds()) : displaySeconds,
-            gameplay.skin.lookaheadMs,
-                            standalone,gameplay.judge.Mods(),gameplay.practiceSpeed);
+        PrepareRoutePreview(*route,displaySeconds,gameplay.skin.lookaheadMs,
+            standalone,gameplay.judge.Mods(),gameplay.practiceSpeed,gameplay.outro.active
+                ? core::RouteEndPolicy::Extend : core::RouteEndPolicy::Clamp);
     const RoutePreviewFrame& preview = gameplay.routePreview
         ? *gameplay.routePreview : standalone;
     const float step = StepForTimedRoute(
         gameplay.skin.baseSpeedPxPerSecond, *route, gameplay.practiceSpeed);
-    GameplayCamera camera(preview.marker, step);
+    GameplayCamera camera(gameplay.outro.active ? gameplay.outro.frozenCamera : preview.marker,step);
     if (gameplay.hasCameraAnchor) camera.world = gameplay.cameraAnchor;
     const auto canvas = camera.Canvas();
 
@@ -86,37 +85,10 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
     // PLAY and editor TEST: the camera gently trails player motion,
     // including turns. No predictive aiming, past trail, grid or debug UI.
     PathRibbonWorkspace standaloneRibbon;
-    Vector2 marker=DrawTimedRouteTrajectory(preview,canvas,gameplay.skin,
+    const Vector2 marker=DrawTimedRouteTrajectory(preview,canvas,gameplay.skin,
         ribbon?*ribbon:standaloneRibbon);
     locus::app::DrawTimedRouteJunctions(
         preview, canvas, gameplay.skin);
-    // A single extension is legal only beyond the authored endpoint.
-    // Before then the ordinary ribbon and marker follow the real route.
-    const float pastEnd=gameplay.outro.active ? OutroPastEndPx(gameplay.outro,
-        route->EndSeconds(),gameplay.skin.baseSpeedPxPerSecond,
-        gameplay.practiceSpeed) : 0.0f;
-    if (pastEnd>0.0f) {
-        Vector2 direction{};
-        constexpr float d = 0.70710678f;
-        using Heading = locus::core::Heading;
-        switch (gameplay.outro.outgoing) {
-            case Heading::Right: direction = {1.0f, 0.0f}; break;
-            case Heading::Left: direction = {-1.0f, 0.0f}; break;
-            case Heading::Up: direction = {0.0f, -1.0f}; break;
-            case Heading::Down: direction = {0.0f, 1.0f}; break;
-            case Heading::UpRight: direction = {d, -d}; break;
-            case Heading::DownRight: direction = {d, d}; break;
-            case Heading::DownLeft: direction = {-d, d}; break;
-            case Heading::UpLeft: direction = {-d, -d}; break;
-        }
-        DrawSoftRouteLine(marker,
-                   {marker.x + direction.x * (pastEnd+900.0f),
-                    marker.y + direction.y * (pastEnd+900.0f)},
-                   std::max(1.0f, gameplay.skin.pathWidth * 0.7f),
-                   locus::app::WithOpacity(gameplay.skin.trajectory, 0.65f));
-        marker.x += direction.x * pastEnd;
-        marker.y += direction.y * pastEnd;
-    }
     const float markerRadius = gameplay.skin.playerRadius;
     if (gameplay.skin.playerGlow)
         DrawCircleV(marker, markerRadius * 1.65f,

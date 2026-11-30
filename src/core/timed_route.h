@@ -25,6 +25,9 @@ struct TimedRouteSpan {
     Heading heading = Heading::Right;
 };
 
+// Outro presentation may extend the final run without adding any events.
+enum class RouteEndPolicy { Clamp, Extend };
+
 class TimedRoute {
 public:
     // Compile once after activating a chart. The borrowed chart is NOT
@@ -39,14 +42,16 @@ public:
     // O(log event count). Before the chart's authored start, extrapolate
     // backwards along the initial heading: silent preroll is genuine
     // constant-speed movement, not a frozen marker or a shifted note.
-    GridPoint PositionAt(double songSeconds) const noexcept;
+    GridPoint PositionAt(double songSeconds,
+        RouteEndPolicy policy=RouteEndPolicy::Clamp) const noexcept;
     // O(log event count + visible runs). Returned spans preserve every
     // authored event boundary, including repeated same-direction notes.
-    std::vector<TimedRouteSpan> Window(double startSeconds,
-                                       double endSeconds) const;
+    std::vector<TimedRouteSpan> Window(double startSeconds,double endSeconds,
+        RouteEndPolicy policy=RouteEndPolicy::Clamp) const;
     // Reusable caller-owned window for per-frame preview allocations.
     void Window(double startSeconds, double endSeconds,
-                std::vector<TimedRouteSpan>& out) const;
+                std::vector<TimedRouteSpan>& out,
+                RouteEndPolicy policy=RouteEndPolicy::Clamp) const;
     const std::vector<TimedTurn>& Turns() const noexcept { return turns_; }
 
 private:

@@ -27,13 +27,14 @@ struct RoutePreviewFrame {
 inline void PrepareRoutePreview(const core::TimedRoute& route,
                                 double songSeconds, float lookaheadMs,
                                 RoutePreviewFrame& out,
-                                core::ModFlags mods = 0, double clockRate = 1.0) {
+                                core::ModFlags mods=0,double clockRate=1.0,
+                                core::RouteEndPolicy endPolicy=core::RouteEndPolicy::Clamp) {
     out.ready = route.Ready() && std::isfinite(songSeconds);
     out.songSeconds = songSeconds;
     out.horizonSeconds = 0.0;
     out.hiddenFadeSeconds = 0.0;
     out.ticksPerBeat = route.TicksPerBeat();
-    out.marker = route.Ready() ? route.PositionAt(songSeconds)
+    out.marker = route.Ready() ? route.PositionAt(songSeconds,endPolicy)
                                : core::GridPoint{};
     out.spans.clear();
     out.turnsFarToNear.clear();
@@ -43,7 +44,7 @@ inline void PrepareRoutePreview(const core::TimedRoute& route,
     if (!std::isfinite(clockRate) || clockRate <= 0.0) clockRate = 1.0;
     if (core::HasMod(mods,core::PlayMod::Hidden))
         out.hiddenFadeSeconds = std::min(out.horizonSeconds*0.5,0.45*clockRate);
-    route.Window(songSeconds, songSeconds + out.horizonSeconds, out.spans);
+    route.Window(songSeconds,songSeconds+out.horizonSeconds,out.spans,endPolicy);
     const auto& turns = route.Turns();
     const auto first = std::lower_bound(
         turns.begin(), turns.end(), songSeconds,

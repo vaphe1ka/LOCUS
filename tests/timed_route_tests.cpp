@@ -140,6 +140,28 @@ int main() {
                                 revised.PositionAt(0.75).y), 0.5),
                 "diagonal travel is Euclidean-normalized");
 
+    const double end=revised.EndSeconds();
+    const auto atEnd=revised.PositionAt(end);
+    const auto afterEnd=revised.PositionAt(end+0.25,core::RouteEndPolicy::Extend);
+    const auto clamped=revised.PositionAt(end+0.25);
+    ok &= Check(Near(clamped.x,atEnd.x) && Near(clamped.y,atEnd.y) &&
+                Near(std::hypot(afterEnd.x-atEnd.x,afterEnd.y-atEnd.y),0.5),
+                "default geometry clamps while outro extends normalized heading");
+    app::RoutePreviewFrame tail;
+    app::PrepareRoutePreview(revised,end-0.1,500.0f,tail,0,1.0,core::RouteEndPolicy::Extend);
+    ok &= Check(tail.spans.size()==2 &&
+                Near(tail.spans[0].toSeconds,tail.spans[1].fromSeconds) &&
+                Near(tail.spans[0].to.x,tail.spans[1].from.x) &&
+                Near(tail.spans[0].to.y,tail.spans[1].from.y) &&
+                tail.turnsFarToNear.empty(),
+                "authored endpoint and outro extension share one continuous ribbon");
+    app::PrepareRoutePreview(revised,end+0.25,500.0f,tail,0,1.0,core::RouteEndPolicy::Extend);
+    ok &= Check(tail.spans.size()==1 &&
+                Near(tail.marker.x,tail.spans[0].from.x) &&
+                Near(tail.marker.y,tail.spans[0].from.y) &&
+                Near(tail.marker.x,afterEnd.x),
+                "avatar and ribbon share extrapolated position after endpoint");
+
     chart.turns.clear();
     chart.initialHeading = core::Heading::Left;
     chart.firstBeat = -4;

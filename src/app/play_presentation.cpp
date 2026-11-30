@@ -46,11 +46,11 @@ GameplayView PlayPresentation::Prepare(GameplayView view, bool playing,
     const float step = StepForTimedRoute(
         view.skin.baseSpeedPxPerSecond, route_, view.practiceSpeed);
     const double routeSeconds=view.outro.active
-        ? std::min(route_.EndSeconds(),OutroRouteSeconds(view.outro,
-              view.skin.baseSpeedPxPerSecond,view.practiceSpeed))
+        ? OutroRouteSeconds(view.outro,view.skin.baseSpeedPxPerSecond,view.practiceSpeed)
         : visualSeconds;
     PrepareRoutePreview(route_,routeSeconds,view.skin.lookaheadMs,preview_,
-                        view.judge.Mods(),view.practiceSpeed);
+        view.judge.Mods(),view.practiceSpeed,view.outro.active
+            ? core::RouteEndPolicy::Extend : core::RouteEndPolicy::Clamp);
     view.routePreview = &preview_;
     view.cameraAnchor = camera_.Follow(
         view.outro.active ? view.outro.frozenCamera : preview_.marker, step, now,

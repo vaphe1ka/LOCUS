@@ -121,3 +121,8 @@ no device queries, audio restarts or settings writes occur per frame. A change
 cancels any open offset edit/calibration. Automatic mode follows the Windows
 system default output, not app-specific routing overrides; use manual profiles
 when the same endpoint represents both connectors or an override is active.
+
+Outro presentation advances along the same compiled `TimedRoute` as live
+play; its explicit end-extension policy continues the final run without
+fabricating a scored event. The marker and ribbon use one route window before,
+through and after the endpoint, not a separately drawn straight line.

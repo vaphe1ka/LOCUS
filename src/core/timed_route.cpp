@@ -105,13 +105,16 @@ GridPoint TimedRoute::PointOn(const Run& run, double seconds) const noexcept {
                    (seconds - run.fromSeconds) * unitsPerSecond_);
 }
 
-GridPoint TimedRoute::PositionAt(double songSeconds) const noexcept {
+GridPoint TimedRoute::PositionAt(double songSeconds,RouteEndPolicy policy) const noexcept {
     if (!ready_ || !std::isfinite(songSeconds)) return start_;
     if (songSeconds < startSeconds_)
         return Advance(start_, initialHeading_,
                        (songSeconds - startSeconds_) * unitsPerSecond_);
     if (songSeconds == startSeconds_) return start_;
-    if (songSeconds >= endSeconds_) return end_;
+    if(songSeconds>=endSeconds_)
+        return policy==RouteEndPolicy::Extend
+            ? Advance(end_,runs_.back().heading,(songSeconds-endSeconds_)*unitsPerSecond_)
+            : end_;
     const auto after = std::upper_bound(runs_.begin(), runs_.end(),
         songSeconds, [](double time, const Run& run) {
             return time < run.fromSeconds;
@@ -123,14 +126,14 @@ GridPoint TimedRoute::PositionAt(double songSeconds) const noexcept {
 }
 
 std::vector<TimedRouteSpan> TimedRoute::Window(double startSeconds,
-                                               double endSeconds) const {
+    double endSeconds,RouteEndPolicy policy) const {
     std::vector<TimedRouteSpan> visible;
-    Window(startSeconds, endSeconds, visible);
+    Window(startSeconds,endSeconds,visible,policy);
     return visible;
 }
 
 void TimedRoute::Window(double startSeconds, double endSeconds,
-                        std::vector<TimedRouteSpan>& visible) const {
+                        std::vector<TimedRouteSpan>& visible,RouteEndPolicy policy) const {
     visible.clear();
     if (!ready_ || !std::isfinite(startSeconds) ||
         !std::isfinite(endSeconds) || endSeconds <= startSeconds)
@@ -147,19 +150,21 @@ void TimedRoute::Window(double startSeconds, double endSeconds,
     }
     const double first = std::max(startSeconds, startSeconds_);
     const double last = std::min(endSeconds, endSeconds_);
-    if (last <= first) return;
-
-    auto after = std::upper_bound(runs_.begin(), runs_.end(),
-        first, [](double time, const Run& run) {
-            return time < run.fromSeconds;
-        });
-    auto run = after == runs_.begin() ? runs_.begin() : after - 1;
-    for (; run != runs_.end() && run->fromSeconds < last; ++run) {
-        const double from = std::max(first, run->fromSeconds);
-        const double to = std::min(last, run->toSeconds);
-        if (to <= from) continue;
-        visible.push_back({from, to, PointOn(*run, from),
-                           PointOn(*run, to), run->heading});
+    if(last>first) {
+        auto after=std::upper_bound(runs_.begin(),runs_.end(),
+            first,[](double time,const Run& run){ return time<run.fromSeconds; });
+        auto run=after==runs_.begin()?runs_.begin():after-1;
+        for(;run!=runs_.end() && run->fromSeconds<last;++run) {
+            const double from=std::max(first,run->fromSeconds);
+            const double to=std::min(last,run->toSeconds);
+            if(to<=from) continue;
+            visible.push_back({from,to,PointOn(*run,from),PointOn(*run,to),run->heading});
+        }
+    }
+    if(policy==RouteEndPolicy::Extend && endSeconds>endSeconds_) {
+        const double from=std::max(startSeconds,endSeconds_);
+        visible.push_back({from,endSeconds,PositionAt(from,policy),
+            PositionAt(endSeconds,policy),runs_.back().heading});
     }
 }
 
