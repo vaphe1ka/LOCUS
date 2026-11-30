@@ -194,7 +194,7 @@ appears in parentheses. Single-coefficient terms show their actual value (e.g.
 cardinal jack 2.00, diagonal jack 2.80, cardinal reversal 1.40, diagonal reversal
 2.60, overall comfort 1.20); composite terms use a relative multiplier (default
 1.00). Gesture weights express preferences. A gesture can still win when it fits the rhythm especially
-well. Zero diagonal accents gives a single-key chart. Zero mid-phrase gesture
+well. Zero diagonal accents removes chord salience; with normal diagonal frequency this gives a single-key chart. Zero mid-phrase gesture
 changes keeps each phrase on one gesture. Flow shows the controls it uses.
 Classic uses its fixed cycle and grouping pulse.
 
@@ -205,6 +205,20 @@ Classic uses its fixed cycle and grouping pulse.
 | Hand comfort | Overall comfort, fast finger reuse, chord coordination, recovery, hand alternation, four-key balance |
 | Route readability | Cardinal and diagonal jacks, cardinal and diagonal reversals, crossings and overlaps |
 | Phrase structure | Motif resemblance, mid-phrase gesture changes |
+| Pattern distribution | Diagonals, jacks, reversals, trills, anchors, four-key streams |
+
+Distribution weights are independent of musical preferences and comfort.
+1.00 is neutral, positive values below it discourage the event and larger
+values reward it logarithmically, without enforcing percentage quotas.
+Zero forbids the event. Classification uses actual consecutive headings,
+including phrase boundaries: same direction (jack), opposite direction
+(reversal), ABAB (trill), ABAC or BACA with distinct answers (anchor),
+four distinct cardinal directions (stream), and each diagonal. Categories
+can overlap. Increasing diagonal frequency above one also considers chords
+on unaccented hits. A final constrained search checks hard bans; if it cannot
+find an allowed route it reports an error without exporting invalid notes.
+Bans can override motif geometry, including Literal repeats.
+Classic's fixed cycle does not use these controls.
 
 **Reset to defaults** restores Musical, automatic grouping, rotation and reflection,
 and every coefficient to its individual default. Tab or Shift+Tab selects controls. The left and right

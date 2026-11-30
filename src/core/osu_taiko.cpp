@@ -194,7 +194,10 @@ bool ConvertOsuTaiko(const TaikoBeatmap& source, const TaikoOptions& options,
         }
     }
     if (options.style!=TaikoStyle::Classic) {
-        GenerateTaikoPatterns(source,options,audio,chart.route);
+        if (!GenerateTaikoPatterns(source,options,audio,chart.route)) {
+            error="No route found satisfying the requested pattern bans. Relax the distribution settings.";
+            return false;
+        }
         result=std::move(chart);
         error.clear();
         return true;

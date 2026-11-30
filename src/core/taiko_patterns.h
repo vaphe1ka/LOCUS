@@ -21,6 +21,6 @@ std::vector<std::size_t> FindTaikoThemeLinks(const std::vector<TaikoPhraseSignat
 double TaikoLocalPulse(const TaikoBeatmap& map,std::size_t begin,std::size_t end,
                        const TaikoTiming& timing) noexcept;
 
-void GenerateTaikoPatterns(const TaikoBeatmap& map, const TaikoOptions& options,
+bool GenerateTaikoPatterns(const TaikoBeatmap& map, const TaikoOptions& options,
                            const TaikoAudio& audio, Chart& route);
 } // namespace locus::core

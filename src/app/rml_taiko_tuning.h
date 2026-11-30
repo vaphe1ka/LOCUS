@@ -77,7 +77,7 @@ public:
     }
 private:
     void Build(Rml::Element* parent) {
-        std::string markup="<div class='meta weight-help'>Fields accept coefficients beyond the slider range (0 to 1000). Each label shows its default. Raise musical preferences to favour them; raise strain costs to avoid them.</div>";
+        std::string markup="<div class='meta weight-help'>Fields accept coefficients beyond the slider range (0 to 1000). Each label shows its default. Raise musical preferences to favour them; raise strain costs to avoid them. Pattern frequency: 1.00 normal, smaller means rarer, larger means more frequent, zero forbids the event.</div>";
         std::string_view group;
         for (const auto& control:kTaikoControls) {
             if (group!=control.group) {

@@ -36,7 +36,13 @@ inline constexpr TaikoWeightControl kTaikoControls[]={
     {core::TaikoWeight::DiagonalJacks,"Route readability","Diagonal jacks"},
     {core::TaikoWeight::DiagonalReversals,"Route readability","Diagonal reversals"},
     {core::TaikoWeight::Motifs,"Phrase structure","Motif resemblance"},
-    {core::TaikoWeight::Composition,"Phrase structure","Mid-phrase gesture changes",true}
+    {core::TaikoWeight::Composition,"Phrase structure","Mid-phrase gesture changes",true},
+    {core::TaikoWeight::RateDiagonals,"Pattern distribution","Diagonal frequency"},
+    {core::TaikoWeight::RateJacks,"Pattern distribution","Jack frequency"},
+    {core::TaikoWeight::RateReversals,"Pattern distribution","Reversal frequency"},
+    {core::TaikoWeight::RateTrills,"Pattern distribution","Trill frequency"},
+    {core::TaikoWeight::RateAnchors,"Pattern distribution","Anchor frequency"},
+    {core::TaikoWeight::RateStreams,"Pattern distribution","Four-key stream frequency"}
 };
 constexpr bool TaikoControlsComplete() {
     if (sizeof(kTaikoControls)/sizeof(*kTaikoControls)!=core::TaikoWeights::count) return false;

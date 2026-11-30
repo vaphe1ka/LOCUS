@@ -4,6 +4,7 @@
 #include "core/taiko_audio_context.h"
 #include "core/taiko_composition.h"
 #include "core/taiko_candidates.h"
+#include "core/taiko_distribution.h"
 #include "core/taiko_playability.h"
 #include "core/input_strain_primitives.h"
 #include <algorithm>
@@ -85,6 +86,60 @@ void Playability() {
     const auto spaced=Convert(map);
     Check(chords(spaced)>chords(dense));
     Check(spaced==Convert(map));
+}
+
+void PatternDistribution() {
+    using namespace taiko;
+    PatternHistory h;
+    h.Push(H::Left);
+    Check(h.Events(H::Left)&EventBit(PatternEvent::Jack));
+    Check(h.Events(H::Right)&EventBit(PatternEvent::Reversal));
+    Check(h.Events(H::UpRight)&EventBit(PatternEvent::Diagonal));
+    h.Push(H::Right); h.Push(H::Left);
+    Check(h.Events(H::Right)&EventBit(PatternEvent::Trill));
+    Check(h.Events(H::Up)&EventBit(PatternEvent::Anchor));
+    h={}; h.Push(H::Up); h.Push(H::Right); h.Push(H::Down);
+    Check(h.Events(H::Left)&EventBit(PatternEvent::Stream));
+    TaikoOptions options;
+    auto& w=options.weights;
+    Check(!w.HasDistribution() && !w.ForbiddenEvents());
+    w.Set(TaikoWeight::RateJacks,.5);
+    Check(w.EventCost(static_cast<int>(PatternEvent::Jack))>0.);
+    w.Set(TaikoWeight::RateJacks,2.);
+    Check(w.EventCost(static_cast<int>(PatternEvent::Jack))<0.);
+    w.Set(TaikoWeight::RateJacks,0.);
+    Check(w.ForbiddenEvents()&EventBit(PatternEvent::Jack));
+    w.Set(TaikoWeight::RateJacks,1.);
+    Check(!w.HasDistribution() && !w.ForbiddenEvents());
+    TaikoBeatmap map;
+    map.timing={{0,800,100,4}};
+    for (int i=0;i<32;++i) map.notes.push_back({i*400,i%3==1,false});
+    const auto normal=Convert(map);
+    Check(std::none_of(normal.begin(),normal.end(),IsDiagonal));
+    w.Set(TaikoWeight::RateDiagonals,100.);
+    const auto frequent=Convert(map,options);
+    Check(std::any_of(frequent.begin(),frequent.end(),IsDiagonal));
+    for (auto& hit:map.notes) hit.strong=true;
+    for (auto key:{TaikoWeight::RateDiagonals,TaikoWeight::RateJacks,
+                  TaikoWeight::RateReversals,TaikoWeight::RateTrills,
+                  TaikoWeight::RateAnchors}) w.Set(key,0.);
+    for (const auto style:{TaikoStyle::Musical,TaikoStyle::Flow}) {
+        options.style=style;
+        const auto route=Convert(map,options);
+        Check(route==Convert(map,options));
+        PatternHistory observed;
+        for (auto heading:route) {
+            Check(!(observed.Events(heading)&w.ForbiddenEvents()));
+            observed.Push(heading);
+        }
+    }
+    w.Set(TaikoWeight::RateStreams,0.);
+    LoadedChart impossible;
+    std::string error;
+    // With no chords, jacks, reversals, alternating patterns or four
+    // distinct headings, the four-note vocabulary is exhausted.
+    Check(!ConvertOsuTaiko(map,options,impossible,error));
+    Check(!error.empty() && impossible.route.turns.empty());
 }
 
 void ConversionWeights() {
@@ -438,6 +493,7 @@ int main() {
     CandidateRetention();
     Playability();
     ConversionWeights();
+    PatternDistribution();
     AccentRecovery();
     const std::string header="osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:鬼\n";
     const std::string map=header+
