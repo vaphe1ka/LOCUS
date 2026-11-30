@@ -240,6 +240,7 @@ void ChartEditor::MarkDirty() {
         assert(static_cast<std::size_t>(begin - turns.begin()) == edit.turnIndex);
         edit.afterTurns.assign(begin, end);
     }
+    PruneHistory();
 }
 
 void ChartEditor::ApplyHistory(const HistoryEdit& edit, bool undo) {
@@ -273,6 +274,33 @@ bool ChartEditor::Redo() {
     ApplyHistory(edit, false);
     undo_.push_back(std::move(edit));
     return true;
+}
+
+std::size_t ChartEditor::HistoryBytes(const HistoryEdit& edit) noexcept {
+    const auto metadataBytes = [](const HistoryMetadata& metadata) {
+        return metadata.title.capacity() + metadata.audioPath.capacity() +
+            metadata.tempoMap.capacity() * sizeof(TempoMarker);
+    };
+    return sizeof(HistoryEdit) + metadataBytes(edit.before) +
+        metadataBytes(edit.after) +
+        (edit.beforeTurns.capacity() + edit.afterTurns.capacity()) * sizeof(TurnEvent);
+}
+
+std::size_t ChartEditor::HistoryStoredBytes() const noexcept {
+    std::size_t bytes = 0;
+    for (const auto& edit : undo_) bytes += HistoryBytes(edit);
+    for (const auto& edit : redo_) bytes += HistoryBytes(edit);
+    return bytes;
+}
+
+void ChartEditor::PruneHistory() noexcept {
+    // Redo was cleared by SaveUndo; preserve the newest complete edit
+    // even if a single unusually large transaction exceeds the budget.
+    auto bytes = HistoryStoredBytes();
+    while (undo_.size() > 1 && bytes > kHistoryByteBudget) {
+        bytes -= HistoryBytes(undo_.front());
+        undo_.pop_front();
+    }
 }
 
 std::size_t ChartEditor::HistoryStoredTurns() const noexcept {

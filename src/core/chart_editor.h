@@ -109,6 +109,9 @@ public:
     // Diagnostic: how many note records the 64-step history actually owns.
     // A single-note edit stores at most its old/new note, not every note.
     std::size_t HistoryStoredTurns() const noexcept;
+    static constexpr std::size_t kHistoryByteBudget = 16U * 1024U * 1024U;
+    // Owned payload estimate, including reserved vector/string capacity.
+    std::size_t HistoryStoredBytes() const noexcept;
 
 private:
     // Immutable chart metadata is cheap to snapshot; the potentially
@@ -135,6 +138,8 @@ private:
         int firstTouchedBeat = 1, lastTouchedBeat = 0; // empty range
         std::vector<TurnEvent> beforeTurns, afterTurns;
     };
+    static std::size_t HistoryBytes(const HistoryEdit& edit) noexcept;
+    void PruneHistory() noexcept;
     HistoryMetadata CaptureMetadata() const;
     void RestoreMetadata(const HistoryMetadata& metadata);
     void SaveUndo(); // metadata-only

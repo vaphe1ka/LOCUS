@@ -4,6 +4,7 @@
 #include "app/library_virtual_list.h"
 #include <cstdint>
 #include <string>
+#include <vector>
 #include <unordered_map>
 
 namespace Rml { class ElementDocument; class Event; }
@@ -40,8 +41,8 @@ private:
     bool historical_ = false;
     core::ResultRank lastRank_ = core::ResultRank::None;
     bool rankValid_ = false;
-    std::string lastHistogramId_;
-    RunKey lastHistogramKey_;
+    std::vector<int> lastHistogramBins_;
+    double lastHistogramLimitMs_ = 0.0;
     bool histogramValid_ = false;
     std::unordered_map<std::string, std::string> textCache_;
 };

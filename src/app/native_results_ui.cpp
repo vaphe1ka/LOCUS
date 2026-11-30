@@ -26,8 +26,8 @@ void NativeResultsUi::Attach(Rml::ElementDocument* document) noexcept {
     textCache_.clear();
     rankValid_=false;
     histogramValid_ = false;
-    lastHistogramId_.clear();
-    lastHistogramKey_ = {};
+    lastHistogramBins_.clear();
+    lastHistogramLimitMs_ = 0.0;
     if (document_) RestoreScrollDp(0.0f,1.0f);
 }
 void NativeResultsUi::BeginFrame(
@@ -134,24 +134,27 @@ void NativeResultsUi::Sync() {
 void NativeResultsUi::SyncHistogram() {
     auto* graph = document_->GetElementById("results-hit-histogram");
     if (!graph) return;
-    const std::string id = verified_?verified_->attemptId:selected_ ? selected_->id : "";
-    const RunKey key = selected_ ? RunKey{selected_->songSetId,selected_->difficultyId}
-                                 : RunKey{};
-    if (histogramValid_ && id==lastHistogramId_ && key==lastHistogramKey_) return;
-    histogramValid_=true;
-    lastHistogramId_=id;
-    lastHistogramKey_=key;
     const auto* stats=verified_?&verified_->statistics:
         selected_&&selected_->statistics?&*selected_->statistics:nullptr;
     const auto* bins=stats&&stats->histogram?&*stats->histogram:nullptr;
-    // Old scoring rules may use a different window. Do not give those bins
-    // current timing labels until a matching renderer is defined.
+    // The provisional result has no durable ID yet. Cache the rendered data
+    // itself so retries and late persistence cannot reuse a stale graph.
     if (!bins || (!verified_&&selected_->judgementVersion!=core::kJudgementRulesVersion) ||
         stats->timedHits==0) {
+        if (histogramValid_ && lastHistogramBins_.empty()) return;
+        histogramValid_=true;
+        lastHistogramBins_.clear();
+        lastHistogramLimitMs_=0.0;
         graph->SetInnerRML("<div class='results-muted'>NO TIMING DISTRIBUTION</div>");
         SetText("results-histogram-axis","");
         return;
     }
+    const double limitMs = core::kBadWindowSeconds*core::WindowScale(verified_?verified_->modFlags:selected_->modFlags)*1000.0;
+    if (histogramValid_ && limitMs==lastHistogramLimitMs_ &&
+        std::equal(bins->begin(),bins->end(),lastHistogramBins_.begin(),lastHistogramBins_.end())) return;
+    histogramValid_=true;
+    lastHistogramBins_.assign(bins->begin(),bins->end());
+    lastHistogramLimitMs_=limitMs;
     const int peak=*std::max_element(bins->begin(),bins->end());
     std::ostringstream html;
     for (std::size_t i=0;i<bins->size();++i) {
@@ -167,7 +170,6 @@ void NativeResultsUi::SyncHistogram() {
     }
     graph->SetInnerRML(html.str());
     std::ostringstream axis;
-    const double limitMs = core::kBadWindowSeconds*core::WindowScale(verified_?verified_->modFlags:selected_->modFlags)*1000.0;
     axis << "-" << limitMs << " ms   /   0   /   +" << limitMs << " ms";
     SetText("results-histogram-axis",axis.str());
 }

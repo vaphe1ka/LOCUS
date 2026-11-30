@@ -494,6 +494,23 @@ int main() {
     for (int i = 0; i < 10000; ++i)
         large.route.turns.push_back(
             {i * 2, Heading::Right, static_cast<std::int64_t>(i) * 1000});
+    {
+        ChartEditor bounded;
+        bounded.Load(large);
+        for (int i = 0; i < 64; ++i) {
+            ok &= Check(bounded.RotateTurns(0, 19998, 1),
+                        "whole-chart rotation remains available");
+            ok &= Check(bounded.HistoryStoredBytes() <= ChartEditor::kHistoryByteBudget,
+                        "large history stays within the per-document budget");
+        }
+        ok &= Check(bounded.HistoryStoredTurns() < 64U * 20000U &&
+                    bounded.Data().route.turns.front().direction == Heading::Right &&
+                    bounded.Undo() &&
+                    bounded.Data().route.turns.front().direction != Heading::Right &&
+                    bounded.Redo() &&
+                    bounded.Data().route.turns.front().direction == Heading::Right,
+                    "budget evicts oldest edits but preserves latest undo and redo");
+    }
     ChartEditor dense;
     dense.Load(large);
     for (int i = 0; i < 40; ++i) {
