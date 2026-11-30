@@ -550,7 +550,6 @@ void NativeMenuUi::UpdateEditor(EditorUiState& ui, FrameInput& input,
     input.editor.nativeChrome = true;
     // Native rate entry has no dropdown. The retired fallback widget must
     // never participate in routing a native gesture.
-    ui.rateDropdownOpen = false;
     editorPresenter_.BeginFrame(ui, input);
     editorPresenter_.Sync(ui, title, dirty, rate, playing, songTimeMs,
                           &draft, &settings, &setView);

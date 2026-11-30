@@ -126,3 +126,7 @@ Retired the fixed-coordinate Home, library and Settings menu geometry and
 its `locus_menu_canvas` target. Home commands use a typed enum; Home state
 contains only profile/account data. Layout regression checks use actual RML
 instead of unused raylib rectangles.
+
+Editor playback uses one numeric rate command (1–150%) and typed transport
+commands. The removed five-preset rate popup, fixed footer hitboxes and
+legacy speed index no longer participate in input or tempo handling.

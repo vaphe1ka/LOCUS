@@ -133,14 +133,6 @@ int main() {
     ok &= Check(detail::kTimelineY == 17.0f &&
                 detail::kTimelineY+detail::kTimelineHeight <
                     detail::kPreviewTop &&
-                detail::kSongOverview.y == detail::kRouteTimeValue.y &&
-                detail::kEditorPreviewPlay.y == detail::kSongOverview.y &&
-                detail::kEditorPreviewRestart.x+
-                    detail::kEditorPreviewRestart.width < detail::kSongOverview.x &&
-                detail::kSongOverview.x+detail::kSongOverview.width <=
-                    detail::kEditorRateDropdown.x &&
-                detail::kEditorRateDropdown.x+
-                    detail::kEditorRateDropdown.width <= detail::kRouteTimeValue.x &&
                 std::abs(detail::SongOverviewX(30.0,120.0)-
                     (detail::kSongOverview.x+detail::kSongOverview.width*.25f))
                     <.001f &&
@@ -256,10 +248,6 @@ int main() {
                 utf8::Valid(chart.Data().title),
                 "title field input and backspace preserve UTF-8 characters");
 
-    const auto audioEmpty = ApplyEditorControls(chart, ui, Click(116, 390));
-    ok &= Check(audioEmpty.speedIndex == -1,
-                "practice speed buttons are no longer in the Audio tab");
-
     ok &= Check(ui.tab == EditorTab::Set, "Song Setup contains difficulty management");
     const auto titleBeforeSet = chart.Data().title;
     EditorControls noModification;
@@ -297,8 +285,7 @@ int main() {
                 "SET metadata owns distinct text-field hitboxes");
     ChartEditor ruler;
     ok &= Check(detail::RouteTimeMs(ruler,4.0)==2000 &&
-                detail::RouteTimeMs(ruler,4.5)==2250 &&
-                detail::Hit(detail::kRouteTimeValue,{854,506}),
+                detail::RouteTimeMs(ruler,4.5)==2250,
                 "bottom song time displays fractional-beat milliseconds");
     EditorUiState timeCopyUi;
     EditorControls timeCopyClick=Click(854,506);
@@ -433,32 +420,27 @@ int main() {
     // The audio attachment lives in AUDIO; bottom transport is shared.
     ui.tab=EditorTab::Set;
     const auto audioAttach=ApplyEditorControls(chart,ui,Click(480,166));
-    const auto play=ApplyEditorControls(chart,ui,Click(73,504));
-    const auto restart=ApplyEditorControls(chart,ui,Click(116,504));
+    EditorControls playCommand,stopCommand;
+    playCommand.previewToggle=true;
+    stopCommand.previewStop=true;
+    const auto play=ApplyEditorControls(chart,ui,playCommand);
+    const auto restart=ApplyEditorControls(chart,ui,stopCommand);
     ok &= Check(audioAttach.chooseAudio&&play.previewToggle&&
                 restart.previewStop,
                 "Audio attachment and shared footer transport work");
     ui.tab = EditorTab::Route;
     ok &= Check(ui.tab==EditorTab::Route,"Route tab restores grid");
-    const auto opened=ApplyEditorControls(chart,ui,Click(756,504));
-    const auto normal=ApplyEditorControls(chart,ui,Click(765,355));
-    const auto reopened=ApplyEditorControls(chart,ui,Click(756,504));
-    const auto slow=ApplyEditorControls(chart,ui,Click(765,463));
-    ok &= Check(opened.speedIndex==-1&&normal.speedIndex==0&&
-                reopened.speedIndex==-1&&slow.speedIndex==4&&
-                !ui.rateDropdownOpen,
-                "rate dropdown selects 100 and 10 percent");
-    // Dropdown options cover part of the AUDIO marker table. The popup
-    // exclusively handles that click instead of editing the hidden BPM.
+    // Former popup/transport rectangles cannot trigger editing actions.
     ChartEditor rateDraft;
     EditorUiState rateUi;
-    rateUi.tab = EditorTab::Set;
-    rateUi.rateDropdownOpen = true;
-    const auto rateOption = ApplyEditorControls(rateDraft,rateUi,Click(763,410));
-    ok &= Check(rateOption.speedIndex == 2 && !rateOption.changedChart &&
-                !rateUi.rateDropdownOpen && !rateUi.EditingText() &&
-                !rateDraft.Dirty(),
-                "rate popup consumes AUDIO underlay clicks without chart edits");
+    rateUi.tab=EditorTab::Set;
+    for (auto point : {Vector2{756,504},Vector2{765,355},Vector2{763,410}}) {
+        auto click=Click(point.x,point.y);
+        const auto ignored=ApplyEditorControls(rateDraft,rateUi,click);
+        ok &= Check(!ignored.changedChart && !ignored.previewToggle &&
+                    !ignored.previewStop && !rateDraft.Dirty(),
+                    "retired rate popup cannot edit chart or transport");
+    }
 
     const auto test=ApplyEditorControls(chart,ui,Click(73,434));
     ok &= Check(test.testPlay,"test command is in the vertical toolrail");
@@ -993,8 +975,8 @@ int main() {
     legacyRate.nativeChrome = true;
     const auto rateAction = ApplyEditorControls(
         nativeChart, nativeState, legacyRate);
-    ok &= Check(!nativeState.rateDropdownOpen &&
-                rateAction.speedIndex == -1,
+    ok &= Check(!rateAction.changedChart && !rateAction.previewToggle &&
+                !rateAction.previewStop,
                 "native chrome disables legacy rate dropdown hitbox");
     auto nativeCompass = Click(901, 207);
     nativeCompass.nativeChrome = true;

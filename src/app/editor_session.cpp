@@ -72,15 +72,10 @@ EditorUiAction EditorSession::ApplyControls(const EditorControls& input,
             editor_.Data().route.firstBeat,
             editor_.Data().route.lengthBeats - 1);
     }
-    constexpr double speeds[] = {1.0, 0.75, 0.5, 0.25, 0.1};
     if (input.speedPercent >= 1 && input.speedPercent <= 150) {
         ui_.previewRatePercent = input.speedPercent;
         playback_.SetSpeed(input.speedPercent / 100.0, now);
         status_ = "PREVIEW SPEED " + std::to_string(input.speedPercent) + "%";
-    } else if (action.speedIndex >= 0 && action.speedIndex < 5) {
-        ui_.previewRatePercent = static_cast<int>(speeds[action.speedIndex] * 100 + 0.5);
-        playback_.SetSpeed(speeds[action.speedIndex], now);
-        status_ = "PREVIEW SPEED CHANGED";
     }
     const bool selectionChanged = editor_.SelectedBeat() != beforeBeat;
     // Explicit navigation/seek ends the temporary exact-time focus anchor.

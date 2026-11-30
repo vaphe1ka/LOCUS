@@ -80,7 +80,6 @@ struct EditorControls {
     // Legacy raylib hitboxes are forbidden in that mode, but hotkeys and
     // note/tempo editing retain their original semantics.
     bool nativeChrome = false;
-    int speedIndex = -1; // Legacy speed key bindings.
     int speedPercent = 0; // Numeric transport rate, 1..150; 0=no change.
     std::string typedUtf8;
 };
@@ -166,7 +165,6 @@ struct EditorUiState {
     int comparisonFocusedSlot = 0; // Stable physical pane index of focused chart, [0..comparisonFiles.size()].
     bool comparisonPickerOpen = false;
     int previewRatePercent = 100; // Independent of selected Play mods.
-    bool rateDropdownOpen = false; // Preview transport rate, all editor tabs.
     int timelineZoomIndex = 3; // Default 36 px/beat; zoom changes view only.
     // Exact song-time anchor set by cross-difficulty focus. Each chart's
     // authoring cursor is projected to its own tick grid, but an idle
@@ -191,7 +189,6 @@ struct EditorUiAction {
     // The pure editor returns clipboard text; the outer screen adapter
     // decides when to publish it to the native OS clipboard.
     std::string clipboardWrite;
-    int speedIndex = -1;
 };
 
 Vector2 EditorVirtualMouse(Vector2 physicalMouse, int screenWidth, int screenHeight);

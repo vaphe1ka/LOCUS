@@ -68,42 +68,6 @@ EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
         return action;
     }
 
-    // The rate selector and transport are shared by every editor tab.
-    if (ui.rateDropdownOpen && !input.nativeChrome) {
-        if (input.escape) { ui.rateDropdownOpen = false; return action; }
-        if (input.mouseClick) {
-            for (int i = 0; i < 5; ++i)
-                if (Hit(EditorRateOption(i), input.mouse)) {
-                    action.speedIndex = i;
-                    break;
-                }
-            ui.rateDropdownOpen = false;
-            return action;
-        }
-    }
-    if (!input.nativeChrome && input.mouseClick &&
-        Hit(kEditorRateDropdown, input.mouse)) {
-        ui.rateDropdownOpen = true;
-        return action;
-    }
-    if (!input.nativeChrome && input.mouseClick &&
-        Hit(kEditorPreviewPlay, input.mouse)) {
-        action.previewToggle = true;
-        return action;
-    }
-    if (!input.nativeChrome && input.mouseClick &&
-        Hit(kEditorPreviewRestart, input.mouse)) {
-        action.previewStop = true;
-        return action;
-    }
-    if (!input.nativeChrome && input.mouseClick && Hit(kRouteTimeValue,input.mouse))
-        return action; // fallback time readout is informational
-
-    // The native AUDIO marker table handles its own clicks after this pass.
-    // Dropdown popup options overlap that table visually and take priority.
-    if (!input.nativeChrome && (ui.tab == EditorTab::Set || ui.tab == EditorTab::Audio) &&
-        input.mouseClick && (Hit(kTempoTable, input.mouse) || Hit(kTempoAdd, input.mouse))) return action;
-
     // SET is a library-management tab: note keys, undo and the timeline
     // must not modify the current chart while managing its difficulties.
     if (ui.tab == EditorTab::Set) {
@@ -116,7 +80,6 @@ EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
         action.previewToggle |= input.previewToggle;
         action.previewRestart |= input.previewRestart;
         action.previewStop |= input.previewStop;
-        if (input.speedIndex >= 0) action.speedIndex = input.speedIndex;
         return action;
     }
 
@@ -177,7 +140,6 @@ EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
         if (nextTab != ui.tab) {
             ui.pendingExactPlacementTimeMs.reset();
             ui.comparisonPickerOpen = false;
-            ui.rateDropdownOpen = false;
             ui.tab = nextTab;
             return action;
         }
@@ -244,7 +206,6 @@ EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
     action.previewToggle |= input.previewToggle;
     action.previewRestart |= input.previewRestart;
     action.previewStop |= input.previewStop;
-    if (input.speedIndex >= 0) action.speedIndex = input.speedIndex;
     return action;
 }
 

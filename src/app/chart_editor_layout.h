@@ -24,17 +24,10 @@ inline float PlayheadX(const EditorUiState& ui) noexcept {
     const auto bounds = TimelineBounds(ui);
     return bounds.x + bounds.width / 3.0f;
 }
-constexpr Rectangle kEditorPreviewPlay{52, 485, 39, 40};
-constexpr Rectangle kEditorPreviewRestart{96, 485, 39, 40};
-// Native layout owns its taller graph slot; keep legacy footer controls aligned.
+// Fallback geometry for deterministic headless canvas fixtures.
 constexpr Rectangle kSongOverview{145, 485, 570, 40};
 inline Rectangle OverviewBounds(const EditorUiState& ui) noexcept {
     return ResolveEditorRegion(ui.layout, ui.layout.overview, kSongOverview);
-}
-constexpr Rectangle kEditorRateDropdown{725, 485, 93, 40};
-constexpr Rectangle kEditorRatePopup{725, 341, 93, 140};
-inline Rectangle EditorRateOption(int i) noexcept {
-    return {729.0f, 345.0f + i * 27.0f, 85.0f, 25.0f};
 }
 // Fixed playhead at one third of the ruler; the fractional-beat ruler moves.
 constexpr float kPlayheadX = kTimelineX + kTimelineWidth / 3.0f;
@@ -187,8 +180,6 @@ constexpr Rectangle kTabRoute{567, 69, 145, 37};
 constexpr Rectangle kTabAudio{719, 69, 145, 37};
 constexpr Rectangle kEditorBack{52, 69, 99, 37};
 constexpr Rectangle kSong{361, 151, 268, 30};
-constexpr Rectangle kPlay = kEditorPreviewPlay;
-constexpr Rectangle kStop = kEditorPreviewRestart;
 constexpr Rectangle kTest{0, 0, 0, 0};
 // Eight directions around DEL (center); positioned above the timeline.
 constexpr Rectangle DirectionPadBounds(int row, int col) noexcept {
@@ -326,7 +317,6 @@ constexpr Rectangle kFieldHeadingNext = kStartHeadingNext;
 
 // Absolute song milliseconds at the same fractional tick used by the route.
 // Fractional tick to absolute milliseconds for the fallback time readout.
-constexpr Rectangle kRouteTimeValue{827, 485, 105, 40};
 inline long long RouteTimeMs(const core::ChartEditor& draft, double activeTick) {
     const auto& loaded = draft.Data();
     const double tick = ViewBeat(draft, activeTick);
@@ -360,10 +350,6 @@ inline int SongOverviewTick(const core::ChartEditor& draft,
     const auto& data = draft.Data();
     return core::TempoSnapTickAtSeconds(
         data.route, data.offsetSeconds, audioSeconds);
-}
-
-inline Rectangle RouteSpeedBounds(int index) {
-    return EditorRateOption(index);
 }
 
 inline bool Hit(Rectangle bounds, Vector2 pos) {

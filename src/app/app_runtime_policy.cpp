@@ -35,7 +35,6 @@ void GuardEditorNavigation(FrameInput& input,EditorUiState& ui,
         ui.tab==EditorTab::Route && !ui.EditingText()) {
         ui.tab=EditorTab::Set;
         ui.comparisonPickerOpen=false;
-        ui.rateDropdownOpen=false;
         input=FrameInput{};
     }
 }

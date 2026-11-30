@@ -487,10 +487,8 @@ void NativeEditorUi::ProcessEvent(Rml::Event& event) {
     } else if (action == "metronome-toggle") {
         input_->editor.metronomeToggle=true;
     } else if (action == "preview-play") {
-        ui_->rateDropdownOpen = false;
         input_->editor.previewToggle = true;
     } else if (action == "preview-stop") {
-        ui_->rateDropdownOpen = false;
         input_->editor.previewStop = true;
     } else if (action == "set-difficulty") {
         input_->editor.selectedDifficultyId =

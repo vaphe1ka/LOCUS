@@ -94,15 +94,6 @@ bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
         context_.sets.HandleControls(input.editor);
         return false;
     }
-    // Footer controls and the expanded playback-rate popup own their click.
-    // Its options overlap AUDIO's tempo cells, but must never edit BPM.
-    const bool footerClick = input.editor.mouseClick &&
-        !input.editor.nativeChrome &&
-        (context_.ui.rateDropdownOpen ||
-         detail::Hit(detail::kEditorRateDropdown,input.editor.mouse) ||
-         detail::Hit(detail::kEditorPreviewPlay,input.editor.mouse) ||
-         detail::Hit(detail::kEditorPreviewRestart,input.editor.mouse) ||
-         detail::Hit(detail::kRouteTimeValue,input.editor.mouse));
     // Native note, snap and transport commands do not change tempo.
     // Undo/redo can restore a tempo edit; the old text path also can.
     const bool mayChangeTempo=!input.editor.nativeChrome ||
@@ -122,12 +113,10 @@ bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
         context_.sets.SyncSongTiming(uiAction.historyOperation);
     // ROUTE owns comparison selection; SET owns library tools; AUDIO has
     // the editable Song Set preview start. Selection never edits chart data.
-    if (!footerClick &&
-        (context_.ui.tab == EditorTab::Route ||
-         context_.ui.tab == EditorTab::Set ||
-         context_.ui.tab == EditorTab::Audio)) {
-        const bool mayEditTempo=!input.editor.nativeChrome ||
-            input.editor.tempoValue.has_value() || input.editor.tempoAdd ||
+    if (context_.ui.tab == EditorTab::Route ||
+        context_.ui.tab == EditorTab::Set ||
+        context_.ui.tab == EditorTab::Audio) {
+        const bool mayEditTempo=input.editor.tempoValue.has_value() || input.editor.tempoAdd ||
             input.editor.tempoRemove;
         const auto beforeTempo=mayEditTempo ? context_.session.TempoMap()
             : std::vector<core::TempoMarker>{};

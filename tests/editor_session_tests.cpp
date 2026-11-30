@@ -93,6 +93,16 @@ int main() {
     // A snapped editor selection is the preview's restart origin. Merely
     // changing the UI without a loaded song must never begin a stream.
     editor.SelectBeat(5);
+    app::EditorControls rate;
+    rate.speedPercent=37;
+    session.ApplyControls(rate,3.8);
+    ok &= Check(ui.previewRatePercent==37 && std::abs(playback.Speed()-.37)<1e-9,
+                "numeric rate is the sole preview speed command");
+    rate.speedPercent=151;
+    session.ApplyControls(rate,3.9);
+    ok &= Check(ui.previewRatePercent==37,"invalid rate preserves transport");
+    rate.speedPercent=100;
+    session.ApplyControls(rate,3.95);
     session.ApplyControls({}, 4.0);
     ok &= Check(previewOrigin == 0 || previewOrigin == 5,
                 "idle update cannot make preview position invalid");
