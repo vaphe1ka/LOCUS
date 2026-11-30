@@ -82,9 +82,13 @@ MenuEvents ApplySettingsKeyboard(FrameInput& input,GameSettings& settings,
                     value < -GameSettings::kGlobalOffsetLimitMs ||
                     value > GameSettings::kGlobalOffsetLimitMs)
                     throw std::out_of_range("offset outside limits");
-                settings.globalOffsetMs=value;
+                if(!settings.SetAudioOffsetMs(value)) {
+                    ui.notice="CANNOT SAVE ANOTHER AUDIO OFFSET PROFILE";
+                    ui.noticeError=true;
+                    return events;
+                }
                 ui.editingGlobalOffset=false;
-                ui.notice="GLOBAL OFFSET: "+std::to_string(value)+" MS";
+                ui.notice="AUDIO OFFSET: "+std::to_string(value)+" MS";
                 ui.noticeError=false;
                 events.saveSettings=true;
             } catch (const std::exception&) {

@@ -239,13 +239,20 @@ int main() {
     audioMods.rateMod=core::RateMod::DoubleTime;
     audioMods.nightcore=true;
     onlineSession.SetMods(audioMods);
+    onlineSession.SetGlobalOffsetMs(84);
     onlineSession.Start(true,10.0);
+    onlineSession.SetGlobalOffsetMs(-17);
+    ok &= Check(onlineSession.GlobalOffsetMs()==84,
+                "changing output cannot shift an in-progress scoring clock");
     // Scored preroll can postpone physical stream startup. Seek directly
     // using the mode configured by the real GameSession.
     onlinePlayback.StartAtAudioSeconds(0.0,10.5);
     ok &= Check(onlineSong.RateMode()==app::MusicRateMode::FollowPitch &&
         std::abs(backend.pitch-1.25f)<0.001f,
         "NC uses resampling pitch at the unchanged fixed score rate");
+    onlineSession.Restart(true,11.0);
+    ok &= Check(onlineSession.GlobalOffsetMs()==-17,
+                "retry snapshots the newly selected device offset");
     onlineSession.Stop(true);
     onlinePlayback.SetSpeed(.75,12.0,app::MusicRateMode::FollowPitch);
     onlinePlayback.StartAtAudioSeconds(0.0,12.0);

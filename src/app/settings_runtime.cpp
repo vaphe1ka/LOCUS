@@ -72,7 +72,7 @@ void SettingsRuntime::Apply(const MenuEvents& events) {
         music_.SetVolume(settings_.volume);
         local_.SetVolume(settings_.volume);
         calibration_.SetVolume(settings_.metronomeVolume);
-        session_.SetGlobalOffsetMs(settings_.globalOffsetMs);
+        session_.SetGlobalOffsetMs(settings_.AudioOffsetMs());
         Persist();
     }
 }

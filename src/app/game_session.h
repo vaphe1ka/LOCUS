@@ -69,7 +69,7 @@ public:
     // still contain the legacy variable-rate flag.
     bool VariablePracticeRate() const noexcept { return variablePracticeRate_; }
     void SetGlobalOffsetMs(int milliseconds) noexcept {
-        globalOffsetMs_ = milliseconds;
+        configuredOffsetMs_ = milliseconds;
     }
     int GlobalOffsetMs() const noexcept { return globalOffsetMs_; }
     double CalibratedTime(double songSeconds,
@@ -91,7 +91,8 @@ private:
     std::optional<EditorTestOrigin> testOrigin_;
     HitFlash hitFlash_;
     unsigned hitSoundCount_=0;
-    int globalOffsetMs_ = 0;
+    int configuredOffsetMs_=0;
+    int globalOffsetMs_=0; // Immutable offset snapshot for this attempt.
     bool variablePracticeRate_ = false;
     int ratePercent_ = 100;
     bool daycore_=false, nightcore_=false;

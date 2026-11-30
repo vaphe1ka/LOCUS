@@ -19,6 +19,7 @@ void GameSession::SetMods(const core::PlayMods& mods) noexcept {
 }
 
 void GameSession::Start(bool customChart, double now) {
+    globalOffsetMs_=configuredOffsetMs_;
     variablePracticeRate_ = false;
     hitFlash_.Reset();
     hitSoundCount_=0;

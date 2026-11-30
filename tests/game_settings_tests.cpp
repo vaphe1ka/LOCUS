@@ -218,6 +218,35 @@ int main() {
     ok &= Check(ParseGameSettings(invalidOffset.dump(), negativeOffset, error) &&
                 negativeOffset.globalOffsetMs == -350,
                 "negative offsets can compensate early audio");
+    GameSettings outputs=parsed;
+    outputs.ActivateAudioOutput("windows:usb-1","USB headphones");
+    ok &= Check(outputs.AudioOffsetMs()==200 && !outputs.HasSavedAudioOffset() &&
+                outputs.SetAudioOffsetMs(84),"new output inherits old offset until calibrated");
+    outputs.ActivateAudioOutput("windows:speaker-2","Speakers");
+    ok &= Check(outputs.AudioOffsetMs()==200 && outputs.SetAudioOffsetMs(-17),
+                "separate output keeps independent offset");
+    outputs.ActivateAudioOutput("windows:usb-1","Renamed headphones");
+    ok &= Check(outputs.AudioOffsetMs()==84 && outputs.globalOffsetMs==200,
+                "stable device identity survives label change and reconnection");
+    outputs.CycleAudioOffsetProfile();
+    ok &= Check(outputs.AudioOffsetProfileLabel()==std::string("SPEAKERS") &&
+                outputs.SetAudioOffsetMs(22),"manual speakers profile");
+    outputs.CycleAudioOffsetProfile();
+    ok &= Check(outputs.SetAudioOffsetMs(137),"manual headphone profile");
+    GameSettings reloaded;
+    ok &= Check(ParseGameSettings(SerializeGameSettings(outputs),reloaded,error) &&
+        reloaded.activeAudioOutputId.empty() &&
+        reloaded.AudioOffsetMs()==137 && reloaded.audioDeviceOffsetsMs.size()==4,
+        "manual profile and all endpoint offsets survive restart");
+    reloaded.CycleAudioOffsetProfile();
+    reloaded.ActivateAudioOutput("windows:speaker-2","Speakers");
+    ok &= Check(reloaded.AudioOffsetMs()==-17 && reloaded.HasSavedAudioOffset(),
+                "automatic profile resumes persisted endpoint calibration");
+    auto malformed=nlohmann::json::parse(SerializeGameSettings(outputs));
+    malformed["audioDeviceOffsetsMs"]["windows:usb-1"]=1001;
+    ok &= Check(!ParseGameSettings(malformed.dump(),reloaded,error) &&
+                reloaded.AudioOffsetMs()==-17,
+                "invalid device profile never partially overwrites settings");
     GameSettings display = parsed;
     display.StepFpsLimit(1);
     ok &= Check(display.fpsLimit == 165 &&

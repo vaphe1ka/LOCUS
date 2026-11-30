@@ -105,3 +105,12 @@ peak resident memory. Record the device model, sample rate, buffer size,
 OS timer resolution, playback rate, number of samples, median, P95 and worst
 absolute error. Do not declare the DSP cursor to be consumed-sample based
 until those measurements confirm it.
+
+### Output-specific calibration
+
+Settings v3 adds optional `audioDeviceOffsetsMs` and `audioOffsetProfile`.
+The old `globalOffsetMs` is the fallback until a device has a saved value.
+AUTO keys profiles by stable endpoint identity; manual SPEAKERS / HEADPHONES
+profiles support hardware that exposes one shared endpoint. Offset edits and
+metronome calibration target the selected profile. Each new attempt snapshots
+its effective offset; switching outputs cannot shift an ongoing score clock.

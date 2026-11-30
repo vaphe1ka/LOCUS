@@ -23,8 +23,11 @@
         <div class="settings-row"><span>Music volume</span><div class="settings-step"><button data-action="volume-minus"><span class="button-label">-</span></button><strong id="value-volume">70%</strong><button data-action="volume-plus"><span class="button-label">+</span></button></div></div>
         <div class="settings-row"><span>Hitsound volume</span><div class="settings-step"><button data-action="hitsound-minus"><span class="button-label">-</span></button><strong id="value-hitsound-volume">50%</strong><button data-action="hitsound-plus"><span class="button-label">+</span></button></div></div>
         <div class="settings-row"><span>Metronome volume</span><div class="settings-step"><button data-action="metronome-minus"><span class="button-label">-</span></button><strong id="value-metronome-volume">100%</strong><button data-action="metronome-plus"><span class="button-label">+</span></button></div></div>
-        <div class="settings-row"><span>Global audio offset</span><button id="value-offset" data-action="edit-offset"><span class="button-label">0 MS</span></button></div>
-        <div class="settings-description">Signed milliseconds, from -1000 to +1000. Press Enter to save; Escape cancels.</div>
+        <div class="settings-description">Output: <span id="audio-output-name">Detecting output</span></div>
+        <div class="settings-row"><span>Offset profile</span><button id="value-offset-profile" data-action="offset-profile"><span class="button-label">AUTO</span></button></div>
+        <div class="settings-description">AUTO remembers each Windows default output. Use SPEAKERS / HEADPHONES if Windows reports the same device.</div>
+        <div class="settings-row"><span>Audio offset</span><button id="value-offset" data-action="edit-offset"><span class="button-label">0 MS</span></button></div>
+        <div class="settings-description"><span id="offset-profile-status">Using global fallback</span>. Signed -1000 to +1000 ms. Enter saves; Escape cancels.</div>
         <div class="settings-row"><span>Offset calibration</span><button data-action="calibrate" class="secondary"><span class="button-label">CALIBRATE</span></button></div>
         <div class="settings-description">Tap your bound direction keys in time with the 100 BPM metronome.</div>
       </div>
@@ -43,7 +46,7 @@
   <div id="settings-notice"></div>
   <div id="settings-calibration" class="ui-modal-layer" style="display:none;">
     <div class="ui-modal-panel calibration-panel">
-      <div class="ui-modal-heading">GLOBAL OFFSET CALIBRATION</div>
+      <div class="ui-modal-heading">OUTPUT OFFSET CALIBRATION</div>
       <div class="calibration-hint">100 BPM METRONOME - TAP BOUND DIRECTION KEYS</div>
       <div class="calibration-hint">Start on any beat and tap every click.</div>
       <div id="calibration-progress">0 / 18 TAPS</div>

@@ -178,7 +178,61 @@ void GameSettings::StepAudioVolume(float& gain,int direction) noexcept {
                     (direction>0?1:-1),0,20)/20.0f;
 }
 
+std::string_view GameSettings::AudioOffsetKey() const noexcept {
+    switch (audioOffsetProfile) {
+        case AudioOffsetProfile::Speakers: return "manual:speakers";
+        case AudioOffsetProfile::Headphones: return "manual:headphones";
+        default: return activeAudioOutputId;
+    }
+}
+int GameSettings::AudioOffsetMs() const noexcept {
+    const auto at=audioDeviceOffsetsMs.find(AudioOffsetKey());
+    return at==audioDeviceOffsetsMs.end() ? globalOffsetMs : at->second;
+}
+bool GameSettings::HasSavedAudioOffset() const noexcept {
+    return audioDeviceOffsetsMs.find(AudioOffsetKey())!=audioDeviceOffsetsMs.end();
+}
+bool GameSettings::SetAudioOffsetMs(int value) {
+    if (value<-kGlobalOffsetLimitMs || value>kGlobalOffsetLimitMs) return false;
+    const auto key=AudioOffsetKey();
+    if (key.empty()) { globalOffsetMs=value; return true; }
+    auto at=audioDeviceOffsetsMs.find(key);
+    if (at!=audioDeviceOffsetsMs.end()) { at->second=value; return true; }
+    if (key.size()>kMaxAudioOutputIdBytes ||
+        audioDeviceOffsetsMs.size()>=kMaxAudioOffsetProfiles) return false;
+    audioDeviceOffsetsMs.emplace(std::string(key),value);
+    return true;
+}
+void GameSettings::ActivateAudioOutput(std::string id,std::string name) {
+    activeAudioOutputId=id.size()<=kMaxAudioOutputIdBytes ? std::move(id) : std::string{};
+    activeAudioOutputName=std::move(name);
+}
+void GameSettings::CycleAudioOffsetProfile() noexcept {
+    switch (audioOffsetProfile) {
+        case AudioOffsetProfile::Automatic: audioOffsetProfile=AudioOffsetProfile::Speakers; break;
+        case AudioOffsetProfile::Speakers: audioOffsetProfile=AudioOffsetProfile::Headphones; break;
+        default: audioOffsetProfile=AudioOffsetProfile::Automatic; break;
+    }
+}
+const char* GameSettings::AudioOffsetProfileLabel() const noexcept {
+    switch (audioOffsetProfile) {
+        case AudioOffsetProfile::Speakers: return "SPEAKERS";
+        case AudioOffsetProfile::Headphones: return "HEADPHONES";
+        default: return "AUTO";
+    }
+}
+
 bool GameSettings::Valid(std::string& error) const {
+    const auto profile=static_cast<int>(audioOffsetProfile);
+    if (profile<0 || profile>2 || audioDeviceOffsetsMs.size()>kMaxAudioOffsetProfiles) {
+        error="Invalid audio offset profiles."; return false;
+    }
+    for (const auto& entry:audioDeviceOffsetsMs) {
+        if(entry.first.empty() || entry.first.size()>kMaxAudioOutputIdBytes ||
+            entry.second<-kGlobalOffsetLimitMs || entry.second>kGlobalOffsetLimitMs) {
+            error="Invalid audio output offset."; return false;
+        }
+    }
     for (const float gain : {hitSoundVolume,metronomeVolume}) {
         if (!std::isfinite(gain) || gain<0.0f || gain>1.0f) {
             error="Sound effect volume must be between 0 and 100 percent.";
@@ -290,6 +344,8 @@ std::string SerializeGameSettings(const GameSettings& settings) {
     Json object = {
         {"version", 3},
         {"globalOffsetMs", settings.globalOffsetMs},
+        {"audioOffsetProfile",static_cast<int>(settings.audioOffsetProfile)},
+        {"audioDeviceOffsetsMs",settings.audioDeviceOffsetsMs},
         {"volume", settings.volume},
         {"hitSoundVolume", settings.hitSoundVolume},
         {"metronomeVolume", settings.metronomeVolume},
@@ -333,6 +389,28 @@ bool ParseGameSettings(std::string_view text, GameSettings& result,
                 return false;
             }
             parsed.globalOffsetMs = object["globalOffsetMs"].get<int>();
+        }
+        if (object.contains("audioOffsetProfile")) {
+            const auto& profile=object["audioOffsetProfile"];
+            if (!profile.is_number_integer() || profile.get<double>()<0 ||
+                profile.get<double>()>2) {
+                error="Invalid audio offset profile."; return false;
+            }
+            parsed.audioOffsetProfile=static_cast<AudioOffsetProfile>(profile.get<int>());
+        }
+        if (object.contains("audioDeviceOffsetsMs")) {
+            const auto& offsets=object["audioDeviceOffsetsMs"];
+            if (!offsets.is_object() || offsets.size()>GameSettings::kMaxAudioOffsetProfiles) {
+                error="Invalid audio device offsets."; return false;
+            }
+            for (auto at=offsets.begin();at!=offsets.end();++at) {
+                if (!at.value().is_number_integer() ||
+                    at.value().get<double>()<-GameSettings::kGlobalOffsetLimitMs ||
+                    at.value().get<double>()>GameSettings::kGlobalOffsetLimitMs) {
+                    error="Audio device offset must be between -1000 and +1000 ms."; return false;
+                }
+                parsed.audioDeviceOffsetsMs.emplace(at.key(),at.value().get<int>());
+            }
         }
         parsed.volume = object["volume"].get<float>();
         if (object.contains("hitSoundVolume")) {

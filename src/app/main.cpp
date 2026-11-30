@@ -259,7 +259,7 @@ int main(int argc, char** argv) try {
     locus::app::LocalMusic localSong;
     locus::app::ChartPlayback chartPlayback(localSong);
     locus::app::GameSession gameSession(activeChart, judge, transport, chartPlayback);
-    gameSession.SetGlobalOffsetMs(settings.globalOffsetMs);
+    gameSession.SetGlobalOffsetMs(settings.AudioOffsetMs());
     bool customChart = false;
     bool sessionCompleted = false;
     std::wstring editorChartPath;

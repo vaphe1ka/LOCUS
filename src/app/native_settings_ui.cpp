@@ -119,10 +119,15 @@ void NativeSettingsUi::Sync() {
     SetText("value-volume",volumeLabel(settings_->volume));
     SetText("value-hitsound-volume",volumeLabel(settings_->hitSoundVolume));
     SetText("value-metronome-volume",volumeLabel(settings_->metronomeVolume));
+    const int activeOffset=settings_->AudioOffsetMs();
+    SetText("audio-output-name",settings_->activeAudioOutputName.empty()
+        ? "Default output unavailable" : settings_->activeAudioOutputName);
+    SetText("value-offset-profile",settings_->AudioOffsetProfileLabel());
+    SetText("offset-profile-status",settings_->HasSavedAudioOffset()
+        ? "Saved profile" : "Using global fallback until calibrated");
     const std::string offset = ui_->editingGlobalOffset
         ? ui_->globalOffsetBuffer + "_"
-        : (settings_->globalOffsetMs > 0 ? "+" : "") +
-              std::to_string(settings_->globalOffsetMs) + " MS";
+        : (activeOffset>0 ? "+" : "")+std::to_string(activeOffset)+" MS";
     SetText("value-offset", offset);
     SetText("settings-notice", ui_->notice);
     if (auto* elem = document_->GetElementById("settings-notice"))
@@ -169,12 +174,13 @@ void NativeSettingsUi::ProcessEvent(Rml::Event& event) {
             events_->calibrationStart = true;
         } else if (action == "calibration-apply" &&
                    ui_->calibration.Complete() && ui_->calibration.Reliable()) {
-            settings_->globalOffsetMs = ui_->calibration.SuggestedMs();
-            ui_->calibrationOpen = false;
-            ui_->notice = "GLOBAL OFFSET CALIBRATED: " +
-                std::to_string(settings_->globalOffsetMs) + " MS";
-            ui_->noticeError = false;
-            events_->saveSettings = true;
+            const bool saved=settings_->SetAudioOffsetMs(ui_->calibration.SuggestedMs());
+            ui_->calibrationOpen=false;
+            ui_->notice=saved ? "AUDIO OFFSET CALIBRATED: "+
+                std::to_string(settings_->AudioOffsetMs())+" MS"
+                : "CANNOT SAVE ANOTHER AUDIO OFFSET PROFILE";
+            ui_->noticeError=!saved;
+            events_->saveSettings=saved;
             events_->calibrationStop = true;
         }
         return;
@@ -222,9 +228,12 @@ void NativeSettingsUi::ProcessEvent(Rml::Event& event) {
             action.find("metronome-")==0 ? settings_->metronomeVolume : settings_->volume;
         GameSettings::StepAudioVolume(gain,action.find("-plus")!=std::string::npos ? 1 : -1);
         events_->saveSettings = true;
+    } else if (action=="offset-profile") {
+        settings_->CycleAudioOffsetProfile();
+        events_->saveSettings=true;
     } else if (action == "edit-offset") {
         ui_->editingGlobalOffset = true;
-        ui_->globalOffsetBuffer = std::to_string(settings_->globalOffsetMs);
+        ui_->globalOffsetBuffer=std::to_string(settings_->AudioOffsetMs());
         ui_->notice = "TYPE OFFSET MS, ENTER SAVE, ESC CANCEL";
         ui_->noticeError = false;
     } else if (action == "calibrate") {

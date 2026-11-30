@@ -4,6 +4,8 @@
 
 #include <array>
 #include <filesystem>
+#include <map>
+#include <utility>
 #include <string>
 #include <string_view>
 
@@ -45,6 +47,8 @@ std::string KeyboardChordName(KeyChord chord);
 
 // Direction bindings control scored PLAY only. Editor notes are placed
 // exclusively through clickable compass buttons, never by key presses.
+enum class AudioOffsetProfile { Automatic, Speakers, Headphones };
+
 struct GameSettings {
     std::array<int, kGameActionCount> keys{{
         KEY_J, KEY_K, KEY_F, KEY_D,
@@ -65,8 +69,21 @@ struct GameSettings {
     // Global audio output latency, not a chart/song offset. Positive means
     // the audible click arrives late: judge and graphics lag the raw clock.
     // Signed milliseconds, manual entry or metronome calibration.
-    int globalOffsetMs = 0;
+    int globalOffsetMs = 0; // Fallback when no saved output profile exists.
     static constexpr int kGlobalOffsetLimitMs = 1000;
+    static constexpr std::size_t kMaxAudioOffsetProfiles=64;
+    static constexpr std::size_t kMaxAudioOutputIdBytes=256;
+    AudioOffsetProfile audioOffsetProfile=AudioOffsetProfile::Automatic;
+    std::map<std::string,int,std::less<>> audioDeviceOffsetsMs;
+    // Runtime endpoint identity and display name are never persisted.
+    std::string activeAudioOutputId, activeAudioOutputName;
+    std::string_view AudioOffsetKey() const noexcept;
+    int AudioOffsetMs() const noexcept;
+    bool HasSavedAudioOffset() const noexcept;
+    bool SetAudioOffsetMs(int value);
+    void ActivateAudioOutput(std::string id,std::string name);
+    void CycleAudioOffsetProfile() noexcept;
+    const char* AudioOffsetProfileLabel() const noexcept;
     float volume = 0.7f; // music gain, independent of sound effects
     float hitSoundVolume = 0.5f;
     float metronomeVolume = 1.0f;
