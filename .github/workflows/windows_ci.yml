@@ -261,7 +261,8 @@ jobs:
           if ($gitLog -notmatch "skipped by LOCUS_SKIP_PULL" -or
               $info -notmatch "exit_code=0" -or
               $info -notmatch "mode=build" -or
-              $info -notmatch "build_jobs=4") {
+              $info -notmatch "build_jobs=4" -or
+              $info -notmatch "configure=reused") {
             throw "Windows launcher did not record expected Git/build diagnostics"
           }
           Write-Output "BAT_LAUNCHER_PASS: build=1 git-log=1 diagnostics-zip=1"

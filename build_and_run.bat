@@ -49,6 +49,13 @@ set "LOCUS_LOG_ARCHIVE=%LOG_ARCHIVE%"
 rem Restore the established local incremental build tree. GitHub CI keeps
 rem its separate build/windows tree.
 set "BUILD=%ROOT%\build-a07\foundation"
+set "GENERATOR=Visual Studio 17 2022"
+set "GENERATOR_ARCH=-A x64"
+if /I "%LOCUS_BUILD_GENERATOR%"=="Ninja" (
+    set "GENERATOR=Ninja Multi-Config"
+    set "GENERATOR_ARCH="
+    set "BUILD=%ROOT%\build-a07\ninja"
+)
 rem CI can reuse its already populated build tree instead of recloning dependencies.
 if defined LOCUS_BUILD_DIR set "BUILD=%LOCUS_BUILD_DIR%"
 set "STATUS=1"
@@ -93,10 +100,25 @@ if errorlevel 1 goto :failed
 call :ensure_msvc
 if errorlevel 1 goto :failed
 
+if /I "%LOCUS_BUILD_GENERATOR%"=="Ninja" (
+    call :ensure_ninja
+    if errorlevel 1 goto :failed
+)
+>> "%LOG_DIR%\run-info.txt" echo generator=%GENERATOR%
 set "TESTS=OFF"
 if /I "%MODE%"=="test" set "TESTS=ON"
+rem Keep a configured test tree usable for ordinary game builds. CMake's
+rem generated build system tracks CMakeLists and included files itself.
+call :check_configured
+if not errorlevel 1 (
+    echo [LOCUS] Reusing CMake configuration.
+    > "%LOG_DIR%\configure.log" echo Reusing configuration; automatic regeneration remains enabled.
+    >> "%LOG_DIR%\run-info.txt" echo configure=reused
+    goto :compile
+)
 echo [LOCUS] Configuring LOCUS (Windows x64 Release)...
-cmake -S "%ROOT%" -B "%BUILD%" -G "Visual Studio 17 2022" -A x64 -DLOCUS_BUILD_TESTS=%TESTS% > "%LOG_DIR%\configure.log" 2>&1
+>> "%LOG_DIR%\run-info.txt" echo configure=explicit
+cmake -S "%ROOT%" -B "%BUILD%" -G "%GENERATOR%" %GENERATOR_ARCH% -DLOCUS_BUILD_APP=ON -DLOCUS_ENABLE_RMLUI=ON -DLOCUS_BUILD_TESTS=%TESTS% > "%LOG_DIR%\configure.log" 2>&1
 if errorlevel 1 (
     echo [LOCUS] CMake configuration FAILED.
     call :show_log "configure.log"
@@ -110,7 +132,8 @@ if errorlevel 1 (
     goto :failed
 )
 
-rem MSBuild parallelism is at project level. Leave two logical CPUs
+:compile
+rem Ninja schedules individual translation units; MSBuild schedules projects. Leave two logical CPUs
 rem and about 2 GiB free, budgeting 1.25 GiB per simultaneous project.
 rem The explicit override is validated before passing it to CMake.
 set "BUILD_JOBS="
@@ -174,6 +197,47 @@ if not "%GAME_EXIT%"=="0" (
 )
 if exist "%LOG_DIR%\game-console.log" type "%LOG_DIR%\game-console.log"
 goto :success
+
+:check_configured
+if /I "%LOCUS_FORCE_CONFIGURE%"=="1" exit /b 1
+if not exist "%BUILD%\CMakeCache.txt" exit /b 1
+set "CACHE_ROOT=%ROOT:\=/%"
+findstr /I /L /X /C:"CMAKE_HOME_DIRECTORY:INTERNAL=%CACHE_ROOT%" "%BUILD%\CMakeCache.txt" >nul || exit /b 1
+findstr /L /X /C:"CMAKE_GENERATOR:INTERNAL=%GENERATOR%" "%BUILD%\CMakeCache.txt" >nul || exit /b 1
+findstr /L /X /C:"LOCUS_BUILD_APP:BOOL=ON" "%BUILD%\CMakeCache.txt" >nul || exit /b 1
+findstr /L /X /C:"LOCUS_ENABLE_RMLUI:BOOL=ON" "%BUILD%\CMakeCache.txt" >nul || exit /b 1
+if /I "%TESTS%"=="ON" (
+    findstr /L /X /C:"LOCUS_BUILD_TESTS:BOOL=ON" "%BUILD%\CMakeCache.txt" >nul || exit /b 1
+)
+if /I "%GENERATOR%"=="Ninja Multi-Config" (
+    if not exist "%BUILD%\build-Release.ninja" exit /b 1
+) else (
+    findstr /L /X /C:"CMAKE_GENERATOR_PLATFORM:INTERNAL=x64" "%BUILD%\CMakeCache.txt" >nul || exit /b 1
+    if not exist "%BUILD%\LOCUS.sln" if not exist "%BUILD%\LOCUS.slnx" exit /b 1
+)
+exit /b 0
+
+:ensure_ninja
+set "VS_INSTALL="
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+if not exist "%VSWHERE%" (
+    echo [LOCUS] vswhere missing; Ninja requires Visual Studio C++ Build Tools.
+    exit /b 1
+)
+for /f "usebackq delims=" %%V in (`"%VSWHERE%" -latest -products * -version "[17.0,18.0)" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS_INSTALL=%%V"
+if not defined VS_INSTALL (
+    echo [LOCUS] Visual Studio 2022 x64 compiler not found.
+    exit /b 1
+)
+call "%VS_INSTALL%\VC\Auxiliary\Build\vcvars64.bat" > "%LOG_DIR%\toolchain.log" 2>&1
+if errorlevel 1 exit /b 1
+if exist "%VS_INSTALL%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe" set "PATH=%VS_INSTALL%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;%PATH%"
+where ninja >nul 2>&1
+if errorlevel 1 (
+    echo [LOCUS] Ninja not found. Install Ninja or Visual Studio C++ CMake tools.
+    exit /b 1
+)
+exit /b 0
 
 :ensure_git
 where git >nul 2>&1

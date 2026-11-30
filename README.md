@@ -17,7 +17,9 @@ Double-click **`build_and_run.bat`** in the repository folder. It checks for Git
 | `build_and_run.bat test` | Build and run the game’s CTest suite |
 | `build_and_run.bat package` | Build and create a portable Windows ZIP in the build directory’s `dist/` |
 
-The Windows launcher chooses parallel build jobs from available logical CPUs and free physical RAM, up to 12 jobs (leaving two logical CPUs where possible and budgeting 1.25 GiB per job after a 2 GiB reserve). Set `LOCUS_BUILD_JOBS` to an integer from 1 to 64 to override this policy; for example, `set LOCUS_BUILD_JOBS=8` in Command Prompt before running the launcher. The selected value is printed and logged. The existing incremental build directory is reused.
+The Windows launcher chooses parallel build jobs from available logical CPUs and free physical RAM, up to 12 jobs (leaving two logical CPUs where possible and budgeting 1.25 GiB per job after a 2 GiB reserve). Set `LOCUS_BUILD_JOBS` to an integer from 1 to 64 to override this policy; for example, `set LOCUS_BUILD_JOBS=8` in Command Prompt before running the launcher. The selected value is printed and logged. The existing incremental build directory is reused. A matching CMake cache skips the redundant explicit configuration; the generated build system still regenerates when CMake inputs change. Use `set LOCUS_FORCE_CONFIGURE=1` to force configuration.
+
+For faster parallel compilation, optionally run `set LOCUS_BUILD_GENERATOR=Ninja` followed by `build_and_run.bat`. This uses MSVC x64 with Ninja Multi-Config in a separate `build-a07/ninja` tree, preserving the original Visual Studio build. Ninja must be available on PATH or bundled with Visual Studio C++ CMake tools. The first Ninja build compiles dependencies again; subsequent builds reuse its objects. Clear the variable to return to the original tree.
 
 A local log folder is created under `.locus-runs/` (Git-ignored). Logs are not uploaded. CI runs the same production CMake build and tests on Windows.
 
