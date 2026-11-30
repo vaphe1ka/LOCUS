@@ -94,29 +94,6 @@ bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
         context_.sets.HandleControls(input.editor);
         return false;
     }
-    // Metadata text owns all keystrokes and mouse focus changes until
-    // committed/canceled. Never route these keys into chart note editing.
-    if (context_.ui.tab == EditorTab::Set &&
-        (context_.ui.editingSetField != EditorSetField::None ||
-         (input.editor.mouseClick &&
-          !input.editor.nativeChrome && detail::ClickedSetMetadataField(input.editor.mouse) !=
-              EditorSetField::None))) {
-        context_.sets.HandleControls(input.editor);
-        return false;
-    }
-    // SET row focus clicks are exclusive too. A simultaneous Ctrl+S must
-    // never accidentally write whichever chart was clicked in that frame.
-    if (context_.ui.tab == EditorTab::Set && input.editor.mouseClick && !input.editor.nativeChrome) {
-        const EditorSetView set = context_.sets.View();
-        for (int row = 0; row < 5; ++row) {
-            const int index = set.firstVisible + row;
-            if (index >= static_cast<int>(set.difficulties.size())) break;
-            if (detail::Hit(detail::SetDifficultyRow(row),input.editor.mouse)) {
-                context_.sets.HandleControls(input.editor);
-                return false;
-            }
-        }
-    }
     // Footer controls and the expanded playback-rate popup own their click.
     // Its options overlap AUDIO's tempo cells, but must never edit BPM.
     const bool footerClick = input.editor.mouseClick &&

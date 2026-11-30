@@ -246,16 +246,24 @@ int main() {
                     view.bpm == managedLibrary.Songs()[0].bpm &&
                     view.offsetMs == managedLibrary.Songs()[0].offsetMs,
                     "active Song Set is available on SET and ROUTE");
-        app::EditorControls clickDifficulty;
-        clickDifficulty.mouseClick = true;
-        clickDifficulty.mouse = {700.0f, 308.0f}; // Hard difficulty row
-        managedSet.HandleControls(clickDifficulty);
-        ok &= Check(!managedSet.HasPending() && editor.Dirty(), "first click selects without dirty guard");
-        managedSet.HandleControls(clickDifficulty);
+        ok &= Check(managedSet.SelectDifficultyId(view.difficultyIds[1]) &&
+                    !managedSet.HasPending() && editor.Dirty(),
+                    "first native selection selects without dirty guard");
+        managedSet.SelectDifficultyId(view.difficultyIds[1]);
         ok &= Check(managedSet.HasPending() && editor.Dirty() &&
                     activePath == installedEasy.wstring(),
                     "SET opens a standalone difficulty only after dirty-draft confirmation");
         managedSet.Confirm(false, true);
+        app::EditorControls preview;
+        preview.nativeChrome=true;
+        preview.previewMsValue="750";
+        managedSet.HandleControls(preview);
+        ok &= Check(managedLibrary.Songs()[0].previewStartMs==750,
+                    "semantic preview value updates Song Set");
+        preview.previewMsValue="invalid";
+        managedSet.HandleControls(preview);
+        ok &= Check(managedLibrary.Songs()[0].previewStartMs==750,
+                    "invalid preview value preserves saved metadata");
         // No side effect or hidden draft should be created by that failure.
         ok &= Check(managedFiles.AnyDirty() &&
                     !managedFiles.ParkedEditor(installedEasy) &&

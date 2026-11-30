@@ -42,9 +42,8 @@ EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
         ui.feedbackError = error;
     };
 
-    // Song Set preview time belongs to the Set controller, not the chart.
-    // Suppress route/transport shortcuts; the Set controller consumes text.
-    if (ui.editingSetPreview || ui.tempoEditingRow >= 0) return action;
+    // The tempo table owns any pending legacy text input.
+    if (ui.tempoEditingRow >= 0) return action;
 
     if (ui.EditingText())
         return editor_text::HandleTextInput(draft, ui, input);

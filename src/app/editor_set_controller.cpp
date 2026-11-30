@@ -11,7 +11,6 @@
 #include "app/song_library.h"
 #include "app/song_set_storage.h"
 #include "core/chart_editor.h"
-#include "core/utf8.h"
 #include "core/osu_taiko.h"
 
 #include <algorithm>
@@ -41,17 +40,6 @@ std::string TrimWhitespace(std::string text) {
            std::isspace(static_cast<unsigned char>(text.back())))
         text.pop_back();
     return text;
-}
-
-std::string FieldValue(const EditorSetView& view, EditorSetField field) {
-    switch (field) {
-        case EditorSetField::Title: return view.title;
-        case EditorSetField::Artist: return view.artist;
-        case EditorSetField::Mapper: return view.mapper;
-        case EditorSetField::Tags: return FormatSongSetTags(view.tags);
-        case EditorSetField::None: return "";
-    }
-    return "";
 }
 
 bool ReplacesDraft(EditorSetAction action) {
@@ -419,8 +407,6 @@ bool EditorSetController::EnterChart(double& now) {
 void EditorSetController::HandleControls(const EditorControls& input) {
     if (pending_) return;
     auto& ui = ctx_.ui;
-    const Vector2 mouse = input.mouse;
-    const bool clicked = input.mouseClick;
     if (ui.tab == EditorTab::Route) {
         if (ui.active != EditorField::None) return;
         if (input.compareAction == ComparePickerAction::Select &&
@@ -457,66 +443,6 @@ void EditorSetController::HandleControls(const EditorControls& input) {
         return;
     }
     if (ui.tab != EditorTab::Set && ui.tab != EditorTab::Audio) return;
-    if (ui.tab == EditorTab::Set && !input.nativeChrome) {
-        const EditorSetField hovered = clicked
-            ? detail::ClickedSetMetadataField(mouse)
-            : EditorSetField::None;
-        if (ui.editingSetField != EditorSetField::None) {
-            if (input.escape) {
-                ui.editingSetField = EditorSetField::None;
-                ui.setFieldBuffer.clear();
-                ui.editingSetId.clear();
-                ui.feedback.clear();
-                return;
-            }
-            if (input.backspace) {
-                if (ui.setFieldReplaceOnType) ui.setFieldBuffer.clear();
-                else core::utf8::PopBack(ui.setFieldBuffer);
-                ui.setFieldReplaceOnType = false;
-            }
-            if (!input.typedUtf8.empty()) {
-                std::string next = ui.setFieldReplaceOnType
-                    ? "" : ui.setFieldBuffer;
-                const bool tags=ui.editingSetField==EditorSetField::Tags;
-                const auto limit=tags?kMaxSongTagEditorCharacters:kMaxSongMetadataCharacters;
-                std::string incoming=input.typedUtf8;
-                if(tags)for(auto& ch:incoming)if(ch=='\n'||ch=='\r'||ch=='\t')ch=' ';
-                if (core::utf8::AppendLimited(next,incoming,limit,4*limit)) {
-                    ui.setFieldBuffer = std::move(next);
-                    ui.setFieldReplaceOnType = false;
-                }
-            }
-            const bool commit = input.enter || input.tab ||
-                (clicked && hovered != ui.editingSetField);
-            if (!commit) return;
-            if (!CommitMetadata(ui.editingSetField, ui.setFieldBuffer,
-                                ui.editingSetId)) return;
-            ui.editingSetField = EditorSetField::None;
-            ui.setFieldBuffer.clear();
-            ui.editingSetId.clear();
-            if (hovered != EditorSetField::None) {
-                const EditorSetView updated = View();
-                ui.editingSetField = hovered;
-                ui.setFieldBuffer = FieldValue(updated, hovered);
-                ui.editingSetId = updated.id;
-                ui.setFieldReplaceOnType = true;
-            }
-            return; // Never activate an unrelated button on focus loss.
-        }
-        if (hovered != EditorSetField::None) {
-            const EditorSetView view = View();
-            if (!view.managed) {
-                Notice("SAVE THE SONG SET BEFORE EDITING ITS METADATA", true);
-                return;
-            }
-            ui.editingSetField = hovered;
-            ui.setFieldBuffer = FieldValue(view, hovered);
-            ui.editingSetId = view.id;
-            ui.setFieldReplaceOnType = true;
-            ui.feedback.clear();
-            return;
-        }
-    }
     if (input.previewMsValue) {
         int parsed = 0;
         if (!ParseSongPreviewMs(*input.previewMsValue, parsed)) {
@@ -529,7 +455,7 @@ void EditorSetController::HandleControls(const EditorControls& input) {
         request.previewMs = parsed;
         Execute(request);
     }
-    if ((ui.tab == EditorTab::Set || ui.tab == EditorTab::Audio) && !ui.editingSetPreview) {
+    {
         const auto& view=FrameView();
         const auto& data=ctx_.editor.Data();
         const auto fallback=(!view.managed || view.tempoMap.empty()) &&
@@ -548,86 +474,6 @@ void EditorSetController::HandleControls(const EditorControls& input) {
             return;
         }
     }
-    if (ui.editingSetPreview) {
-        if (input.escape) {
-            ui.editingSetPreview = false;
-            ui.setPreviewBuffer.clear();
-            ui.feedback.clear();
-            return;
-        }
-        if (input.backspace) {
-            if (ui.setPreviewReplaceOnType) ui.setPreviewBuffer.clear();
-            else if (!ui.setPreviewBuffer.empty()) ui.setPreviewBuffer.pop_back();
-            ui.setPreviewReplaceOnType = false;
-        }
-        for (unsigned char ch : input.typedUtf8) {
-            if (ui.setPreviewReplaceOnType) {
-                ui.setPreviewBuffer.clear();
-                ui.setPreviewReplaceOnType = false;
-            }
-            // Invalid pasted punctuation stays visible and fails validation.
-            if (ui.setPreviewBuffer.size() < 24)
-                ui.setPreviewBuffer.push_back(static_cast<char>(ch));
-        }
-        if (input.enter ||
-            (clicked && !CheckCollisionPointRec(mouse, detail::kAudioPreviewMs))) {
-            int parsed = 0;
-            if (!ParseSongPreviewMs(ui.setPreviewBuffer, parsed)) {
-                Notice("PREVIEW MUST BE WHOLE MS (0..3600000)", true);
-                return;
-            }
-            EditorSetRequest request;
-            request.action = EditorSetAction::SetPreviewExact;
-            request.folder = ctx_.files.ActiveSetFolder();
-            request.previewMs = parsed;
-            if (!Execute(request)) return; // Keep the text for correction.
-            ui.editingSetPreview = false;
-            ui.setPreviewBuffer.clear();
-            ui.setPreviewReplaceOnType = false;
-            if (clicked && !input.nativeChrome)
-                ui.tab = detail::ClickedTab(mouse, ui.tab);
-        }
-        return;
-    }
-    // Only a manually typed preview position is editable in AUDIO.
-    if (ui.tab == EditorTab::Set || ui.tab == EditorTab::Audio) {
-        if (!input.nativeChrome && clicked && ui.active == EditorField::None &&
-            CheckCollisionPointRec(mouse, detail::kAudioPreviewMs)) {
-            const EditorSetView view = View();
-            if (!view.managed) {
-                Notice("SAVE SONG FIRST (CTRL+S)", true);
-                return;
-            }
-            ui.editingSetPreview = true;
-            ui.setPreviewReplaceOnType = true;
-            ui.setPreviewBuffer = std::to_string(view.previewStartMs);
-            ui.feedback = "PREVIEW MS / CTRL+V PASTE / ENTER SAVE / ESC CANCEL";
-            ui.feedbackError = false;
-            return;
-        }
-        if (ui.tab == EditorTab::Audio) return;
-    }
-    if (input.nativeChrome) return;
-    const auto& view=FrameView();
-    const int count = static_cast<int>(view.difficulties.size());
-    const float wheel = input.mouseWheel;
-    if (wheel != 0.0f && count > 0 && detail::Hit(detail::kSetupDifficultyPanel, mouse)) {
-        const int delta = wheel > 0.0f ? -1 : 1;
-        ctx_.ui.setFirstVisible = std::clamp(
-            view.firstVisible + delta, 0, std::max(0, count - 5));
-    }
-    if (!clicked) return;
-    for (int row = 0; row < 5; ++row) {
-        const int index = view.firstVisible + row;
-        if (index >= count) break;
-        if (CheckCollisionPointRec(mouse, detail::SetDifficultyRow(row))) {
-            FocusDifficulty(index);
-            return;
-        }
-    }
-    const EditorSetAction action = detail::ClickedSetAction(mouse);
-    if (action != EditorSetAction::None)
-        Request(action);
 }
 
 void EditorSetController::Request(EditorSetAction action) {

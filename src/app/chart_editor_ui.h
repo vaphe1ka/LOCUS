@@ -140,10 +140,6 @@ struct EditorUiState {
     EditorTab tab = EditorTab::Route;
     std::string buffer;
     bool replaceOnType = false;
-    EditorSetField editingSetField = EditorSetField::None;
-    std::string setFieldBuffer;
-    bool setFieldReplaceOnType = false;
-    std::string editingSetId;
     std::string feedback;
     bool feedbackError = false;
     int rangeFirst = -1, rangeLast = -1; // Inclusive selected beats.
@@ -169,9 +165,6 @@ struct EditorUiState {
     bool tempoReplaceOnType = false;
     std::string tempoBuffer;
     int tempoFirstVisible = 0;
-    bool editingSetPreview = false;
-    bool setPreviewReplaceOnType = false;
-    std::string setPreviewBuffer;
     // Reference charts are identities, not song-library indices: rating
     // recalculation can reorder the library without changing the selection.
     std::vector<std::filesystem::path> comparisonFiles; // At most 2; visual order excluding the active chart.
@@ -187,9 +180,7 @@ struct EditorUiState {
     // rounded tick. Cleared on explicit navigation.
     double focusSongSeconds = std::numeric_limits<double>::quiet_NaN();
     bool EditingText() const noexcept {
-        return active != EditorField::None || editingSetPreview ||
-               tempoEditingRow >= 0 ||
-               editingSetField != EditorSetField::None;
+        return active != EditorField::None || tempoEditingRow >= 0;
     }
 };
 

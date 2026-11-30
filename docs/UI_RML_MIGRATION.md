@@ -83,6 +83,8 @@ not copy tempo maps merely to check whether a tempo edit occurred. Explicit
 cursor navigation uses the measured canvas regions rather than old hitboxes.
 Comparison picker selection and dismissal accept semantic commands only;
 raw pointer clicks are reserved for the actual route preview canvas.
+SET metadata, difficulty selection and menu-preview time use native semantic
+commands; their legacy coordinate dispatcher and text buffers are retired.
 SKINS no longer maintains legacy input buffers or fixed control hitboxes.
 The global quit guard checks the actual focused native field for unapplied edits.
 
