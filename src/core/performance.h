@@ -5,7 +5,7 @@
 namespace locus::core {
 
 // Provisional local performance, independent of published/ranked status.
-inline constexpr int kPerformanceVersion=1;
+inline constexpr int kPerformanceVersion=2;
 struct PerformanceDifficulty {
     int difficultyVersion=kChartDifficultyVersion;
     double stars=0.0;

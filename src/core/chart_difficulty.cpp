@@ -91,16 +91,15 @@ double Percentile(std::vector<double> values, double fraction) {
 
 // These are chart-only heuristics, not physiological or player-specific
 // parameters. Times are elapsed real seconds at the selected rate.
-constexpr double kSpeedTau = 0.40;
+constexpr double kSpeedTau = 0.45;
 constexpr double kFingerTau = 0.48;
 constexpr double kCoordinationTau = 0.42;
 constexpr double kRhythmTau = 0.45;
 constexpr double kStaminaTau = 6.0;
 constexpr std::int64_t kSectionMs = 400;
-constexpr double kPeakWeight = 0.90;
 enum Skill : std::size_t { Speed, Finger, Coordination, Rhythm, Stamina, SkillCount };
 using Skills = std::array<double, SkillCount>;
-constexpr double kSkillWeights[]={0.35,0.30,0.20,0.10,0.05};
+constexpr double kSkillWeights[]={0.40,0.28,0.12,0.12,0.08};
 double PhysicalNorm(const Skills& skills) {
     double sum=0.0;
     for (std::size_t i=0;i<SkillCount;++i) sum+=kSkillWeights[i]*skills[i]*skills[i];
@@ -111,48 +110,60 @@ double Decay(double dt, double tau) {
     return std::exp(-dt / tau);
 }
 
-// A fixed normalization (rather than division by the number of occupied
-// sections) ensures padding a chart with easy notes cannot dilute a spike.
-// Only sections containing actual input contribute: silence is recovery.
+// Combine simultaneous skill loads before taking section maxima. Separate
+// per-skill peaks are diagnostic only. Fixed normalization preserves hard
+// passages when easy sections are appended and rewards sustained load.
+double Aggregate(std::vector<double>& values) {
+    if (values.empty()) return 0.0;
+    std::sort(values.begin(),values.end(),std::greater<double>{});
+    double shortSum=0.0,longSum=0.0,shortWeight=1.0,longWeight=1.0;
+    for (double v:values) {
+        shortSum+=shortWeight*v*v;
+        longSum+=longWeight*v*v;
+        shortWeight*=0.90;
+        longWeight*=0.985;
+        if (longWeight<1e-12) break;
+    }
+    return 0.15*values.front()+0.60*std::sqrt(0.10*shortSum)+
+           0.25*std::sqrt(0.015*longSum);
+}
+
 class SectionPeaks {
 public:
     SectionPeaks(DifficultyTimeline* timeline,double duration,double firstMs)
         : timeline_(timeline), durationMs_(duration*1000.0), firstMs_(firstMs) {}
-    void Add(double relativeMs, const Skills& sample) {
-        const auto section = static_cast<std::int64_t>(std::floor(relativeMs / kSectionMs));
-        if (section != current_) {
-            if (current_ >= 0) Flush();
-            current_ = section;
+    void Add(double relativeMs,const Skills& sample) {
+        const auto section=static_cast<std::int64_t>(std::floor(relativeMs/kSectionMs));
+        if (section!=current_) {
+            if (current_>=0) Flush();
+            current_=section;
             peak_.fill(0.0);
+            combined_=0.0;
         }
-        for (std::size_t i = 0; i < SkillCount; ++i)
-            peak_[i] = std::max(peak_[i], sample[i]);
+        combined_=std::max(combined_,PhysicalNorm(sample));
+        for (std::size_t i=0;i<SkillCount;++i)
+            peak_[i]=std::max(peak_[i],sample[i]);
     }
-    Skills Finish() {
-        if (current_ >= 0) Flush();
-        Skills result{};
+    struct Result { Skills skills{}; double combined=0.0; };
+    Result Finish() {
+        if (current_>=0) Flush();
+        Result result;
+        result.combined=Aggregate(combinedPeaks_);
         std::vector<double> values;
         values.reserve(peaks_.size());
-        for (std::size_t i = 0; i < SkillCount; ++i) {
+        for (std::size_t i=0;i<SkillCount;++i) {
             values.clear();
-            for (const auto& p : peaks_)
-                if (p[i] > 0.0) values.push_back(p[i]);
-            std::sort(values.begin(), values.end(), std::greater<double>{});
-            double weighted = 0.0, weight = 1.0;
-            for (double v : values) {
-                weighted += weight * v * v;
-                weight *= kPeakWeight;
-                if (weight < 1e-12) break;
-            }
-            result[i] = std::sqrt((1.0 - kPeakWeight) * weighted);
+            for (const auto& p:peaks_) if (p[i]>0.0) values.push_back(p[i]);
+            result.skills[i]=Aggregate(values);
         }
         return result;
     }
 private:
     void Flush() {
         peaks_.push_back(peak_);
+        combinedPeaks_.push_back(combined_);
         if (!timeline_ || !std::isfinite(durationMs_) || durationMs_<=0) return;
-        const double start=static_cast<double>(firstMs_+current_*kSectionMs);
+        const double start=firstMs_+current_*kSectionMs;
         const double end=start+kSectionMs;
         if (end<=0 || start>=durationMs_) return;
         const double count=DifficultyTimeline::kBins;
@@ -160,17 +171,18 @@ private:
             std::floor(start/durationMs_*count),0.0,count-1));
         const auto hi=static_cast<std::size_t>(std::clamp(
             std::ceil(end/durationMs_*count)-1,0.0,count-1));
-        const double strain=PhysicalNorm(peak_);
         for (auto i=lo;i<=hi;++i)
-            timeline_->peaks[i]=std::max(timeline_->peaks[i],strain);
-        timeline_->maximum=std::max(timeline_->maximum,strain);
+            timeline_->peaks[i]=std::max(timeline_->peaks[i],combined_);
+        timeline_->maximum=std::max(timeline_->maximum,combined_);
     }
     DifficultyTimeline* timeline_;
     double durationMs_;
     double firstMs_;
-    std::int64_t current_ = -1;
+    std::int64_t current_=-1;
     Skills peak_{};
+    double combined_=0.0;
     std::vector<Skills> peaks_;
+    std::vector<double> combinedPeaks_;
 };
 
 // Surprise is change in a sequence, rather than merely change of adjacent
@@ -178,9 +190,9 @@ private:
 // The bounded history requires actual evidence, not an accidental match.
 double RhythmSurprise(double dt, const std::array<double, 8>& gaps,
                       std::size_t count) {
-    if (count == 0 || dt > 2.0 || gaps[0] > 2.0) return 0.0;
+    if (count == 0 || dt > 1.5 || gaps[0] > 1.5) return 0.0;
     const auto distance = [](double a, double b) {
-        return std::min(3.0, std::abs(std::log2(a / b)));
+        return std::clamp(std::abs(std::log2(a/b))-0.04,0.0,2.0);
     };
     const double adjacent = distance(dt, gaps[0]);
     double novelty = adjacent;
@@ -197,76 +209,54 @@ double RhythmSurprise(double dt, const std::array<double, 8>& gaps,
 
 class InputStrain {
 public:
-    Skills Add(const Note& note, const Note* prev) {
-        const double dt = prev ? (note.timeMs - prev->timeMs) / 1000.0 : 0.0;
-        // Global physical press rate and independent per-finger histories.
-        speed_ = speed_ * Decay(dt, kSpeedTau) + note.keys / kSpeedTau;
-        double hardest = 0.0, squares = 0.0, fingerRhythm = 0.0;
-        for (std::size_t f = 0; f < fingers_.size(); ++f) {
-            auto& finger = fingers_[f];
-            finger.strain *= Decay(dt, kFingerTau);
-            if (note.mask & (1u << f)) {
-                double increment = 1.0;
-                if (finger.seen) {
-                    const double gap = (note.timeMs - finger.lastMs) / 1000.0;
-                    // Short same-finger intervals cost extra, even if
-                    // intervening events use entirely different directions.
-                    increment += input_strain::SameFingerImpulse(gap);
-                    if (finger.lastGap > 0.0 && gap <= 1.0 && finger.lastGap <= 1.0)
-                        fingerRhythm += std::min(2.0,
-                            std::abs(std::log2(gap / finger.lastGap)));
-                    finger.lastGap = gap;
-                }
-                finger.strain += increment / kFingerTau;
-                finger.lastMs = note.timeMs;
-                finger.seen = true;
+    Skills Add(const Note& note,const Note* prev) {
+        const double dt=prev?(note.timeMs-prev->timeMs)/1000.0:
+            std::numeric_limits<double>::infinity();
+        // One timing action per event, independent of chord size.
+        speed_=speed_*Decay(dt,kSpeedTau)+0.20+
+            0.65*input_strain::Pressure(dt,0.25,0.8);
+        double hardest=0.0,squares=0.0,retrigger=0.0;
+        for (std::size_t f=0;f<fingers_.size();++f) {
+            auto& finger=fingers_[f];
+            finger.strain*=Decay(dt,kFingerTau);
+            if (note.mask&(1u<<f)) {
+                const double impulse=finger.seen?input_strain::SameFingerImpulse(
+                    (note.timeMs-finger.lastMs)/1000.0):0.0;
+                finger.strain+=0.10+impulse;
+                retrigger+=impulse;
+                finger.lastMs=note.timeMs;
+                finger.seen=true;
             }
-            hardest = std::max(hardest, finger.strain);
-            squares += finger.strain * finger.strain;
+            hardest=std::max(hardest,finger.strain);
+            squares+=finger.strain*finger.strain;
         }
-        // A busy anchor dominates, while two busy fingers still cost more
-        // than one. Rotations and reflections only permute the four states.
-        const double fingerLoad = 0.75 * hardest + 0.25 * std::sqrt(squares);
-
-        // Chord synchronization and release/retrigger of an overlapping
-        // chord. Ordinary jacks are already accounted for by finger strain.
-        // No heading angles, path coordinates or assumed hand assignment.
-        const double coordinationImpulse = input_strain::CoordinationImpulse(
-            note.mask,prev ? prev->mask : 0,dt);
-        coordination_ = coordination_ * Decay(dt, kCoordinationTau) +
-            coordinationImpulse / kCoordinationTau;
-
-        double surprise = 0.0;
-        if (prev) {
-            if (dt > 2.0) gapCount_ = 0;
-            else {
-                surprise = RhythmSurprise(dt, gaps_, gapCount_);
-                for (std::size_t j = gaps_.size()-1; j > 0; --j)
-                    gaps_[j] = gaps_[j-1];
-                gaps_[0] = dt;
-                gapCount_ = std::min(gapCount_+1, gaps_.size());
-            }
+        const double fingerLoad=0.80*hardest+0.20*std::sqrt(squares);
+        coordination_=coordination_*Decay(dt,kCoordinationTau)+
+            input_strain::CoordinationImpulse(note.mask,prev?prev->mask:0,dt);
+        double surprise=0.0;
+        if (dt>1.5) gapCount_=0;
+        else {
+            if (gapCount_)
+                surprise=RhythmSurprise(dt,gaps_,gapCount_)*
+                    input_strain::Pressure(std::min(dt,gaps_[0]),0.25,0.8);
+            for (std::size_t j=gaps_.size()-1;j>0;--j) gaps_[j]=gaps_[j-1];
+            gaps_[0]=dt;
+            gapCount_=std::min(gapCount_+1,gaps_.size());
         }
-        rhythm_ = rhythm_ * Decay(dt, kRhythmTau) +
-            (0.70 * surprise * note.keys + 0.30 * fingerRhythm) / kRhythmTau;
-
-        // Separate slow recovery from speed. Only substantial accumulated
-        // physical input contributes to stamina; sparse songs stay easy.
-        endurance_ = endurance_ * Decay(dt, kStaminaTau) + note.keys / kStaminaTau;
-        return {speed_, fingerLoad, coordination_, rhythm_,
-                std::max(0.0, endurance_ - 2.0)};
+        rhythm_=rhythm_*Decay(dt,kRhythmTau)+0.45*surprise;
+        endurance_=endurance_*Decay(dt,kStaminaTau)+
+            (1.0+0.25*(note.keys-1)+0.35*retrigger)/kStaminaTau;
+        return {speed_,fingerLoad,coordination_,rhythm_,std::max(0.0,endurance_-2.0)};
     }
 private:
     struct FingerState {
-        bool seen = false;
-        double lastMs = 0.0;
-        double lastGap = 0.0;
-        double strain = 0.0;
+        bool seen=false;
+        double lastMs=0.0,strain=0.0;
     };
-    std::array<FingerState, 4> fingers_{};
-    std::array<double, 8> gaps_{};
-    std::size_t gapCount_ = 0;
-    double speed_ = 0.0, coordination_ = 0.0, rhythm_ = 0.0, endurance_ = 0.0;
+    std::array<FingerState,4> fingers_{};
+    std::array<double,8> gaps_{};
+    std::size_t gapCount_=0;
+    double speed_=0.0,coordination_=0.0,rhythm_=0.0,endurance_=0.0;
 };
 
 } // namespace
@@ -355,7 +345,8 @@ ChartDifficulty CalculateChartDifficulty(const Chart& chart,
         }
         cur.reading += std::min(1.9, clutter) + (eighths == 4 ? 0.40 : 0.0);
     }
-    const auto skills = peaks.Finish();
+    const auto physical=peaks.Finish();
+    const auto& skills=physical.skills;
     result.speed = skills[Speed];
     result.fingerStrain = skills[Finger];
     result.coordination = skills[Coordination];
@@ -395,7 +386,7 @@ ChartDifficulty CalculateChartDifficulty(const Chart& chart,
 
     // All weighted skills are physical input skills. A geometric crossing
     // cannot raise the rating independently of the actual key sequence.
-    result.overall = Nonnegative(PhysicalNorm(skills));
+    result.overall=Nonnegative(1.8*std::pow(physical.combined,0.85));
     return result;
 }
 

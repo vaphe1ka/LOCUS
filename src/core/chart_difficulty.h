@@ -7,14 +7,14 @@
 
 namespace locus::core {
 
-// Difficulty V4: physical key strain only, on an uncapped nonnegative scale.
+// Difficulty V5: physical key strain only, on an uncapped nonnegative scale.
 // Reading and peak density remain diagnostics; neither affects overall.
 // Not a grade, a player skill rating or a promise of sight-readability.
-inline constexpr int kChartDifficultyVersion = 4;
+inline constexpr int kChartDifficultyVersion = 5;
 // No skin, key binding or song duration dependence. Default is native rate.
 struct ChartDifficulty {
     double overall = 0.0;
-    double speed = 0.0;
+    double speed = 0.0; // raw aggregated skill load, not stars
     double fingerStrain = 0.0; // individual retrigger and anchor pressure
     double rhythm = 0.0;
     double coordination = 0.0;

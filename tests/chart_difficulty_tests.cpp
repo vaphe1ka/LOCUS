@@ -142,7 +142,7 @@ int main() {
     ok &= Check(Finite(extreme) && denser.speed > fast.speed &&
                 extreme.speed > denser.speed &&
                 extreme.overall > denser.overall &&
-                extreme.overall > 10.0 && extreme.speed > 10.0,
+                extreme.overall > 10.0 && extreme.speed > denser.speed,
                 "difficulty grows past ten without saturating on dense streams");
 
     const auto sustained = CalculateChartDifficulty(
@@ -158,6 +158,7 @@ int main() {
     const auto diagonal = CalculateChartDifficulty(
         Sequence(45, {100}, {Heading::UpRight}));
     ok &= Check(diagonal.keyPresses == 90 &&
+                std::abs(diagonal.speed-fast.speed)<1e-9 &&
                 diagonal.coordination > fast.coordination &&
                 diagonal.keysPerSecondPeak > fast.keysPerSecondPeak &&
                 diagonal.overall > fast.overall,
@@ -311,6 +312,30 @@ int main() {
     ok &= Check(Finite(lone) && lone.notes == 1 && lone.overall < 2.0,
                 "one isolated note is not classified as an extreme chart");
 
+    // Calibrated continuous families: no per-chart constants or star floor.
+    for (const auto gap : {1000,500,375,250,187,125,100,55}) {
+        const auto roll=CalculateChartDifficulty(Sequence(120,{gap},
+            {Heading::Up,Heading::Right,Heading::Down,Heading::Left}));
+        const auto trill=CalculateChartDifficulty(Sequence(120,{gap},{Heading::Up,Heading::Right}));
+        const auto jack=CalculateChartDifficulty(Sequence(120,{gap},{Heading::Up}));
+        const auto chord=CalculateChartDifficulty(Sequence(120,{gap},{Heading::UpRight}));
+        ok &= Check(roll.overall<trill.overall && trill.overall<jack.overall && jack.overall<chord.overall,
+                    "V5 calibrated pattern ordering at equal event speed");
+        if (gap==1000) ok &= Check(roll.overall<0.8 && chord.overall<1.0,"slow actions remain beginner level");
+        if (gap==125) ok &= Check(roll.overall>4.3 && roll.overall<4.8 &&
+            chord.overall>7.1 && chord.overall<7.8,"125ms reference pattern calibration");
+    }
+    const auto slowRhythm=CalculateChartDifficulty(Sequence(100,{500,1000},{Heading::Right,Heading::Up}));
+    const auto fastRhythm=CalculateChartDifficulty(Sequence(100,{100,200},{Heading::Right,Heading::Up}));
+    ok &= Check(slowRhythm.rhythm<fastRhythm.rhythm,"same ratio costs more at fast absolute tempo");
+    const auto rounding=CalculateChartDifficulty(Sequence(120,{187,188},{Heading::Up,Heading::Right}));
+    ok &= Check(rounding.rhythm<1e-8,"millisecond rounding creates no artificial rhythm strain");
+    const auto beginner=CalculateChartDifficulty(Sequence(400,{343,1029,343,514,514},
+        {Heading::Right,Heading::UpRight,Heading::Down,Heading::Left,Heading::Up}));
+    const auto intermediate=CalculateChartDifficulty(Sequence(480,{375,187,188,375,125,250},
+        {Heading::Right,Heading::Up,Heading::Left,Heading::Down}));
+    ok &= Check(beginner.overall<2.0 && intermediate.overall>beginner.overall*1.35,
+                "sparse chord chart cannot rival dense variable streams");
     Chart invalid = transformed;
     invalid.bpm = 0.0;
     ok &= Check(CalculateChartDifficulty(invalid).notes == 0,
@@ -333,6 +358,6 @@ int main() {
                 "new blank editor does not reuse previous cached score");
 
     if (!ok) return 1;
-    std::cout << "DIFFICULTY_V4_PASS physical key strain and recovery\n";
+    std::cout << "DIFFICULTY_V5_PASS physical key strain and recovery\n";
     return 0;
 }

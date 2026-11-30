@@ -417,7 +417,7 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
     const auto metric = [&](double core::ChartDifficulty::* field) {
         return rating ? Rating((*rating).*field) : std::string("--");
     };
-    SetText("difficulty-label",ui.modsOpen?"DIFFICULTY / APPLY ON CLOSE":ui.ratings.pending?"CALCULATING MODS / PREVIOUS RATING":summary=="NM"?"DIFFICULTY V4":"DIFFICULTY / "+summary);
+    SetText("difficulty-label",ui.modsOpen?"DIFFICULTY / APPLY ON CLOSE":ui.ratings.pending?"CALCULATING MODS / PREVIOUS RATING":summary=="NM"?"DIFFICULTY V5":"DIFFICULTY / "+summary);
     // Initial library-index telemetry is not a user-facing notification.
     SetText("notice", ui.notice.rfind("LIBRARY:", 0) == 0
         ? "" : ui.notice);

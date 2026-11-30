@@ -36,7 +36,7 @@ std::optional<double> CalculatePerformance(const PerformanceDifficulty& d,
     // Saturating short-chart confidence; no bonus for padding past 200 keys.
     const double length=std::min(1.0,std::sqrt(d.keyPresses/200.0));
     const double timing=HasMod(flags,PlayMod::Easy)?0.65:1.0;
-    return 12.0*std::pow(d.stars,2.2)*std::pow(accuracy,6.0)*
+    return 1.2*std::pow(d.stars,2.2)*std::pow(accuracy,6.0)*
         hitFraction*hitFraction*length*timing;
 }
 } // namespace locus::core
