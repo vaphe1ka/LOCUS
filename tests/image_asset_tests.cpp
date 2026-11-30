@@ -1,6 +1,9 @@
 #include "app/image_cover_geometry.h"
 #include "app/image_asset_file.h"
 #include "app/image_asset_decode.h"
+#include "app/image_asset_texture.h"
+#include <chrono>
+#include <thread>
 
 #include <cmath>
 #include <filesystem>
@@ -98,6 +101,25 @@ int main() {
     Image invalid{};
     check(!DecodeImageAssetFile(truncated, invalid, error),
           "truncated images cannot be decoded or imported");
+    // A JPEG SOF with an oversized width, and a truncated marker segment.
+    const unsigned char oversized[]={0xff,0xd8,0xff,0xc0,0,8,8,0,8,0x20,1,1,0xff,0xd9};
+    const std::string_view large(reinterpret_cast<const char*>(oversized),sizeof oversized);
+    check(!SupportedImageDimensions(large) && !SupportedImageDimensions(large.substr(0,7)),
+          "oversized/truncated JPEG dimensions are rejected before allocation");
+    ImageAssetTexture texture;
+    const auto first=directory/"missing.png";
+    check(texture.Sync(first,error) && texture.Pending(),"background starts asynchronously");
+    check(texture.Sync({},error) && !texture.Pending(),"clearing selection invalidates pending decode");
+    check(texture.Sync(truncated,error) && texture.Pending(),"newest request waits for the bounded worker");
+    const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+    while (texture.Pending() && std::chrono::steady_clock::now()<until) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        texture.Sync(truncated,error);
+    }
+    check(!texture.Pending() && !error.empty() && !texture.Ready(),
+          "latest invalid request publishes its error without GPU access");
+    check(texture.Sync({},error) && error.empty(),"clearing selection clears the error");
+    texture.Shutdown();
     std::filesystem::remove_all(directory, ec);
     if (ok) std::cout << "IMAGE_ASSET_PASS crop=1 paths=1 signatures=1\n";
     return ok ? 0 : 1;

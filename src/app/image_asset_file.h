@@ -38,6 +38,40 @@ inline std::string_view ImageAssetExtension(std::string_view bytes) noexcept {
     return {};
 }
 
+// Check the dimensions in the actual encoded buffer before invoking a
+// decoder. JPEG dimensions reside in a SOF marker, not necessarily in the
+// first 24 bytes. Stop at SOS; never scan compressed entropy-coded data.
+inline bool SupportedImageDimensions(std::string_view bytes) noexcept {
+    const auto byte=[&](std::size_t i) { return static_cast<unsigned char>(bytes[i]); };
+    const auto be16=[&](std::size_t i) { return (unsigned(byte(i))<<8)|byte(i+1); };
+    const auto valid=[](unsigned w,unsigned h) { return w && h && w<=8192 && h<=8192; };
+    const auto format=ImageAssetExtension(bytes);
+    if (format==".png") {
+        const auto be32=[&](std::size_t i) {
+            return (std::uint32_t(byte(i))<<24)|(std::uint32_t(byte(i+1))<<16)|
+                   (std::uint32_t(byte(i+2))<<8)|byte(i+3);
+        };
+        return valid(be32(16),be32(20));
+    }
+    if (format!=".jpg") return false;
+    std::size_t at=2;
+    while (at<bytes.size()) {
+        if (byte(at++)!=0xff) return false;
+        while (at<bytes.size() && byte(at)==0xff) ++at;
+        if (at==bytes.size()) return false;
+        const auto marker=byte(at++);
+        if (marker==0xda || marker==0xd9 || marker==0 || marker==0xd8) return false;
+        if (marker==1 || (marker>=0xd0 && marker<=0xd7)) continue;
+        if (bytes.size()-at<2) return false;
+        const auto length=be16(at);
+        if (length<2 || length>bytes.size()-at) return false;
+        if (marker>=0xc0 && marker<=0xcf && marker!=0xc4 && marker!=0xc8 && marker!=0xcc)
+            return length>=8 && valid(be16(at+5),be16(at+3));
+        at+=length;
+    }
+    return false;
+}
+
 inline bool ValidateImageAssetFile(const std::filesystem::path& path,
                                    std::string& error) {
     if (!SafeImageFilename(path.filename().u8string())) {

@@ -1,35 +1,59 @@
 #include "app/image_asset_texture.h"
 #include "app/image_asset_decode.h"
+#include <chrono>
+#include <utility>
 
 namespace locus::app {
+ImageAssetTexture::~ImageAssetTexture() { Shutdown(); }
+
+void ImageAssetTexture::ReleaseTexture() noexcept {
+    if (Ready() && IsWindowReady()) UnloadTexture(texture_);
+    texture_={};
+}
+
 bool ImageAssetTexture::Sync(const std::filesystem::path& imagePath,
                              std::string& error) {
-    if (imagePath == requested_) {
-        error = loadError_;
-        return loadError_.empty();
+    if (imagePath!=requested_) {
+        ++generation_;
+        requested_=imagePath;
+        pending_=!imagePath.empty();
+        loadError_.clear();
+        // Never show artwork belonging to a different chart.
+        ReleaseTexture();
     }
-    Shutdown();
-    requested_ = imagePath;
-    if (imagePath.empty()) {
-        error.clear();
-        return true;
+    if (reader_.valid() && reader_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+        std::unique_ptr<Decoded> decoded;
+        const bool current=readingGeneration_==generation_;
+        try { decoded=reader_.get(); }
+        catch (...) { if (current) loadError_="Background decoding worker failed."; }
+        if (current) {
+            pending_=false;
+            if (decoded && decoded->error.empty() && IsImageValid(decoded->image)) {
+                // All GPU work stays on the window thread.
+                if (IsWindowReady()) texture_=LoadTextureFromImage(decoded->image);
+                if (IsTextureValid(texture_)) SetTextureFilter(texture_,TEXTURE_FILTER_BILINEAR);
+                else { texture_={}; loadError_="Cannot upload background image to the GPU."; }
+            } else if (decoded) {
+                loadError_=decoded->error.empty()?"Cannot decode background image.":std::move(decoded->error);
+            }
+        }
+        // Obsolete decoded pixels are freed by their owning result.
     }
-    Image image{};
-    if (!DecodeImageAssetFile(imagePath, image, error)) {
-        loadError_ = error;
-        return false;
+    if (pending_ && !reader_.valid()) {
+        try {
+            readingGeneration_=generation_;
+            reader_=std::async(std::launch::async,[path=requested_] {
+                auto result=std::make_unique<Decoded>();
+                DecodeImageAssetFile(path,result->image,result->error);
+                return result;
+            });
+        } catch (...) {
+            pending_=false;
+            loadError_="Cannot start background decoding worker.";
+        }
     }
-    texture_ = LoadTextureFromImage(image);
-    UnloadImage(image);
-    if (!IsTextureValid(texture_)) {
-        texture_ = Texture2D{};
-        error = loadError_ = "Cannot upload background image to the GPU.";
-        return false;
-    }
-    SetTextureFilter(texture_, TEXTURE_FILTER_BILINEAR);
-    loadError_.clear();
-    error.clear();
-    return true;
+    error=loadError_;
+    return error.empty();
 }
 
 void ImageAssetTexture::DrawCover(int targetWidth, int targetHeight,
@@ -47,8 +71,10 @@ void ImageAssetTexture::DrawCover(int targetWidth, int targetHeight,
 }
 
 void ImageAssetTexture::Shutdown() {
-    if (Ready() && IsWindowReady()) UnloadTexture(texture_);
-    texture_ = Texture2D{};
+    ++generation_;
+    pending_=false;
+    if (reader_.valid()) { try { (void)reader_.get(); } catch (...) {} }
+    ReleaseTexture();
     requested_.clear();
     loadError_.clear();
 }

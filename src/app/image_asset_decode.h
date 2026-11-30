@@ -41,6 +41,13 @@ inline bool DecodeImageAssetFile(const std::filesystem::path& path,
                    [](unsigned char c) {
                        return static_cast<char>(std::tolower(c));
                    });
+    const std::string_view encoded(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+    const auto format=ImageAssetExtension(encoded);
+    if (!SupportedImageDimensions(encoded) ||
+        (extension==".png"?format!=".png":format!=".jpg")) {
+        error="Invalid or oversized encoded image dimensions.";
+        return false;
+    }
     image = LoadImageFromMemory(extension.c_str(), bytes.data(),
                                 static_cast<int>(bytes.size()));
     if (!IsImageValid(image)) {
