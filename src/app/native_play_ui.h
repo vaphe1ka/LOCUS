@@ -65,6 +65,7 @@ private:
     bool lastHistoryMatches_=false, lastHistoryLoading_=false;
     const LibraryTreeCache* lastTreeCache_ = nullptr; // identity only
     std::uint64_t lastTreeGeneration_ = 0;
+    std::shared_ptr<const BestChartRanks> lastBestRanks_;
     std::vector<float> treeOffsets_;
     std::size_t treeFirst_ = static_cast<std::size_t>(-1);
     std::size_t treeEnd_ = static_cast<std::size_t>(-1);

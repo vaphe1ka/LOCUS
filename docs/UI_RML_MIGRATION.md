@@ -227,3 +227,10 @@ Flat rows include song and difficulty names, and navigation follows that order.
 The same published matrix drives every chart row, the selected summary,
 global difficulty sorting and inclusive bounds. Failed ratings are unknown,
 not silently replaced with base values; unknowns sort last.
+
+Chart rows reserve a grade slot immediately before the difficulty stars in
+both grouped and flat views. The owner-scoped profile scan publishes a shared
+compact best-grade index, including unrated completed runs, keyed by stable
+chart identity and current gameplay revision/judgement rules. Best grade is
+independent of PP, rate and selected mods. Unplayed charts leave the slot
+empty; publication updates existing virtual rows without rebuilding them.

@@ -140,3 +140,6 @@ input.range sliderbar, input[type="range"] sliderbar { background-color:#b5a4f3;
 
 
 #library-rating-status { display:block; font-size:10dp; color:#a2d8ee; margin:0 12dp 4dp; flex-shrink:0; }
+
+.row-best-rank { display:block; flex:0 0 25dp; text-align:center; font-size:14dp; font-weight:750; margin-left:5dp; }
+.row-rating { flex-shrink:0; }

@@ -82,6 +82,26 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         auto* hard = ChartRow(tree,1,1);
         ok &= Check(easy && hard && hard->IsClassSet("active"),
                     "installed selected chart has an active real DOM row");
+        auto grades=std::make_shared<BestChartRanks>();
+        RunResult gradeRun;
+        gradeRun.id=std::string(32,'a');
+        gradeRun.playerId=std::string(32,'b');
+        gradeRun.songSetId=library.Songs()[0].id;
+        gradeRun.difficultyId=library.Songs()[0].charts[0].metadata.difficultyId;
+        gradeRun.gameplayRevision=library.Songs()[0].charts[0].gameplayRevision;
+        gradeRun.songTitle="Song"; gradeRun.chartTitle="Easy";
+        gradeRun.completedAtMs=1000;
+        gradeRun.grades={8,0,0,2}; gradeRun.notesJudged=10;
+        gradeRun.accuracyPercent=80.0;
+        grades->Record(gradeRun);
+        selection.bestRanks=grades;
+        presenter.Sync(); context->Update();
+        ok &= Check(easy && hard && easy==ChartRow(tree,1,0) &&
+                    easy->GetNumChildren()==4 && easy->GetChild(2)->GetInnerRML()=="B" &&
+                    easy->GetChild(2)->IsClassSet("rank-B") &&
+                    easy->GetChild(2)->GetAbsoluteLeft()<easy->GetChild(3)->GetAbsoluteLeft() &&
+                    hard->GetChild(2)->GetInnerRML().empty(),
+                    "best local grade appears left of stars without replacing chart rows");
         if (easy) easy->Click();
         const auto* originalEasy = easy;
         const auto* originalHard = hard;
@@ -170,10 +190,10 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         auto* otherRow=ChartRow(tree,1,1);
         std::ostringstream otherStars;
         if (otherRating) otherStars<<"★ "<<std::fixed<<std::setprecision(1)<<otherRating->overall;
-        ok &= Check(otherRating && otherRow && otherRow->GetChild(2)->GetInnerRML()==otherStars.str(),
+        ok &= Check(otherRating && otherRow && otherRow->GetChild(3)->GetInnerRML()==otherStars.str(),
                     "nonselected row shows modified catalog difficulty");
         ok &= Check(expectedRating && modRating && summaryRating && moddedRow &&
-                    moddedRow->GetChild(2)->GetInnerRML()==expectedStars.str() &&
+                    moddedRow->GetChild(3)->GetInnerRML()==expectedStars.str() &&
                     summaryRating->GetInnerRML()==expectedStars.str() &&
                     modRating->GetInnerRML()==expectedStars.str(),
                     "selected row, summary and mods use the exact worker-calculated rating");

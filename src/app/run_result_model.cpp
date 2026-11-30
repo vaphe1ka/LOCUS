@@ -147,16 +147,33 @@ void SortRunHistory(std::vector<RunResult>& results) {
     results.swap(sorted);
 }
 
+void BestChartRanks::Record(const RunResult& run) {
+    if (run.judgementVersion!=core::kJudgementRulesVersion ||
+        !ValidRunResult(run)) return;
+    const auto rank=core::RankForAccuracy(run.grades.AccuracyPercent(),run.notesJudged);
+    if (rank==core::ResultRank::None) return;
+    auto& best=ranks_[{run.songSetId,run.difficultyId,run.gameplayRevision}];
+    best=std::max(best,rank);
+}
+
+core::ResultRank BestChartRanks::Find(std::string_view set,std::string_view chart,
+                                    std::string_view revision) const {
+    const auto it=ranks_.find(KeyView{set,chart,revision});
+    return it==ranks_.end()?core::ResultRank::None:it->second;
+}
+
 PlayerProfileSnapshot ProjectPlayerProfile(
     const std::string& playerId,const std::vector<RunResult>& results) {
     PlayerProfileSnapshot snapshot;
     auto& summary=snapshot.summary;
     if (!core::ValidDifficultyId(playerId)) return snapshot;
+    auto ranks=std::make_shared<BestChartRanks>();
     // Equal projection inputs with the same attempt ID count once.
     // Conflicting duplicates cannot make aggregation order-dependent.
     const auto sameProjection=[](const RunResult& a,const RunResult& b) {
         return a.songSetId==b.songSetId && a.difficultyId==b.difficultyId &&
-            a.gameplayRevision==b.gameplayRevision && a.notesJudged==b.notesJudged &&
+            a.gameplayRevision==b.gameplayRevision && a.judgementVersion==b.judgementVersion &&
+            a.notesJudged==b.notesJudged &&
             a.songTitle==b.songTitle && a.chartTitle==b.chartTitle &&
             a.completedAtMs==b.completedAtMs && a.practiceRate==b.practiceRate &&
             a.modFlags==b.modFlags && a.modSeed==b.modSeed &&
@@ -181,6 +198,7 @@ PlayerProfileSnapshot ProjectPlayerProfile(
         if (!entry.second) continue;
         const auto& r=*entry.second;
         ++summary.playCount;
+        ranks->Record(r);
         keys+=r.notesJudged;
         accuracySum+=r.grades.AccuracyPercent()*r.notesJudged;
         if (const auto pp=RunPerformance(r)) {
@@ -203,6 +221,7 @@ PlayerProfileSnapshot ProjectPlayerProfile(
         snapshot.bestScores.push_back({*value.run,value.pp,weighted});
         weight*=0.95;
     }
+    snapshot.bestRanks=std::move(ranks);
     return snapshot;
 }
 

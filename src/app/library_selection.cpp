@@ -1,5 +1,6 @@
 #include "app/library_selection.h"
 #include "core/unicode_search.h"
+#include "core/chart_revision.h"
 
 #include <algorithm>
 #include <chrono>
@@ -364,6 +365,26 @@ void SongSelectUi::ToggleMod(core::PlayMod mod) noexcept {
     mods.Toggle(mod);
     if (mod==core::PlayMod::Random && core::HasMod(mods.flags,mod))
         mods.randomSeed=static_cast<std::uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+}
+
+core::ResultRank SongSelectUi::BestRank(const SongLibrary& library,int song,int chart) const {
+    if (!bestRanks || song<0 || chart<0) return core::ResultRank::None;
+    if (song==0) return chart==0?bestRanks->Find("builtin-demo",
+        "00000000000000000000000000000001",DemoGameplayRevision()):core::ResultRank::None;
+    if (static_cast<std::size_t>(song)>library.Songs().size()) return core::ResultRank::None;
+    const auto& set=library.Songs()[static_cast<std::size_t>(song-1)];
+    if (static_cast<std::size_t>(chart)>=set.charts.size()) return core::ResultRank::None;
+    const auto& difficulty=set.charts[static_cast<std::size_t>(chart)];
+    return bestRanks->Find(set.id,difficulty.metadata.difficultyId,difficulty.gameplayRevision);
+}
+
+const std::string& DemoGameplayRevision() {
+    static const auto revision=[] {
+        core::LoadedChart chart;
+        chart.route=core::MakeDemoChart();
+        return core::ChartGameplayRevision(chart);
+    }();
+    return revision;
 }
 
 const core::ChartDifficulty& DemoChartDifficulty() {

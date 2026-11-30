@@ -53,6 +53,9 @@ std::string BoundText(const std::optional<double>& value) {
     stream<<std::setprecision(9)<<*value;
     return stream.str();
 }
+const char* RankClass(core::ResultRank rank) noexcept {
+    return rank==core::ResultRank::None?"none":core::ResultRankName(rank);
+}
 std::string StarText(double value) { return "\xE2\x98\x85 "+Rating(value); }
 
 // Tree rows have two heights (42/45dp plus a 6dp gap). Use the
@@ -80,6 +83,7 @@ void NativePlayUi::Attach(Rml::ElementDocument* document) noexcept {
     lastDensity_ = 1.0f;
     lastTreeCache_ = nullptr;
     lastTreeGeneration_ = 0;
+    lastBestRanks_.reset();
     lastSummaryKey_.reset();
     lastNotice_.clear();
     lastFilter_.reset();
@@ -491,8 +495,14 @@ void NativePlayUi::RebuildRows(const SongLibrary& library, SongSelectUi& ui) {
                   << (item.song == ui.selectedSong ? " expanded" : "")
                   << "'></span>";
         html << "<span class='row-label'>" << EscapeRml(name) << "</span>";
-        if (isChart) html << "<span class='row-rating'>"
-                          << ChartStarText(library,ui,item.song,item.chart) << "</span>";
+        if (isChart) {
+            const auto rank=ui.BestRank(library,item.song,item.chart);
+            html << "<span class='row-best-rank rank-" << RankClass(rank)
+                 << "' title='Best local grade on this chart revision'>"
+                 << (rank==core::ResultRank::None?"":core::ResultRankName(rank))
+                 << "</span><span class='row-rating'>"
+                 << ChartStarText(library,ui,item.song,item.chart) << "</span>";
+        }
         else {
             const std::size_t count=ui.treeCache.matchedCounts[static_cast<std::size_t>(item.song)];
             html << "<span class='row-count'>" << count << "</span>";
@@ -524,8 +534,13 @@ void NativePlayUi::SyncTreeSelection(const SongLibrary& library,const SongSelect
         const int chart=row->GetAttribute<int>("data-chart",-1);
         const bool active=chart>=0 && song==ui.selectedSong && chart==ui.selectedChart;
         if (row->IsClassSet("active") != active) row->SetClass("active",active);
-        if (song>=0 && chart>=0 && row->GetNumChildren()==3) {
-            UpdateRmlText(row->GetChild(2),ChartStarText(library,ui,song,chart));
+        if (song>=0 && chart>=0 && row->GetNumChildren()==4) {
+            auto* grade=row->GetChild(2);
+            const auto rank=ui.BestRank(library,song,chart);
+            const auto classes=std::string("row-best-rank rank-")+RankClass(rank);
+            if (grade->GetClassNames()!=classes) grade->SetClassNames(classes);
+            UpdateRmlText(grade,rank==core::ResultRank::None?"":core::ResultRankName(rank));
+            UpdateRmlText(row->GetChild(3),ChartStarText(library,ui,song,chart));
         }
     }
 }
@@ -626,10 +641,12 @@ void NativePlayUi::Rebuild(const SongLibrary& library, SongSelectUi& ui) {
         lastSummaryKey_=summary;
         lastNotice_=ui.notice;
     }
+    const bool ranksChanged=lastBestRanks_!=ui.bestRanks;
+    lastBestRanks_=ui.bestRanks;
     const auto window=TreeViewport(treeOffsets_,scroll,lastDensity_);
     if (window.first!=treeFirst_ || window.end!=treeEnd_)
         RebuildRows(library,ui);
-    else if (selectionChanged || summaryChanged)
+    else if (selectionChanged || summaryChanged || ranksChanged)
         SyncTreeSelection(library,ui);
     const bool historyMatches=hasSelection && ui.HistoryMatchesSelection(library);
     if (!lastResultsRevision_ || *lastResultsRevision_!=ui.resultsRevision ||

@@ -112,6 +112,8 @@ struct SongSelectUi {
     std::string search;
     LibraryFilter filter;
     LibraryRatings ratings;
+    std::shared_ptr<const BestChartRanks> bestRanks;
+    core::ResultRank BestRank(const SongLibrary& library,int song,int chart) const;
     mutable LibrarySearchCache searchCache;
     mutable LibraryTreeCache treeCache;
     RunKey resultKey;
@@ -144,6 +146,7 @@ struct SongSelectUi {
 
 // Immutable, unmodified built-in chart rating shared by summary and rows.
 const core::ChartDifficulty& DemoChartDifficulty();
+const std::string& DemoGameplayRevision();
 
 // Borrowed until the next structural projection change. Copy an individual
 // row before changing selection/search/catalog, never keep a row reference.

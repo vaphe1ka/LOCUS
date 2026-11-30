@@ -5,6 +5,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <map>
+#include <memory>
+#include <string_view>
+#include <tuple>
 #include <string>
 
 namespace locus::app {
@@ -111,9 +115,28 @@ struct PlayerBestScore {
     double pp=0.0;
     double weightedPp=0.0;
 };
+// Best completion grade is independent of PP and selected rate/mods.
+// Key includes the authored gameplay revision so an edited chart never
+// inherits the grade of different notes. Transparent lookup allocates nothing.
+class BestChartRanks {
+public:
+    void Record(const RunResult& run);
+    core::ResultRank Find(std::string_view set,std::string_view chart,
+                          std::string_view revision) const;
+private:
+    using Key=std::tuple<std::string,std::string,std::string>;
+    using KeyView=std::tuple<std::string_view,std::string_view,std::string_view>;
+    struct Less {
+        using is_transparent=void;
+        bool operator()(const KeyView& a,const KeyView& b) const noexcept { return a<b; }
+    };
+    std::map<Key,core::ResultRank,Less> ranks_;
+};
+
 struct PlayerProfileSnapshot {
     PlayerPerformanceSummary summary;
     std::vector<PlayerBestScore> bestScores;
+    std::shared_ptr<const BestChartRanks> bestRanks;
 };
 PlayerProfileSnapshot ProjectPlayerProfile(
     const std::string& playerId,const std::vector<RunResult>& results);

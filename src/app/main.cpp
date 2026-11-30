@@ -415,8 +415,9 @@ int main(int argc, char** argv) try {
         if (editorSet.PollImport()) libraryRefresh.Request(library,menuStatus);
         if(state.screen==Screen::Editor||editorPublication.Active())editorPublication.Tick(onlineAccount.get());
         if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled());
-        if (state.screen==Screen::Home || state.screen==Screen::Profile)
+        if (state.screen==Screen::Home || state.screen==Screen::Profile || state.screen==Screen::SongSelect)
             playerSummary.Update(homeUi.profile);
+        libraryUi.bestRanks=homeUi.profile.snapshot.bestRanks;
         locus::app::OnlineResultPresentation onlineResult;
         if (onlineRun && state.screen==Screen::Results)
             onlineResult=onlineRun.Result(judge.Failed());
@@ -459,10 +460,7 @@ int main(int argc, char** argv) try {
                 cachedLibraryRevision = library.Revision();
                 selectedGameplayRevision.clear();
                 if (!key.Empty() && libraryUi.selectedSong == 0) {
-                    locus::core::LoadedChart demoSnapshot;
-                    demoSnapshot.route = demo;
-                    selectedGameplayRevision =
-                        locus::core::ChartGameplayRevision(demoSnapshot);
+                    selectedGameplayRevision=locus::app::DemoGameplayRevision();
                 } else if (!key.Empty()) {
                     if (const auto* picked=libraryUi.Selected(library))
                         selectedGameplayRevision=picked->gameplayRevision;

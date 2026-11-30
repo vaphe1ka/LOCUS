@@ -56,6 +56,29 @@ int main() {
         if (history[i].id!=std::string(32,expected[i])) {
             std::cerr<<"Score history ordering mismatch\n"; return 1;
         }
+    {
+        auto old=unrated;
+        old.id=std::string(32,'8');
+        old.gameplayRevision=std::string(32,'a');
+        auto obsolete=unrated;
+        obsolete.id=std::string(32,'9');
+        obsolete.judgementVersion=core::kJudgementRulesVersion+1;
+        auto foreign=unrated;
+        foreign.id=std::string(32,'a');
+        foreign.playerId=std::string(32,'d');
+        auto b=make('b',-1,{8,0,0,2},100);
+        auto profile=app::ProjectPlayerProfile(result->playerId,{best,b,old,obsolete,foreign});
+        if (!profile.bestRanks ||
+            profile.bestRanks->Find(best.songSetId,best.difficultyId,best.gameplayRevision)!=core::ResultRank::S ||
+            profile.bestRanks->Find(old.songSetId,old.difficultyId,old.gameplayRevision)!=core::ResultRank::SS ||
+            profile.bestRanks->Find(best.songSetId,best.difficultyId,"unknown")!=core::ResultRank::None) {
+            std::cerr<<"Best grade projection mixed owners, revisions or judgement versions\n"; return 1;
+        }
+        profile=app::ProjectPlayerProfile(result->playerId,{best,unrated});
+        if (profile.bestRanks->Find(best.songSetId,best.difficultyId,best.gameplayRevision)!=core::ResultRank::SS) {
+            std::cerr<<"Unrated higher grade must beat rated lower grade\n"; return 1;
+        }
+    }
     context.spectator=true;
     if (app::BuildCompletedRun(context,error) || !error.empty()) return 1;
     context.spectator=false;
