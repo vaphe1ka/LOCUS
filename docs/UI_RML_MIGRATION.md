@@ -162,3 +162,7 @@ routing in five viewport sizes (including portrait and high DPI).
 Song Setup status/feedback is now native text with RmlUi clipping and error
 styling, not an estimated-character-count raylib label. The editor layout
 snapshot contains only actual custom canvas regions.
+
+The PLAY speed rows keep Daycore beside the HT slider and Nightcore beside
+DT. The pitch variants share the same fixed rate preferences; the native
+presenter regression checks their row geometry and real pointer activation.

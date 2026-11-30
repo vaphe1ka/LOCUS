@@ -1,5 +1,6 @@
 #include "app/native_play_ui.h"
 #include "app/rml_native_files.h"
+#include "app/ui_scale.h"
 #include "rml_test_support.h"
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
@@ -98,11 +99,48 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         selection.modsOpen=true;
         auto* nc=document->GetElementById("mod-nightcore");
         auto* dc=document->GetElementById("mod-daycore");
-        if(nc) nc->Click();
+        auto* ht=document->GetElementById("mod-ht");
+        auto* dt=document->GetElementById("mod-dt");
+        auto* htRate=document->GetElementById("ht-rate");
+        auto* dtRate=document->GetElementById("dt-rate");
+        auto* content=document->GetElementById("mods-content");
+        presenter.Sync();
+        const auto fitsRow = [&](Rml::Element* rate, Rml::Element* slider,
+                                 Rml::Element* pitch) {
+            return rate && slider && pitch && content &&
+                rate->GetParentNode()==pitch->GetParentNode() &&
+                slider->GetParentNode()==pitch->GetParentNode() &&
+                slider->GetOffsetWidth()>0 &&
+                slider->GetAbsoluteLeft()>=rate->GetAbsoluteLeft()+rate->GetOffsetWidth()-1 &&
+                pitch->GetAbsoluteLeft()>=slider->GetAbsoluteLeft()+slider->GetOffsetWidth()-1 &&
+                pitch->GetAbsoluteLeft()+pitch->GetOffsetWidth()<=
+                    content->GetAbsoluteLeft()+content->GetOffsetWidth()+1;
+        };
+        for (const auto dimensions : {Rml::Vector2i{1536,960},Rml::Vector2i{800,450},
+                                      Rml::Vector2i{900,1200}}) {
+            context->SetDimensions(dimensions);
+            context->SetDensityIndependentPixelRatio(
+                locus::app::NativeUiDensity(dimensions.x,dimensions.y,1.0f));
+            context->Update();
+            ok &= Check(fitsRow(ht,htRate,dc) && fitsRow(dt,dtRate,nc),
+                        "DC/NC fit to the right of their respective speed sliders");
+        }
+        context->SetDimensions({1536,960});
+        context->SetDensityIndependentPixelRatio(1.6f);
+        context->Update();
+        const auto click = [&](Rml::Element* element) {
+            if (!element) return;
+            context->ProcessMouseMove(
+                static_cast<int>(element->GetAbsoluteLeft()+element->GetOffsetWidth()/2),
+                static_cast<int>(element->GetAbsoluteTop()+element->GetOffsetHeight()/2),0);
+            context->ProcessMouseButtonDown(0,0);
+            context->ProcessMouseButtonUp(0,0);
+        };
+        click(nc);
         ok &= Check(nc && selection.mods.RatePercent()==125 &&
             selection.mods.PitchFollowsRate(125) && selection.mods.flags==0,
             "NC activates DT with local pitch variant only");
-        if(dc) dc->Click();
+        click(dc);
         ok &= Check(dc && selection.mods.RatePercent()==75 &&
             selection.mods.PitchFollowsRate(75) && selection.mods.flags==0,
             "DC activates HT with local pitch variant only");

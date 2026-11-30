@@ -111,16 +111,15 @@
 }
 .result .result-mod { left:44%; right:28%; text-align:center; font-size:10dp; color:#c1b3ea; overflow:hidden; white-space:nowrap; }
 #mods-overlay { display:none; position:absolute; left:0; top:0; width:100%; height:100%; background-color:#090b15e8; align-items:center; justify-content:center; }
-#mods-panel { display:flex; flex-direction:column; width:70%; max-width:560dp; height:90%; max-height:510dp; padding:10dp 15dp; gap:5dp; }
+#mods-panel { display:flex; flex-direction:column; width:90%; max-width:560dp; height:90%; max-height:510dp; padding:10dp 15dp; gap:5dp; }
 .mods-heading { display:flex; flex-direction:row; justify-content:space-between; align-items:center; color:#d0c7fa; font-size:15dp; font-weight:750; flex-shrink:0; }
 .mods-heading button { width:90dp; height:30dp; }
 #mods-content { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:5dp; }
 .mods-row, .rate-row { display:flex; flex-direction:row; align-items:center; gap:8dp; flex-shrink:0; }
 .mods-row button { flex:1; height:32dp; font-size:12dp; }
-.rate-row button { flex:0 0 125dp; height:32dp; font-size:12dp; }
-.rate-row input { flex:1; min-width:0; height:30dp; }
-.rate-row span { font-size:12dp; }
-#mod-ht-label, #mod-dt-label { width:46dp; text-align:right; color:#a2d8ee; }
+.rate-row button { flex:0 0 112dp; min-width:0; height:32dp; font-size:12dp; padding:4dp; }
+.rate-row input { flex:1; width:0; min-width:0; height:30dp; }
+#mod-ht-label, #mod-dt-label { display:block; flex:0 0 46dp; font-size:12dp; text-align:right; color:#a2d8ee; }
 #mods-panel button.selected { background-color:#6c579a; border:1dp #d5c5ff; }
 #mods-button.selected { border:1dp #d5c5ff; background-color:#6c579a; }
 input.range slidertrack, input[type="range"] slidertrack { background-color:#40465f; height:5dp; }
