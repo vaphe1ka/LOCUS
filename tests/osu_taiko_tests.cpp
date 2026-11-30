@@ -2,6 +2,7 @@
 #include "core/taiko_patterns.h"
 #include "core/taiko_motif_index.h"
 #include "core/taiko_audio_context.h"
+#include "core/taiko_composition.h"
 #include "core/taiko_playability.h"
 #include "core/input_strain_primitives.h"
 #include <algorithm>
@@ -83,6 +84,28 @@ void Playability() {
     const auto spaced=Convert(map);
     Check(chords(spaced)>chords(dense));
     Check(spaced==Convert(map));
+}
+
+void CompositionCandidates() {
+    using taiko::CompositionCuts;
+    auto flat=[](std::size_t){return 0.;};
+    Check(CompositionCuts(5,flat)==(std::array<std::size_t,2>{0,0}));
+    Check(CompositionCuts(6,flat)==(std::array<std::size_t,2>{3,0}));
+    Check(CompositionCuts(12,flat)==(std::array<std::size_t,2>{6,0}));
+    Check(CompositionCuts(12,[](std::size_t i){return i==4 ? 2. : 0.;})==
+          (std::array<std::size_t,2>{4,6}));
+    TaikoBeatmap map;
+    map.timing={{0,800,100,4}};
+    // Repeated multi-voice opening, slower doublets and a stream in each bar.
+    for (int bar=0;bar<8;++bar) {
+        const int offsets[]={0,100,200,300,500,700,1000,1100,1200,1300,1400,1500};
+        for (int j=0;j<12;++j)
+            map.notes.push_back({bar*3200+offsets[j],j<4 && j%2!=0,j==7});
+    }
+    const auto converted=Convert(map);
+    Check(converted==Convert(map));
+    for (std::size_t i=0;i<converted.size();++i)
+        if (!map.notes[i].strong) Check(!IsDiagonal(converted[i]));
 }
 
 void LocalPulse() {
@@ -290,6 +313,7 @@ int main() {
     MotifVariations();
     AudioRhythmAlignment();
     LocalPulse();
+    CompositionCandidates();
     Playability();
     const std::string header="osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:鬼\n";
     const std::string map=header+

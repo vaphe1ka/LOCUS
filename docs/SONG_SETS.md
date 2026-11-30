@@ -207,7 +207,14 @@ press **S** (style), **G** (grid), **R** (motif repeats), then **Y** to import.
   gameplay limits. A shared comfort weight of 1.20 scales physical and reading
   costs relative to musical rewards throughout candidate and orientation search.
   Reading does not affect stars. The physical-key tally
-  spans the entire chart.
+  spans the entire chart. Musical also considers two-part compositions for
+  new motifs of at least six hits. Candidate split locations are ranked by
+  local rhythmic fit, with a central alternative. Each part can use its own
+  gesture and orientation. A bounded prefix search carries physical/reading
+  history into the second part; both compete with unsplit and inherited
+  shapes under the same note objective, including guide and balance costs.
+  A small composition cost discourages needless changes. The combined
+  skeleton is retained as the motif, not two independently rotated motifs.
 - **Flow** uses the same motif analysis, favours alternating streams and
   uses only source strong-hit evidence for optional diagonals. It needs no audio analysis.
 - **Classic** uses the original cycle NE, W, SE, N, SW, E, NW, S. Off-grid hits
