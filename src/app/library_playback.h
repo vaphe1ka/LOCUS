@@ -3,11 +3,15 @@
 #include "app/song_library.h"
 
 #include <string>
+#include <future>
+#include <memory>
+#include <optional>
 
 namespace locus::app::online { class PreparedRevision; }
 namespace locus::core { class TurnJudge; struct ReplayTrace; }
 namespace locus::app {
 class LocalMusic;
+struct EncodedMusicSource;
 class ChartPlayback;
 class GameSession;
 struct RunResult;
@@ -47,6 +51,34 @@ bool ActivateLibraryDifficulty(const LibraryChart& selected,
                                const LibraryPlaybackContext& context,
                                double now, std::string& error,
                                const ReplayLaunchValidation* replay = nullptr);
+
+// Local play preparation owns only a compact index record, one chart and
+// immutable encoded bytes. Never borrows the live catalog on a worker.
+class AsyncLibraryPlay {
+public:
+    enum class State { Idle, Pending, Activated, Failed };
+    ~AsyncLibraryPlay() { Cancel(); }
+    bool Request(const LibraryChart& selected,std::uint64_t revision,
+                 const LibraryPlaybackContext& context,std::string& error);
+    State Poll(const LibraryChart* selected,std::uint64_t revision,
+               const LibraryPlaybackContext& context,double now,std::string& error);
+    void Cancel() noexcept;
+private:
+    struct RequestData {
+        LibraryChart chart;
+        std::uint64_t revision=0;
+        std::shared_ptr<const EncodedMusicSource> audio;
+    };
+    struct Outcome {
+        core::LoadedChart chart;
+        std::shared_ptr<const EncodedMusicSource> audio;
+        std::string error;
+    };
+    std::optional<RequestData> desired_;
+    std::shared_ptr<std::atomic<bool>> cancel_;
+    std::future<Outcome> worker_;
+    bool Matches(const LibraryChart* selected,std::uint64_t revision) const;
+};
 
 // Use only with an owned prepared revision lease. Caller retains the lease
 // until all consumers release it and separately authorizes server attempts.

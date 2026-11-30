@@ -11,6 +11,7 @@
 namespace locus::app {
 
 class EditorFileActions;
+class AsyncLibraryPlay;
 
 // Pure selection decision: no renderer, audio device or file picker.
 enum class LibraryLaunchKind {
@@ -64,7 +65,8 @@ struct LibraryLaunchContext {
     std::string& error;
 };
 bool LaunchLibrarySelection(const LibraryLaunchContext& context,
-                            const MenuEvents& event, double now);
+                            const MenuEvents& event, double now,
+                            AsyncLibraryPlay& preparation);
 
 struct ReplayLaunchInfo {
     std::filesystem::path chart;

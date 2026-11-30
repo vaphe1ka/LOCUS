@@ -12,9 +12,13 @@
 namespace locus::app {
 
 bool LaunchLibrarySelection(const LibraryLaunchContext& ctx,
-                            const MenuEvents& event, double now) {
+                            const MenuEvents& event, double now,
+                            AsyncLibraryPlay& preparation) {
+    (void)now;
     const LibraryLaunchIntent intent =
         ChooseLibraryLaunch(event, ctx.library, ctx.ui);
+    if (intent.kind!=LibraryLaunchKind::None && intent.kind!=LibraryLaunchKind::PlayChart)
+        preparation.Cancel();
     switch (intent.kind) {
         case LibraryLaunchKind::None:
             return false;
@@ -73,14 +77,10 @@ bool LaunchLibrarySelection(const LibraryLaunchContext& ctx,
                 ctx.session.chartPlayback, ctx.session.judge,
                 ctx.session.gameSession, ctx.session.customChart
             };
-            if (!ActivateLibraryDifficulty(selected, playback, now,
-                                           ctx.error)) {
+            if (!preparation.Request(selected,ctx.library.Revision(),playback,ctx.error))
                 ctx.ui.notice = "PLAY FAILED: " + ctx.error;
-                return false;
-            }
-            ctx.session.gameSession.SetMods(ctx.ui.mods);
-            ctx.app.screen = Screen::Play;
-            return true;
+            else ctx.ui.notice = "PREPARING CHART...";
+            return false;
         }
     }
     return false;

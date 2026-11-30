@@ -19,6 +19,7 @@
 #include <chrono>
 #include <fstream>
 #include <string>
+#include <thread>
 
 using namespace locus;
 
@@ -219,6 +220,29 @@ int main() {
     onlineSession.SetTestOrigin({0.0,0});
     const app::LibraryPlaybackContext onlineContext{
         onlineSong,onlinePath,onlineActive,onlineTitle,onlinePlayback,onlineJudge,onlineSession,onlineCustom};
+    {
+        app::AsyncLibraryPlay loader;
+        ok &= Check(loader.Request(difficulty,1,onlineContext,error) &&
+            loader.Poll(&difficulty,1,onlineContext,0.0,error)==app::AsyncLibraryPlay::State::Pending,
+            "launch stages disk work without replacing the live chart");
+        loader.Cancel();
+        ok &= Check(loader.Poll(nullptr,1,onlineContext,0.0,error)==app::AsyncLibraryPlay::State::Idle &&
+            onlineTitle=="previous","cancel does not commit a prepared launch");
+        ok &= Check(loader.Request(difficulty,2,onlineContext,error),"latest request accepted");
+        auto state=app::AsyncLibraryPlay::State::Pending;
+        const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while (state==app::AsyncLibraryPlay::State::Pending &&
+               std::chrono::steady_clock::now()<until) {
+            state=loader.Poll(&difficulty,2,onlineContext,0.0,error);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        ok &= Check(state==app::AsyncLibraryPlay::State::Activated &&
+            onlineTitle=="Selected difficulty" && onlineSong.EncodedSource()==previousSource,
+            "latest prepared chart commits using the already decoded audio");
+        // Restore the previous test context for the independent online checks.
+        onlineTitle="previous"; onlineCustom=false;
+        onlineSession.SetTestOrigin({0.0,0});
+    }
     backend.duration=3.010;
     ok &= Check(!app::ActivateOnlineDifficulty(*lease,onlineContext,1.0,error)&&
         onlinePath==audio.wstring()&&onlineTitle=="previous"&&onlineSession.IsEditorTest()&&

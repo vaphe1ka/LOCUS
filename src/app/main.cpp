@@ -304,6 +304,7 @@ int main(int argc, char** argv) try {
         library, libraryUi, editorFiles, transitions, loadedAudioPath,
         state, musicError
     };
+    locus::app::AsyncLibraryPlay libraryPlay;
     locus::app::PlayPresentation presentation;
     locus::app::PathRibbonWorkspace ribbonWorkspace;
     locus::app::PlayScreenActions playActions{
@@ -815,9 +816,33 @@ int main(int argc, char** argv) try {
                 menuStatus = libraryUi.notice;
             }
             loadedNewChart = locus::app::LaunchLibrarySelection(
-                libraryLaunch, menuEvents, now);
+                libraryLaunch, menuEvents, now,libraryPlay);
             if (state.screen == Screen::Editor)
                 editorUi.tab = locus::app::EditorTab::Set;
+        }
+
+        // Poll only while the requested chart is still the visible selection.
+        // Modal/navigation/revision changes cancel the pending launch.
+        {
+            const bool canLaunch=state.screen==Screen::SongSelect && !anyModal &&
+                !libraryUi.modsOpen && libraryUi.HasFilteredSelection(library);
+            const locus::app::LibraryPlaybackContext playback{
+                localSong,loadedAudioPath,activeChart,chartTitle,chartPlayback,judge,gameSession,customChart};
+            const auto result=libraryPlay.Poll(canLaunch?libraryUi.Selected(library):nullptr,
+                library.Revision(),playback,now,musicError);
+            if (result==locus::app::AsyncLibraryPlay::State::Activated) {
+                gameSession.SetMods(libraryUi.mods);
+                loadedNewChart=true;
+                state.screen=Screen::Play;
+                libraryUi.notice.clear();
+                now=MonotonicSeconds();
+                input=FrameInput{};
+            } else if (result==locus::app::AsyncLibraryPlay::State::Failed) {
+                libraryUi.notice="PLAY FAILED: "+musicError;
+            } else if (result==locus::app::AsyncLibraryPlay::State::Idle &&
+                       libraryUi.notice=="PREPARING CHART...") {
+                libraryUi.notice.clear();
+            }
         }
 
         // Menu listening never borrows the chart's scored stream. A change

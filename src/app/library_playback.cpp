@@ -10,6 +10,8 @@
 #include "core/judgement.h"
 
 #include <utility>
+#include <chrono>
+#include <exception>
 
 namespace locus::app {
 namespace {
@@ -94,6 +96,89 @@ bool ActivateLibraryDifficulty(const LibraryChart& selected,
     CommitDifficulty(std::move(prepared),audioPath,loadAudio?&replacement:nullptr,context,now);
     error.clear();
     return true;
+}
+
+bool AsyncLibraryPlay::Matches(const LibraryChart* selected,std::uint64_t revision) const {
+    return desired_ && selected && desired_->revision==revision &&
+        selected->file==desired_->chart.file &&
+        selected->gameplayRevision==desired_->chart.gameplayRevision;
+}
+
+void AsyncLibraryPlay::Cancel() noexcept {
+    desired_.reset();
+    if (cancel_) cancel_->store(true,std::memory_order_relaxed);
+}
+
+bool AsyncLibraryPlay::Request(const LibraryChart& selected,std::uint64_t revision,
+        const LibraryPlaybackContext& context,std::string& error) {
+    if (!selected.HasPayload() || selected.audioFile.empty()) {
+        error="Selected difficulty has no validated chart data or audio.";
+        return false;
+    }
+    if (Matches(&selected,revision)) { error.clear(); return true; }
+    Cancel();
+    try {
+        desired_=RequestData{selected,revision,{}};
+        if (!RequiresLibraryAudioLoad(selected,context.loadedAudioPath,context.song.Ready()))
+            desired_->audio=context.song.EncodedSource();
+        error.clear();
+        return true;
+    } catch (const std::exception& e) { Cancel(); error=e.what(); return false; }
+}
+
+AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
+        std::uint64_t revision,const LibraryPlaybackContext& context,double now,std::string& error) {
+    if (!Matches(selected,revision)) Cancel();
+    if (worker_.valid() && worker_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+        const bool current=desired_ && cancel_ && !cancel_->load(std::memory_order_relaxed);
+        Outcome outcome;
+        try { outcome=worker_.get(); }
+        catch (const std::exception& e) { outcome.error=e.what(); }
+        catch (...) { outcome.error="Chart preparation failed."; }
+        cancel_.reset();
+        if (current) {
+            const auto path=desired_->chart.audioFile.wstring();
+            desired_.reset();
+            try {
+                if (!outcome.error.empty() || !outcome.audio) {
+                    error=outcome.error.empty()?"Cannot prepare song audio.":std::move(outcome.error);
+                    return State::Failed;
+                }
+                const bool reuse=context.song.Ready() && context.loadedAudioPath==path &&
+                    context.song.EncodedSource()==outcome.audio;
+                LocalMusic replacement(context.song.Backend());
+                if (!reuse) {
+                    replacement.SetVolume(context.song.Volume());
+                    if (!replacement.LoadPrepared(path,std::move(outcome.audio))) {
+                        error=replacement.Error();
+                        return State::Failed;
+                    }
+                }
+                const double duration=reuse?context.song.DurationSeconds():replacement.DurationSeconds();
+                if (!core::PrepareChartForSong(outcome.chart,duration,error)) return State::Failed;
+                CommitDifficulty(std::move(outcome.chart),path,reuse?nullptr:&replacement,context,now);
+                error.clear();
+                return State::Activated;
+            } catch (const std::exception& e) { error=e.what(); return State::Failed; }
+        }
+    }
+    if (!desired_) return State::Idle;
+    if (!worker_.valid()) {
+        try {
+            auto stop=std::make_shared<std::atomic<bool>>(false);
+            cancel_=stop;
+            worker_=std::async(std::launch::async,[request=*desired_,stop] {
+                Outcome outcome;
+                if (stop->load(std::memory_order_relaxed)) return outcome;
+                if (!request.chart.CopyPayload(outcome.chart,outcome.error)) return outcome;
+                if (stop->load(std::memory_order_relaxed)) return outcome;
+                outcome.audio=request.audio?request.audio:
+                    ReadEncodedMusic(request.chart.audioFile.wstring(),outcome.error,stop.get());
+                return outcome;
+            });
+        } catch (const std::exception& e) { Cancel(); error=e.what(); return State::Failed; }
+    }
+    return State::Pending;
 }
 
 bool ActivateOnlineDifficulty(const online::PreparedRevision& selected,
