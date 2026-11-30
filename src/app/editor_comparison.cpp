@@ -161,42 +161,6 @@ void HandleEditorComparisonControls(EditorUiState& ui,
         }
         return;
     }
-    if (input.nativeChrome) return; // No legacy picker hitboxes in native UI.
-    const Vector2 mouse = input.mouse;
-    if (ui.comparisonPickerOpen && input.mouseWheel != 0.0f &&
-        detail::Hit(detail::ComparePopupBounds(ui), mouse)) {
-        ui.comparisonPickerFirst = std::clamp(ui.comparisonPickerFirst +
-            (input.mouseWheel > 0.0f ? -1 : 1), 0,
-            std::max(0, static_cast<int>(set.comparisonOptions.size()) - 5));
-        return;
-    }
-    if (!input.mouseClick) return;
-    if (detail::Hit(detail::CompareToggleBounds(ui), mouse)) {
-        const bool alternatives = CanOpenEditorComparison(set);
-        // Always respond to the click: opening a picker with no managed
-        // chart is misleading, so leave it closed until a set is selected.
-        ui.comparisonPickerOpen = alternatives && !ui.comparisonPickerOpen;
-        ui.comparisonPickerFirst = 0;
-        if (!alternatives) {
-            ui.feedback = "OPEN A SONG SET WITH MULTIPLE CHARTS";
-            ui.feedbackError = true;
-        }
-        return;
-    }
-    if (!ui.comparisonPickerOpen) return;
-    const int count = static_cast<int>(set.comparisonOptions.size());
-    for (int row = 0; row < 5; ++row) {
-        const int index = ui.comparisonPickerFirst + row;
-        if (index >= count) break;
-        if (!detail::Hit(detail::ComparePickerRow(ui, row), mouse)) continue;
-        if (!ToggleEditorComparison(ui, set, index)) {
-            ui.feedback = "MAX THREE ROUTES / ACTIVE CHART IS ALREADY SHOWN";
-            ui.feedbackError = true;
-        }
-        return;
-    }
-    if (!detail::Hit(detail::ComparePopupBounds(ui), mouse))
-        ui.comparisonPickerOpen = false;
 }
 
 void EditorComparisonCache::Reset() noexcept {

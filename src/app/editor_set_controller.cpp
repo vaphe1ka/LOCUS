@@ -451,23 +451,6 @@ void EditorSetController::HandleControls(const EditorControls& input) {
                         Notice(problem, true);
                     return;
                 }
-            } else if (!input.nativeChrome) {
-                const auto& view=FrameView();
-                for (int row = 0; row < 5; ++row) {
-                    if (!detail::Hit(detail::ComparePickerRow(ui, row),
-                                     input.mouse)) continue;
-                    const int index = ui.comparisonPickerFirst + row;
-                    if (index < 0 ||
-                        index >= static_cast<int>(view.comparisonOptions.size()))
-                        break;
-                    const fs::path file = view.comparisonOptions[
-                        static_cast<std::size_t>(index)].file;
-                    if (HasEditorComparison(ui, file)) {
-                        ctx_.files.RequestCloseComparison(file);
-                        return;
-                    }
-                    break;
-                }
             }
         }
         HandleEditorComparisonControls(ui,FrameView(),input);

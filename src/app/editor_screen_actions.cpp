@@ -89,9 +89,7 @@ bool EditorScreenActions::Apply(const FrameInput& input, double& now) {
     const bool compareInteraction =
         context_.ui.tab == EditorTab::Route &&
         (context_.ui.comparisonPickerOpen || previewFocusClick ||
-         input.editor.compareAction != ComparePickerAction::None ||
-         (!input.editor.nativeChrome && input.editor.mouseClick &&
-          detail::Hit(detail::CompareToggleBounds(context_.ui), input.editor.mouse)));
+         input.editor.compareAction != ComparePickerAction::None);
     if (compareInteraction) {
         context_.sets.HandleControls(input.editor);
         return false;

@@ -210,15 +210,14 @@ int main() {
     // actions. Its rows change comparison selection, not the draft.
     EditorUiState popup;
     EditorControls open;
-    open.mouseClick = true;
-    open.mouse = {73.0f, 386.0f};
+    open.compareAction=ComparePickerAction::Toggle;
     HandleEditorComparisonControls(popup, view, open);
     ok &= Check(popup.comparisonPickerOpen &&
                 popup.comparisonFiles.empty(),
                 "COMPARE+ click opens Song Set picker");
     EditorControls choose;
-    choose.mouseClick = true;
-    choose.mouse = {150.0f, 310.0f}; // second difficulty row
+    choose.compareAction=ComparePickerAction::Select;
+    choose.compareFile=view.comparisonOptions[1].file;
     HandleEditorComparisonControls(popup, view, choose);
     ok &= Check(popup.comparisonPickerOpen &&
                 popup.comparisonFiles.size() == 1 &&
@@ -229,8 +228,7 @@ int main() {
     ok &= Check(popup.comparisonFiles.empty() && popup.comparisonPickerOpen,
                 "picker row toggles a reference off without closing picker");
     EditorControls dismiss;
-    dismiss.mouseClick = true;
-    dismiss.mouse = {748.0f, 405.0f}; // outside picker
+    dismiss.compareAction=ComparePickerAction::Dismiss;
     HandleEditorComparisonControls(popup, view, dismiss);
     ok &= Check(!popup.comparisonPickerOpen,
                 "outside click dismisses picker");
@@ -239,15 +237,17 @@ int main() {
     ok &= Check(!popup.comparisonPickerOpen,
                 "COMPARE+ remains closed without managed Song Set");
     view.managed = true;
-    popup.layout.compareToggle = {-150, 40, 42, 42};
-    popup.layout.preview = {-95, 5, 1100, 500};
-    open.mouse = {-129, 61};
-    HandleEditorComparisonControls(popup, view, open);
-    const auto row = detail::ComparePickerRow(popup, 1);
-    choose.mouse = {row.x + row.width/2, row.y + row.height/2};
-    HandleEditorComparisonControls(popup, view, choose);
-    ok &= Check(popup.comparisonPickerOpen && popup.comparisonFiles.size() == 1,
-                "compare picker follows its measured anchor after resize");
+    EditorControls retiredClick;
+    retiredClick.mouseClick=true;
+    retiredClick.mouse={73.0f,386.0f};
+    HandleEditorComparisonControls(popup,view,retiredClick);
+    ok &= Check(!popup.comparisonPickerOpen && popup.comparisonFiles.empty(),
+                "raw click cannot resurrect retired compare button");
+    HandleEditorComparisonControls(popup,view,open);
+    retiredClick.mouse={150.0f,310.0f};
+    HandleEditorComparisonControls(popup,view,retiredClick);
+    ok &= Check(popup.comparisonPickerOpen && popup.comparisonFiles.empty(),
+                "raw click cannot select a retired picker row");
 
     EditorUiState nativePicker;
     EditorControls typed;

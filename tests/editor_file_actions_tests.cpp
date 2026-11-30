@@ -317,12 +317,13 @@ int main() {
 
         ui.tab = app::EditorTab::Route;
         app::EditorControls clickCompare;
-        clickCompare.mouseClick = true;
-        clickCompare.mouse = {73.0f, 386.0f};
+        clickCompare.nativeChrome=true;
+        clickCompare.compareAction=app::ComparePickerAction::Toggle;
         managedSet.HandleControls(clickCompare);
         ok &= Check(ui.comparisonPickerOpen,
                     "real managed Song Set COMPARE+ opens on first click");
-        clickCompare.mouse = {155.0f, 310.0f};
+        clickCompare.compareAction=app::ComparePickerAction::Select;
+        clickCompare.compareFile=installedHard;
         managedSet.HandleControls(clickCompare);
         ok &= Check(ui.comparisonFiles.size() == 1 &&
                     ui.comparisonFiles.front() == installedHard,

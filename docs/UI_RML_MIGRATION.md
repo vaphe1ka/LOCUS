@@ -81,6 +81,8 @@ input branches and old geometry test fixtures remain for subsequent cleanup.
 Comparison selection is reconciled in place, and native idle/note frames do
 not copy tempo maps merely to check whether a tempo edit occurred. Explicit
 cursor navigation uses the measured canvas regions rather than old hitboxes.
+Comparison picker selection and dismissal accept semantic commands only;
+raw pointer clicks are reserved for the actual route preview canvas.
 SKINS no longer maintains legacy input buffers or fixed control hitboxes.
 The global quit guard checks the actual focused native field for unapplied edits.
 

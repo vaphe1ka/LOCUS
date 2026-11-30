@@ -54,8 +54,7 @@ EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
     // direction change, transport action or destructive pattern command.
     // EditorSetController handles the picker after this pure editing pass.
     if (ui.tab == EditorTab::Route &&
-        (ui.comparisonPickerOpen ||
-         (input.mouseClick && Hit(CompareToggleBounds(ui), input.mouse))))
+        (ui.comparisonPickerOpen || input.compareAction!=ComparePickerAction::None))
         return action;
 
     // The fixed, whole-song strip owns pointer dragging on every editor tab.
