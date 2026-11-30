@@ -87,3 +87,5 @@ Catalog publication includes prebuilt reverse indices for canonical file paths, 
 Launch cancellation also checks the disk mutation epoch, not just the published catalog revision. Decoder handoff prepares tempo metadata before swapping and stops the previous transport before adoption. Local/online transaction tests use independent contexts and the exact indexed audio path.
 
 The first-pass manifest cache records negative lookups too: even an unmanaged folder with thousands of chart-like JSON files triggers only one manifest read. A fully reused persistent cold cache is not rewritten. Incomplete rating summaries are not serialized into the cache.
+
+Local library gameplay and saved replay launches verify the actual encoded audio bytes before decoder reuse. Equal files retain the immutable source and prepared PCM; same-path edits invalidate both. The disk reader compares against a retained candidate on the same handle using 64 KiB of scratch space, allocating a new track only when the size or contents differ. Local PLAY does this on its worker; saved replay preparation still performs synchronous I/O.

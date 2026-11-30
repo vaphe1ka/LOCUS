@@ -89,7 +89,8 @@ void LocalMusic::SwapWith(LocalMusic& other) noexcept {
 }
 
 std::shared_ptr<const EncodedMusicSource> ReadEncodedMusic(
-        const std::wstring& path,std::string& error,const std::atomic<bool>* cancelled) {
+        const std::wstring& path,std::string& error,const std::atomic<bool>* cancelled,
+        const std::shared_ptr<const EncodedMusicSource>& prior) {
     const auto type=core::DetectMusicFileType(path);
     if (type==core::MusicFileType::Unsupported) {
         error="Unsupported audio format. Choose WAV, MP3 or OGG Vorbis.";
@@ -98,8 +99,11 @@ std::shared_ptr<const EncodedMusicSource> ReadEncodedMusic(
     try {
         auto source=std::make_shared<EncodedMusicSource>();
         source->format=core::MusicFileExtension(type);
-        if (!ReadLocalFileBytes(path,source->bytes,error,256U*1024U*1024U,cancelled)) return {};
+        const auto* candidate=prior && prior->format==source->format ? &prior->bytes : nullptr;
+        if (!ReadLocalFileBytes(path,source->bytes,error,256U*1024U*1024U,cancelled,candidate))
+            return {};
         error.clear();
+        if (candidate && source->bytes.empty()) return prior;
         return source;
     } catch (const std::bad_alloc&) {
         error="Not enough memory to load that song.";

@@ -93,6 +93,27 @@ int main() {
                 "invalid pitch source fails before creating a stream");
     fs::remove(pcmFile,ec);
     if (ec) return 1;
+    // Exercise the same-handle streaming comparison across several chunks,
+    // including the changed final chunk and verified prefix reconstruction.
+    {
+        const auto file=root/"encoded-fixture.wav";
+        std::string bytes(150000,'a');
+        { std::ofstream out(file,std::ios::binary); out.write(bytes.data(),bytes.size()); }
+        const auto prior=app::ReadEncodedMusic(file.wstring(),badError);
+        ok &= Check(prior && app::ReadEncodedMusic(file.wstring(),badError,nullptr,prior)==prior,
+                    "unchanged multi-chunk source retains exact allocation");
+        bytes.back()='z';
+        { std::ofstream out(file,std::ios::binary|std::ios::trunc); out.write(bytes.data(),bytes.size()); }
+        const auto changed=app::ReadEncodedMusic(file.wstring(),badError,nullptr,prior);
+        ok &= Check(changed && changed!=prior &&
+            std::string(changed->bytes.begin(),changed->bytes.end())==bytes,
+            "changed final chunk preserves exact verified prefix");
+        std::atomic<bool> stop{true};
+        ok &= Check(!app::ReadEncodedMusic(file.wstring(),badError,&stop,changed),
+                    "retained source does not bypass cancellation");
+        fs::remove(file,ec);
+        if (ec) return 1;
+    }
     const auto audio=root/"song.wav";
     { std::ofstream out(audio,std::ios::binary); out<<"invalid wav"; }
     const auto chartPath=root/"easy.locus.json";

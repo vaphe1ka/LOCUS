@@ -8,6 +8,8 @@
 #endif
 
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <cstdint>
 #include <new>
 #include <string>
@@ -45,7 +47,8 @@ std::string DisplayLocalFileName(const std::wstring& path) {
 }
 
 bool ReadLocalFileBytes(const std::wstring& path, std::vector<std::uint8_t>& bytes,
-                        std::string& error, std::size_t maxBytes,const std::atomic<bool>* cancelled) {
+                        std::string& error, std::size_t maxBytes,const std::atomic<bool>* cancelled,
+                        const std::vector<std::uint8_t>* unchangedCandidate) {
     const auto stopped=[&]{return cancelled && cancelled->load(std::memory_order_relaxed);};
     if (stopped()) { error="Audio read cancelled."; return false; }
 #ifdef _WIN32
@@ -66,14 +69,53 @@ bool ReadLocalFileBytes(const std::wstring& path, std::vector<std::uint8_t>& byt
         error = "Selected file is empty or exceeds the allowed file size.";
         return false;
     }
+    const auto size=static_cast<std::size_t>(length.QuadPart);
+    std::size_t offset=0;
     try {
-        bytes.resize(static_cast<std::size_t>(length.QuadPart));
+        // Compare from the same open handle used to read changed bytes.
+        // On the first difference, materialize the verified prefix and
+        // continue reading; an unchanged source needs only scratch space.
+        if (unchangedCandidate && unchangedCandidate!=&bytes &&
+            unchangedCandidate->size()==size) {
+            std::array<std::uint8_t,64U*1024U> scratch;
+            bytes.clear();
+            while (offset<size) {
+                if (stopped()) {
+                    CloseHandle(handle);
+                    error="Audio read cancelled.";
+                    return false;
+                }
+                const auto request=static_cast<DWORD>(
+                    std::min(size-offset,scratch.size()));
+                DWORD received=0;
+                if (!ReadFile(handle,scratch.data(),request,&received,nullptr) ||
+                    received==0) {
+                    CloseHandle(handle);
+                    error="Could not finish reading the selected music file.";
+                    return false;
+                }
+                if (std::memcmp(scratch.data(),unchangedCandidate->data()+offset,received)!=0) {
+                    bytes.resize(size);
+                    std::memcpy(bytes.data(),unchangedCandidate->data(),offset);
+                    std::memcpy(bytes.data()+offset,scratch.data(),received);
+                    offset+=received;
+                    break;
+                }
+                offset+=received;
+            }
+            if (bytes.empty()) {
+                CloseHandle(handle);
+                error.clear();
+                return true;
+            }
+        } else {
+            bytes.resize(size);
+        }
     } catch (const std::bad_alloc&) {
         CloseHandle(handle);
         error = "Not enough memory to load that song.";
         return false;
     }
-    std::size_t offset = 0;
     while (offset < bytes.size()) {
         if (stopped()) {
             CloseHandle(handle);
@@ -97,6 +139,7 @@ bool ReadLocalFileBytes(const std::wstring& path, std::vector<std::uint8_t>& byt
     (void)path;
     (void)bytes;
     (void)maxBytes;
+    (void)unchangedCandidate;
     error = "Local file reading requires Windows.";
     return false;
 #endif

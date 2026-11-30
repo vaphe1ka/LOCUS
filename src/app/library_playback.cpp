@@ -16,16 +16,6 @@
 
 namespace locus::app {
 namespace {
-// A path identifies a candidate for reuse, not its contents. Compare the
-// actual encoded bytes before keeping the old decoder (and its PCM).
-std::shared_ptr<const EncodedMusicSource> ReadCurrentAudio(
-        const std::wstring& path,const std::shared_ptr<const EncodedMusicSource>& prior,
-        std::string& error,const std::atomic<bool>* stop=nullptr) {
-    auto source=ReadEncodedMusic(path,error,stop);
-    if (source && prior && source->format==prior->format && source->bytes==prior->bytes)
-        return prior;
-    return source;
-}
 void CommitDifficulty(core::LoadedChart prepared,const std::wstring& audioPath,
                       LocalMusic* replacement,const LibraryPlaybackContext& context,double now) {
     // Prepare all allocating metadata before transferring decoder ownership.
@@ -78,7 +68,7 @@ bool ActivateLibraryDifficulty(const LibraryChart& selected,
     const auto prior=RequiresLibraryAudioLoad(
         selected,context.loadedAudioPath,context.song.Ready())
         ? nullptr : context.song.EncodedSource();
-    auto source=ReadCurrentAudio(audioPath,prior,error);
+    auto source=ReadEncodedMusic(audioPath,error,nullptr,prior);
     if (!source) return false;
     const bool loadAudio=source!=prior;
 
@@ -195,8 +185,8 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
                 if (stop->load(std::memory_order_relaxed)) return outcome;
                 if (!request.chart.CopyPayload(outcome.chart,outcome.error)) return outcome;
                 if (stop->load(std::memory_order_relaxed)) return outcome;
-                outcome.audio=ReadCurrentAudio(request.chart.audioFile.wstring(),
-                    request.audio,outcome.error,stop.get());
+                outcome.audio=ReadEncodedMusic(request.chart.audioFile.wstring(),
+                    outcome.error,stop.get(),request.audio);
                 // A changed file also invalidates previously decoded PCM.
                 if (request.pitch && (request.decodePitch || outcome.audio!=request.audio) &&
                     outcome.audio && !stop->load(std::memory_order_relaxed))

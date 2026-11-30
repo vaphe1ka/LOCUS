@@ -49,8 +49,11 @@ struct EncodedMusicSource {
 };
 
 // Disk-only preparation: safe on a worker; no device/decoder calls.
+// An exact match to prior returns the same immutable object without a
+// second encoded-track allocation. Changed bytes produce a new source.
 std::shared_ptr<const EncodedMusicSource> ReadEncodedMusic(
-    const std::wstring& path,std::string& error,const std::atomic<bool>* cancelled=nullptr);
+    const std::wstring& path,std::string& error,const std::atomic<bool>* cancelled=nullptr,
+    const std::shared_ptr<const EncodedMusicSource>& prior={});
 
 // Plays a user-selected local WAV/MP3/OGG without inventing a chart.
 // Borrows the raylib audio device from AudioDevice and never closes it.
