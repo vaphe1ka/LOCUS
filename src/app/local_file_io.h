@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -12,7 +13,8 @@ namespace locus::app {
 bool ReadLocalFileBytes(const std::wstring& path,
                         std::vector<std::uint8_t>& bytes,
                         std::string& error,
-                        std::size_t maxBytes = 256U * 1024U * 1024U);
+                        std::size_t maxBytes = 256U * 1024U * 1024U,
+                        const std::atomic<bool>* cancelled=nullptr);
 std::string DisplayLocalFileName(const std::wstring& path);
 
 } // namespace locus::app

@@ -19,6 +19,15 @@ public:
         to_ = 1.0f;
         enabled_ = true;
     }
+    // Cancel an outgoing fade without a discontinuity in gain.
+    void Restore(double now) noexcept {
+        const float current=Gain(now);
+        start_=now;
+        duration_=kAudioFadeInSeconds;
+        from_=current;
+        to_=1.0f;
+        enabled_=true;
+    }
     void FadeOut(double now) noexcept {
         const float current = Gain(now);
         start_ = now;

@@ -88,25 +88,50 @@ void LocalMusic::SwapWith(LocalMusic& other) noexcept {
     swap(finished_, other.finished_);
 }
 
-bool LocalMusic::LoadFromFile(const std::wstring& path) {
-    const core::MusicFileType type = core::DetectMusicFileType(path);
-    if (type == core::MusicFileType::Unsupported) {
-        error_ = "Unsupported audio format. Choose WAV, MP3 or OGG Vorbis.";
-        return false;
+std::shared_ptr<const EncodedMusicSource> ReadEncodedMusic(
+        const std::wstring& path,std::string& error,const std::atomic<bool>* cancelled) {
+    const auto type=core::DetectMusicFileType(path);
+    if (type==core::MusicFileType::Unsupported) {
+        error="Unsupported audio format. Choose WAV, MP3 or OGG Vorbis.";
+        return {};
     }
-    if (!backend_->Ready()) {
-        error_ = "No audio output device is ready. Check Windows sound settings.";
-        return false;
-    }
-    std::shared_ptr<EncodedMusicSource> source;
     try {
-        source=std::make_shared<EncodedMusicSource>();
+        auto source=std::make_shared<EncodedMusicSource>();
         source->format=core::MusicFileExtension(type);
+        if (!ReadLocalFileBytes(path,source->bytes,error,256U*1024U*1024U,cancelled)) return {};
+        error.clear();
+        return source;
     } catch (const std::bad_alloc&) {
-        error_="Not enough memory to load that song.";
+        error="Not enough memory to load that song.";
+        return {};
+    }
+}
+
+bool LocalMusic::LoadFromFile(const std::wstring& path) {
+    if (!backend_->Ready()) {
+        error_="No audio output device is ready. Check Windows sound settings.";
         return false;
     }
-    if (!ReadLocalFileBytes(path,source->bytes,error_)) return false;
+    auto source=ReadEncodedMusic(path,error_);
+    return source && LoadPrepared(path,std::move(source));
+}
+
+bool LocalMusic::LoadPrepared(const std::wstring& path,std::shared_ptr<const EncodedMusicSource> source) {
+    if (!backend_->Ready()) {
+        error_="No audio output device is ready. Check Windows sound settings.";
+        return false;
+    }
+    if (!source || source->bytes.empty() ||
+        source->bytes.size()>static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        error_="Invalid prepared audio source.";
+        return false;
+    }
+    const auto type=core::DetectMusicFileType(path);
+    if (type==core::MusicFileType::Unsupported || source->format!=core::MusicFileExtension(type)) {
+        error_="Prepared audio format does not match the file.";
+        return false;
+    }
+    auto name=DisplayLocalFileName(path);
     auto candidate = backend_->Open(
         source->format.c_str(),source->bytes.data(),static_cast<int>(source->bytes.size()));
     if (!candidate) {
@@ -127,7 +152,7 @@ bool LocalMusic::LoadFromFile(const std::wstring& path) {
     source_=std::move(source);
     stream_ = std::move(candidate);
     durationSeconds_ = length;
-    displayName_ = DisplayLocalFileName(path);
+    displayName_ = std::move(name);
     ready_ = true;
     error_.clear();
     std::cout << "LOCAL_MUSIC_READY duration=" << durationSeconds_ << "s\n";

@@ -2,6 +2,7 @@
 
 #include "core/song_clock.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -46,6 +47,10 @@ struct EncodedMusicSource {
     std::string format;
 };
 
+// Disk-only preparation: safe on a worker; no device/decoder calls.
+std::shared_ptr<const EncodedMusicSource> ReadEncodedMusic(
+    const std::wstring& path,std::string& error,const std::atomic<bool>* cancelled=nullptr);
+
 // Plays a user-selected local WAV/MP3/OGG without inventing a chart.
 // Borrows the raylib audio device from AudioDevice and never closes it.
 class LocalMusic {
@@ -58,6 +63,8 @@ public:
 
     // On failure, the previous loaded song remains usable.
     bool LoadFromFile(const std::wstring& path);
+    // Owner-thread decoder adoption; the source is immutable and already read.
+    bool LoadPrepared(const std::wstring& path,std::shared_ptr<const EncodedMusicSource> source);
     void Start(double monotonicSeconds);
     // Play from a real WAV/MP3 position; the visual clock follows that position.
     void StartAt(double monotonicSeconds, double audioSeconds);

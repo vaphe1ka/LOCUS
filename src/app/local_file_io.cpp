@@ -45,7 +45,9 @@ std::string DisplayLocalFileName(const std::wstring& path) {
 }
 
 bool ReadLocalFileBytes(const std::wstring& path, std::vector<std::uint8_t>& bytes,
-                        std::string& error, std::size_t maxBytes) {
+                        std::string& error, std::size_t maxBytes,const std::atomic<bool>* cancelled) {
+    const auto stopped=[&]{return cancelled && cancelled->load(std::memory_order_relaxed);};
+    if (stopped()) { error="Audio read cancelled."; return false; }
 #ifdef _WIN32
     // CreateFileW retains full Unicode paths without relying on the ANSI locale.
     HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
@@ -73,6 +75,11 @@ bool ReadLocalFileBytes(const std::wstring& path, std::vector<std::uint8_t>& byt
     }
     std::size_t offset = 0;
     while (offset < bytes.size()) {
+        if (stopped()) {
+            CloseHandle(handle);
+            error="Audio read cancelled.";
+            return false;
+        }
         const DWORD request = static_cast<DWORD>(
             std::min<std::size_t>(bytes.size() - offset, 1024U * 1024U));
         DWORD received = 0;

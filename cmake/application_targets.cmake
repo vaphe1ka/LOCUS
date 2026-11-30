@@ -36,8 +36,9 @@ add_library(locus_library_browser STATIC
     src/app/library_browser.cpp
     src/app/async_library_refresh.cpp
     src/app/library_file_actions.cpp
+    src/app/menu_music_preview.cpp
 )
-target_link_libraries(locus_library_browser PUBLIC locus_library_selection raylib
+target_link_libraries(locus_library_browser PUBLIC locus_library_selection locus_transport raylib
     PRIVATE Threads::Threads)
 
 add_library(locus_brand_assets STATIC

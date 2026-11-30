@@ -5,6 +5,7 @@
 #include "app/demo_transport.h"
 #include "app/song_library.h"
 
+#include <future>
 #include <string>
 
 namespace locus::app {
@@ -14,6 +15,9 @@ namespace locus::app {
 // Switching tracks fades OUT first, then fades IN the new source.
 class MenuMusicPreview {
 public:
+    MenuMusicPreview()=default;
+    explicit MenuMusicPreview(MusicOutputBackend& backend):song_(backend),staged_(backend) {}
+    ~MenuMusicPreview() { Shutdown(); }
     bool Initialize(const core::Chart& demo);
     bool Select(const LibrarySong* song, const LibraryChart* difficulty,
                 double now, std::string& error);
@@ -41,6 +45,22 @@ private:
     bool paused_ = false;
     double pausedAt_ = 0.0;
     std::string error_;
+
+    // Latest request is independent of the currently audible/fading stream.
+    Source wanted_=Source::None;
+    std::wstring wantedPath_;
+    int wantedStartMs_=0;
+    double wantedAt_=0.0;
+    struct ReadOutcome {
+        std::shared_ptr<const EncodedMusicSource> source;
+        std::string error;
+    };
+    std::future<ReadOutcome> reader_;
+    std::wstring readingPath_;
+    std::shared_ptr<std::atomic<bool>> cancelRead_;
+    void CancelRead() noexcept;
+    void QueueSwitch(Source source,const std::wstring& path,int startMs,double now);
+    void DiscardFinishedRead();
 
     void ActivatePending(double now);
     void StopActive();

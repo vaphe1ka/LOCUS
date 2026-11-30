@@ -225,7 +225,6 @@ add_executable(locus
     src/app/gameplay_hud.cpp
     src/app/native_close.cpp
     src/app/window_mode.cpp
-    src/app/menu_music_preview.cpp
     src/app/editor_screen_actions.cpp
     src/app/library_launch_actions.cpp
     src/app/skin_menu_draw.cpp
@@ -629,6 +628,10 @@ if(LOCUS_BUILD_TESTS)
     target_compile_features(locus_audio_lifecycle_tests PRIVATE cxx_std_17)
     target_link_libraries(locus_audio_lifecycle_tests PRIVATE locus_core raylib)
     add_test(NAME locus_audio_device_lifecycle COMMAND locus_audio_lifecycle_tests)
+
+    add_executable(locus_menu_preview_tests tests/menu_music_preview_tests.cpp)
+    target_link_libraries(locus_menu_preview_tests PRIVATE locus_library_browser Threads::Threads)
+    add_test(NAME locus_menu_preview_latest_selection COMMAND locus_menu_preview_tests)
 
     # Validate the semicircular reverse marker's orientation headlessly.
     # The cap has no impact on chart geometry, timing or saved data.

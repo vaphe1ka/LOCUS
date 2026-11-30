@@ -1,7 +1,9 @@
 #include "app/menu_music_preview.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <exception>
 #include <utility>
 
 namespace locus::app {
@@ -11,51 +13,105 @@ bool MenuMusicPreview::Initialize(const core::Chart& demo) {
     return demo_.Initialize(demo);
 }
 
+void MenuMusicPreview::CancelRead() noexcept {
+    if (cancelRead_) cancelRead_->store(true,std::memory_order_relaxed);
+}
+
+void MenuMusicPreview::DiscardFinishedRead() {
+    if (reader_.valid() && reader_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+        try { (void)reader_.get(); } catch (...) {}
+        cancelRead_.reset();
+        readingPath_.clear();
+    }
+}
+
+void MenuMusicPreview::QueueSwitch(Source source,const std::wstring& path,int startMs,double now) {
+    pending_=source;
+    pendingPath_=path;
+    pendingStartMs_=startMs;
+    switching_=true;
+    if (active_==Source::None) ActivatePending(now);
+    else envelope_.FadeOut(now);
+}
+
 bool MenuMusicPreview::Select(const LibrarySong* selected,
                               const LibraryChart* difficulty,
                               double now, std::string& error) {
-    const Source desired = selected ? Source::Song : Source::Demo;
-    const std::wstring path = selected
-        ? (difficulty ? difficulty->audioFile : selected->audioFile).wstring()
-        : std::wstring{};
-    const int startMs = selected ? selected->previewStartMs : 0;
-
-    if ((switching_ && pending_ == desired && pendingPath_ == path &&
-         pendingStartMs_ == startMs) ||
-        (!switching_ && active_ == desired && loadedPath_ == path &&
-         activeStartMs_ == startMs)) {
-        error.clear();
-        return true;
+    const Source desired=selected?Source::Song:Source::Demo;
+    const auto path=selected?(difficulty?difficulty->audioFile:selected->audioFile).wstring():std::wstring{};
+    const int startMs=selected?selected->previewStartMs:0;
+    if (desired!=wanted_ || path!=wantedPath_ || startMs!=wantedStartMs_) {
+        wanted_=desired;
+        wantedPath_=path;
+        wantedStartMs_=startMs;
+        wantedAt_=now;
+        error_.clear();
+        if (desired!=Source::Song || readingPath_!=path) CancelRead();
+        // Never activate a staged decoder for a superseded selection.
+        if (switching_ && (pending_!=desired || pendingPath_!=path || pendingStartMs_!=startMs)) {
+            switching_=false;
+            pending_=Source::None;
+            pendingPath_.clear();
+            staged_.Shutdown();
+            if (active_!=Source::None) envelope_.Restore(now);
+        }
     }
-    if (desired == Source::Song && path.empty()) {
-        error = "Selected song has no audio file.";
+    if (reader_.valid() && reader_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+        ReadOutcome result;
+        try { result=reader_.get(); }
+        catch (const std::exception& e) { result.error=e.what(); }
+        catch (...) { result.error="Unexpected audio read failure."; }
+        const bool current=desired==Source::Song && readingPath_==path &&
+            cancelRead_ && !cancelRead_->load(std::memory_order_relaxed);
+        cancelRead_.reset();
+        readingPath_.clear();
+        if (current) {
+            if (!result.source) error_=result.error.empty()?"Audio read failed.":std::move(result.error);
+            else {
+                // All raylib device/decoder operations stay on the owner
+                // thread. Only file bytes cross the worker boundary.
+                LocalMusic candidate(song_.Backend());
+                candidate.SetVolume(0.0f);
+                if (candidate.LoadPrepared(path,std::move(result.source))) {
+                    staged_.SwapWith(candidate);
+                    QueueSwitch(desired,path,startMs,now);
+                } else error_=candidate.Error();
+            }
+        }
+    }
+    if (!error_.empty()) { error=error_; return false; }
+    error.clear();
+    if ((switching_ && pending_==desired && pendingPath_==path && pendingStartMs_==startMs) ||
+        (!switching_ && active_==desired && loadedPath_==path && activeStartMs_==startMs)) return true;
+    if (desired==Source::Song && path.empty()) {
+        error=error_="Selected song has no audio file.";
         return false;
     }
-    if (desired == Source::Song && (path != loadedPath_ || !song_.Ready())) {
-        // Prepare the replacement before touching the playing source.
-        LocalMusic candidate;
-        candidate.SetVolume(0.0f);
-        if (!candidate.LoadFromFile(path)) {
-            error = candidate.Error();
-            error_ = error;
+    if (desired==Source::Demo || (path==loadedPath_ && song_.Ready())) {
+        staged_.Shutdown();
+        QueueSwitch(desired,path,startMs,now);
+        return true;
+    }
+    // A held arrow should not initiate a read for every transient row.
+    // One bounded in-flight read; the latest selection is reconsidered
+    // once the previous request has drained or cancelled.
+    if (!reader_.valid() && now-wantedAt_>=0.06) {
+        try {
+            auto stop=std::make_shared<std::atomic<bool>>(false);
+            readingPath_=path;
+            cancelRead_=stop;
+            reader_=std::async(std::launch::async,[path,stop] {
+                ReadOutcome result;
+                result.source=ReadEncodedMusic(path,result.error,stop.get());
+                return result;
+            });
+        } catch (const std::exception& e) {
+            cancelRead_.reset();
+            readingPath_.clear();
+            error=error_=e.what();
             return false;
         }
-        staged_.SwapWith(candidate);
-    } else {
-        // A demo or the currently loaded path supersedes staged bytes.
-        staged_.Shutdown();
     }
-    const bool wasSwitching=switching_;
-    pending_ = desired;
-    pendingPath_ = path;
-    pendingStartMs_ = startMs;
-    switching_ = true;
-    error.clear();
-    error_.clear();
-    if (active_ == Source::None) {
-        ActivatePending(now);
-        envelope_.FadeIn(now, kAudioFadeOutSeconds);
-    } else if (!wasSwitching) envelope_.FadeOut(now);
     return true;
 }
 
@@ -106,6 +162,10 @@ void MenuMusicPreview::ActivatePending(double now) {
 }
 
 void MenuMusicPreview::FadeOut(double now) {
+    wanted_=Source::None;
+    wantedPath_.clear();
+    error_.clear();
+    CancelRead();
     // Repeated requests (e.g. empty filtered selection) must not restart
     // the same fade every frame and keep the old song audible forever.
     if ((switching_ && pending_==Source::None) ||
@@ -120,6 +180,7 @@ void MenuMusicPreview::FadeOut(double now) {
 }
 
 void MenuMusicPreview::Update(double now, float masterVolume) {
+    if (wanted_==Source::None) DiscardFinishedRead();
     if (paused_) return;
     if (active_ == Source::Song) song_.Update(now);
     if (active_ == Source::Demo) demo_.Update(now);
@@ -164,6 +225,13 @@ void MenuMusicPreview::Resume(double now) {
 }
 
 void MenuMusicPreview::Shutdown() {
+    CancelRead();
+    if (reader_.valid()) { try { (void)reader_.get(); } catch (...) {} }
+    cancelRead_.reset();
+    readingPath_.clear();
+    wanted_=Source::None;
+    wantedPath_.clear();
+    error_.clear();
     StopActive();
     song_.Shutdown();
     staged_.Shutdown();
