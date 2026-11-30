@@ -236,9 +236,16 @@ core::MetronomeClick EditorSession::UpdateMetronome(double now) noexcept {
                              playback_.AudioSeconds(now),playback_.Speed());
 }
 
+EditorSession::~EditorSession() {
+    if (waveformCancel_) waveformCancel_->store(true,std::memory_order_relaxed);
+    if (waveformJob_.valid()) try { (void)waveformJob_.get(); } catch (...) {}
+}
+
 void EditorSession::UpdateWaveform() {
     const auto revision=music_.SourceRevision();
     if (waveformRevision_!=revision) waveform_.reset();
+    if (waveformCancel_ && jobRevision_!=revision)
+        waveformCancel_->store(true,std::memory_order_relaxed);
     if (waveformJob_.valid() &&
         waveformJob_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
         try {
@@ -247,14 +254,20 @@ void EditorSession::UpdateWaveform() {
         } catch (...) {
             // Waveform is optional: playback and chart editing remain usable.
         }
+        waveformCancel_.reset();
     }
     if (waveformRevision_!=revision && !waveformJob_.valid()) {
         waveformRevision_=revision;
-        if (music_.Ready() && !music_.EncodedBytes().empty() && !audioPath_.empty()) {
+        auto source=music_.EncodedSource();
+        if (music_.Ready() && source && !source->bytes.empty() && !audioPath_.empty()) {
             jobRevision_=revision;
             try {
-                waveformJob_=std::async(std::launch::async,DecodeEditorWaveform,
-                    music_.EncodedBytes(),music_.SourceFormat());
+                auto cancelled=std::make_shared<std::atomic<bool>>(false);
+                waveformJob_=std::async(std::launch::async,
+                    [source=std::move(source),cancelled] {
+                        return DecodeEditorWaveform(source->bytes,source->format,cancelled.get());
+                    });
+                waveformCancel_=std::move(cancelled);
             } catch (...) {}
         }
     }

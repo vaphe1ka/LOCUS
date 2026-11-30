@@ -38,7 +38,14 @@ public:
     virtual bool HasConsumedAudioCursor() const noexcept { return true; }
 };
 
-// Plays a user-selected local WAV/MP3 without inventing a chart.
+// Immutable encoded source shared by the streaming output and CPU analysis.
+// Keeping format and bytes together prevents mismatched snapshots.
+struct EncodedMusicSource {
+    std::vector<std::uint8_t> bytes;
+    std::string format;
+};
+
+// Plays a user-selected local WAV/MP3/OGG without inventing a chart.
 // Borrows the raylib audio device from AudioDevice and never closes it.
 class LocalMusic {
 public:
@@ -75,19 +82,18 @@ public:
     double SongSeconds(double monotonicSeconds) const noexcept;
     const std::string& DisplayName() const noexcept { return displayName_; }
     const std::string& Error() const noexcept { return error_; }
-    // Snapshot on the UI thread; analysis owns its bytes across song swaps.
+    // Take on the UI thread. A worker retains the immutable bytes without
+    // copying the compressed track or borrowing the LocalMusic object.
     std::uint64_t SourceRevision() const noexcept { return sourceRevision_; }
-    const std::vector<std::uint8_t>& EncodedBytes() const noexcept { return fileBytes_; }
-    const std::string& SourceFormat() const noexcept { return sourceFormat_; }
+    std::shared_ptr<const EncodedMusicSource> EncodedSource() const noexcept { return source_; }
 
 private:
     core::SongClock clock_;
     std::uint64_t sourceRevision_=0;
-    // Raylib's memory stream borrows these bytes until UnloadMusicStream().
-    std::vector<std::uint8_t> fileBytes_;
+    // The memory stream borrows source_->bytes until stream destruction.
+    std::shared_ptr<const EncodedMusicSource> source_;
     // Lazily decoded on sub-100% playback, keeps pitch at 1.0.
     std::unique_ptr<PitchPreservingStream> stretch_;
-    std::string sourceFormat_;
     bool activeStretch_ = false;
     std::unique_ptr<MusicOutputStream> stream_;
     MusicOutputBackend* backend_ = nullptr;

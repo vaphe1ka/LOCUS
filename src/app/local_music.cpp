@@ -70,9 +70,8 @@ void LocalMusic::SwapWith(LocalMusic& other) noexcept {
     using std::swap;
     ++sourceRevision_; ++other.sourceRevision_;
     swap(clock_, other.clock_);
-    swap(fileBytes_, other.fileBytes_);
+    swap(source_, other.source_);
     swap(stretch_, other.stretch_);
-    swap(sourceFormat_, other.sourceFormat_);
     swap(activeStretch_, other.activeStretch_);
     swap(stream_, other.stream_);
     swap(backend_, other.backend_);
@@ -98,12 +97,17 @@ bool LocalMusic::LoadFromFile(const std::wstring& path) {
         error_ = "No audio output device is ready. Check Windows sound settings.";
         return false;
     }
-    std::vector<std::uint8_t> newBytes;
-    if (!ReadLocalFileBytes(path, newBytes, error_)) return false;
-
-    const char* format = core::MusicFileExtension(type);
+    std::shared_ptr<EncodedMusicSource> source;
+    try {
+        source=std::make_shared<EncodedMusicSource>();
+        source->format=core::MusicFileExtension(type);
+    } catch (const std::bad_alloc&) {
+        error_="Not enough memory to load that song.";
+        return false;
+    }
+    if (!ReadLocalFileBytes(path,source->bytes,error_)) return false;
     auto candidate = backend_->Open(
-        format, newBytes.data(), static_cast<int>(newBytes.size()));
+        source->format.c_str(),source->bytes.data(),static_cast<int>(source->bytes.size()));
     if (!candidate) {
         error_ = "Audio decoder could not open this file. Try a different WAV, MP3 or OGG Vorbis file.";
         return false;
@@ -116,11 +120,10 @@ bool LocalMusic::LoadFromFile(const std::wstring& path) {
     candidate->SetVolume(volume_);
     candidate->SetPitch(1.0f);
 
-    // Stream may borrow memory: swap its backing bytes into this object
-    // before adopting the decoder, after releasing the previous stream.
+    // Adopt the immutable source only after the candidate is validated.
+    // Shutdown releases the old stream before releasing its backing bytes.
     Shutdown();
-    fileBytes_.swap(newBytes);
-    sourceFormat_ = format;
+    source_=std::move(source);
     stream_ = std::move(candidate);
     durationSeconds_ = length;
     displayName_ = DisplayLocalFileName(path);
@@ -145,7 +148,7 @@ void LocalMusic::StartAt(double monotonicSeconds, double audioSeconds) {
         if (!stretch_) stretch_ = std::make_unique<PitchPreservingStream>();
         if (!stretch_->Ready()) {
             std::string error;
-            if (!stretch_->Load(fileBytes_, sourceFormat_.c_str(), error)) {
+            if (!stretch_->Load(source_->bytes, source_->format.c_str(), error)) {
                 std::cerr << "LOCAL_MUSIC_STRETCH_UNAVAILABLE: " << error << '\n';
             } else {
                 // One diagnostic per decode, not one per seek or retry.
@@ -242,8 +245,7 @@ void LocalMusic::Shutdown() {
         ready_ = false;
     }
     stream_.reset();
-    fileBytes_.clear();
-    sourceFormat_.clear();
+    source_.reset();
     displayName_.clear();
     durationSeconds_ = 0.0;
     finished_ = false;

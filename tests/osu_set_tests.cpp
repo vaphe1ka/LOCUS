@@ -154,6 +154,8 @@ int main() {
     Check(!oggBytes.empty(),"OGG fixture");
     Check(!AnalyzeTaikoAudio(oggBytes,MusicFileType::Ogg,500).attacks.empty(),"Vorbis analysis");
     const auto waveform=DecodeEditorWaveform(std::vector<std::uint8_t>(audio.begin(),audio.end()),".wav");
+    Check(!DecodeEditorWaveform(std::vector<std::uint8_t>(audio.begin(),audio.end()),".wav",&cancelAudio),
+        "cancelled waveform is not published");
     Check(waveform && waveform->Duration()==4. && waveform->Range(0,4).sampleCount==32000 &&
           waveform->Range(.49,.53).maximum>.5f,"streaming WAV waveform");
     const auto oggWave=DecodeEditorWaveform(std::vector<std::uint8_t>(oggBytes.begin(),oggBytes.end()),".ogg");

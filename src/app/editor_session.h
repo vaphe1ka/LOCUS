@@ -7,6 +7,8 @@
 
 #include <string>
 #include <future>
+#include <atomic>
+#include <memory>
 
 namespace locus::core { class TurnJudge; }
 namespace locus::app {
@@ -48,6 +50,7 @@ public:
         : editor_(editor), ui_(ui), playback_(playback), music_(music),
           audioPath_(editorAudioPath), previewBeat_(previewStartBeat),
           status_(status) {}
+    ~EditorSession();
 
     EditorUiAction ApplyControls(const EditorControls& input, double now);
     bool BeginTest(EditorTestTarget target, double now, std::string& error);
@@ -72,6 +75,7 @@ private:
 
     core::MetronomeCursor metronome_;
     std::future<std::shared_ptr<const core::AudioWaveform>> waveformJob_;
+    std::shared_ptr<std::atomic<bool>> waveformCancel_;
     std::uint64_t waveformRevision_=~std::uint64_t{0};
     std::uint64_t jobRevision_=0;
     std::shared_ptr<const core::AudioWaveform> waveform_;

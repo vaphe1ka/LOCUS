@@ -211,6 +211,9 @@ int main() {
     bool onlineCustom=false;
     ok &= Check(onlineSong.LoadFromFile(onlinePath),"previous decoder");
     const auto previousRevision=onlineSong.SourceRevision();
+    const auto previousSource=onlineSong.EncodedSource();
+    ok &= Check(previousSource && !previousSource->bytes.empty() && previousSource->format==".wav" &&
+        onlineSong.EncodedSource()==previousSource,"immutable source snapshot is shared");
     onlineSession.SetTestOrigin({0.0,0});
     const app::LibraryPlaybackContext onlineContext{
         onlineSong,onlinePath,onlineActive,onlineTitle,onlinePlayback,onlineJudge,onlineSession,onlineCustom};
@@ -227,7 +230,12 @@ int main() {
         onlinePath==lease->Audio().wstring()&&onlineTitle==lease->Chart().title&&
         onlineActive.lengthBeats==lease->Chart().route.lengthBeats&&!onlineSession.IsEditorTest()&&
         onlineSong.Ready()&&onlineSong.DurationSeconds()==3,"online activation commits exact revision");
+    const auto nextSource=onlineSong.EncodedSource();
+    ok &= Check(nextSource && nextSource!=previousSource && !previousSource->bytes.empty(),
+        "old source retained across successful swap");
     onlineSong.Shutdown();lease.reset();
+    ok &= Check(!onlineSong.EncodedSource() && nextSource && !nextSource->bytes.empty(),
+        "worker snapshot survives transport shutdown");
 
     if (!ok) return 1;
     std::cout << "LIBRARY_PLAYBACK_PASS validation=1 audio-reuse=1 failure-atomic=1\n";
