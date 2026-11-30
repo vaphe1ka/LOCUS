@@ -88,12 +88,9 @@ const EditorSetView& EditorSetController::FrameView() const {
         cache.ready=true;
     }
     const auto& ui=ctx_.ui;
-    if (rebuild || cache.selectedId!=ui.setSelectedId ||
-        cache.selected!=ui.setSelected || cache.firstVisible!=ui.setFirstVisible) {
+    if (rebuild || cache.selectedId!=ui.setSelectedId) {
         UpdateViewSelection(cache.view);
         cache.selectedId=ui.setSelectedId;
-        cache.selected=ui.setSelected;
-        cache.firstVisible=ui.setFirstVisible;
     }
     cache.view.publicationStatus=publicationStatus_;
     cache.view.publicationButton=publicationButton_;
@@ -160,7 +157,6 @@ EditorSetView EditorSetController::BuildView() const {
 
 void EditorSetController::UpdateViewSelection(EditorSetView& view) const {
     view.selected=-1;
-    view.firstVisible=0;
     const int count=static_cast<int>(view.difficulties.size());
     if (count==0) return;
     if (!ctx_.ui.setSelectedId.empty()) {
@@ -169,17 +165,8 @@ void EditorSetController::UpdateViewSelection(EditorSetView& view) const {
         if (at != view.difficultyIds.end())
             view.selected = static_cast<int>(at - view.difficultyIds.begin());
     }
-    if (view.selected < 0 && !view.newDifficultyDraft)
-        view.selected = ctx_.ui.setSelected < 0 ? std::max(0, view.current)
-            : std::clamp(ctx_.ui.setSelected, 0, count - 1);
-    view.firstVisible = std::clamp(ctx_.ui.setFirstVisible, 0,
-                                   std::max(0, count - 5));
-    if (ctx_.ui.setSelected < 0) {
-        if (view.selected >= 0 && view.selected < view.firstVisible)
-            view.firstVisible = view.selected;
-        if (view.selected >= view.firstVisible + 5)
-            view.firstVisible = view.selected - 4;
-    }
+    if(view.selected<0 && !view.newDifficultyDraft)
+        view.selected=std::max(0,view.current);
 }
 
 bool EditorSetController::ApplyTempoMap(
@@ -268,7 +255,6 @@ bool EditorSetController::SyncSongTiming(EditorHistoryOperation operation) {
                true);
         return false;
     }
-    ctx_.ui.setSelected = -1;
     ctx_.files.DropCleanParked();
     Notice("SONG SET TEMPO MAP UPDATED");
     return true;
@@ -325,17 +311,15 @@ bool EditorSetController::CommitMetadata(
     return true;
 }
 
-bool EditorSetController::FocusDifficulty(int index) {
+bool EditorSetController::SelectDifficultyId(const std::string& id) {
+    if(id.empty()) return false;
     const auto& view=FrameView();
-    if (index < 0 || index >= static_cast<int>(view.difficulties.size()) ||
-        index >= static_cast<int>(view.comparisonOptions.size()))
+    if(std::find(view.difficultyIds.begin(),view.difficultyIds.end(),id)==view.difficultyIds.end())
         return false;
-    const auto& id = view.difficultyIds[static_cast<std::size_t>(index)];
-    const bool activate = ctx_.ui.setSelectedId == id;
-    ctx_.ui.setSelectedId = id;
-    ctx_.ui.setSelected = index;
-    ctx_.ui.setupDraftSelected = false;
-    if (activate) Request(EditorSetAction::Open);
+    const bool activate=ctx_.ui.setSelectedId==id;
+    ctx_.ui.setSelectedId=id;
+    ctx_.ui.setupDraftSelected=false;
+    if(activate) Request(EditorSetAction::Open);
     return true;
 }
 
@@ -343,16 +327,8 @@ void EditorSetController::ClickDraft(double& now) {
     if (!ctx_.chartPath.empty()) return;
     const bool activate = ctx_.ui.setupDraftSelected;
     ctx_.ui.setSelectedId.clear();
-    ctx_.ui.setSelected = -1;
     ctx_.ui.setupDraftSelected = true;
     if (activate) EnterChart(now);
-}
-
-bool EditorSetController::SelectDifficultyId(const std::string& id) {
-    const auto& view=FrameView();
-    const auto it = std::find(view.difficultyIds.begin(), view.difficultyIds.end(), id);
-    return it != view.difficultyIds.end() &&
-        FocusDifficulty(static_cast<int>(it - view.difficultyIds.begin()));
 }
 
 bool EditorSetController::CommitDifficultyTitle(const std::string& value, double& now) {
@@ -593,7 +569,6 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
             if (request.chart != fs::path(ctx_.chartPath) &&
                 !ctx_.files.OpenFromLibrary(request.chart.wstring(), error)) break;
             ctx_.files.CloseAllComparisons();
-            ctx_.ui.setSelected = -1;
             ctx_.ui.setSelectedId.clear();
             ctx_.ui.setupDraftSelected = false;
             ctx_.ui.tab = EditorTab::Route;
@@ -605,8 +580,9 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
             const fs::path audio = song->audioFile;
             if (!ctx_.files.NewDifficultyFromLibrary(
                     audio.wstring(), folder.wstring(), error)) break;
-            ctx_.ui.tab = EditorTab::Set;
-            ctx_.ui.setSelected = -1;
+            ctx_.ui.tab=EditorTab::Set;
+            ctx_.ui.setSelectedId.clear();
+            ctx_.ui.setupDraftSelected=false;
             ctx_.ui.requestDifficultyTitleFocus=true;
             Notice("NAME THE NEW DIFFICULTY, THEN OPEN CHART EDITOR");
             return true;
@@ -618,8 +594,9 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
                 Notice("COPY CREATED; OPEN FAILED: " + error, true);
                 return false;
             }
-            ctx_.ui.tab = EditorTab::Set;
-            ctx_.ui.setSelected = -1;
+            ctx_.ui.tab=EditorTab::Set;
+            ctx_.ui.setSelectedId.clear();
+            ctx_.ui.setupDraftSelected=false;
             Notice("DIFFICULTY COPIED AND OPENED");
             return true;
         }
@@ -644,7 +621,6 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
                     ctx_.ui.tab = EditorTab::Set;
                 }
             }
-            ctx_.ui.setSelected = -1;
             ctx_.ui.setSelectedId.clear();
             Notice("DIFFICULTY MOVED TO TRASH - RESTORE LAST TO UNDO");
             return true;

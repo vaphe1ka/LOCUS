@@ -142,3 +142,8 @@ Only ROUTE and SET remain as editor tabs. Deleted nativeChrome, the old
 coordinate-based toolrail/compass/snap/setup controls and synthetic file
 commands. Raw pointer input is reserved for the canvas; tests issue the
 same typed controls as the native presenter.
+
+Song Setup selection now stores only stable difficulty ID; removed the legacy
+numeric fallback, five-row scroll state and positional selection command.
+Native virtualization owns its scroll offset. Stale IDs cannot activate an
+unrelated row after catalog resorting.

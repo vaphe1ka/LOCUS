@@ -217,22 +217,30 @@ int main() {
             if (view.comparisonOptions[i].file == path) return static_cast<int>(i);
         return -1;
     };
+    const auto idFor=[&](const fs::path& path) {
+        const auto& view=sets.FrameView();
+        const int index=indexFor(path);
+        return index>=0?view.difficultyIds[static_cast<std::size_t>(index)]:std::string{};
+    };
     const auto& initialView=sets.FrameView();
     const auto* cachedRows=initialView.comparisonOptions.data();
     const auto initialCatalogRevision=initialView.catalogRevision;
     bool reused=cachedRows && initialView.comparisonOptions.size()==2;
     for (int i=0;i<128;++i) {
-        editorUi.setSelected=i%2;
+        editorUi.setSelectedId=initialView.difficultyIds[static_cast<std::size_t>(i%2)];
         const auto& frame=sets.FrameView();
         reused &= frame.comparisonOptions.data()==cachedRows &&
             frame.catalogRevision==initialCatalogRevision &&
             frame.selected==i%2;
     }
-    editorUi.setSelected=-1;
+    editorUi.setSelectedId.clear();
+    ok &= Check(!sets.SelectDifficultyId("no-longer-installed") &&
+                editorUi.setSelectedId.empty() && !sets.HasPending(),
+                "stale difficulty identity cannot select or open a different row");
     ok &= Check(reused,"frame view reuses catalog rows across cursor and selection changes");
     editorUi.tab = app::EditorTab::Set;
     editorUi.comparisonFiles.push_back(installedHard);
-    ok &= Check(sets.FocusDifficulty(indexFor(installedHard)) &&
+    ok &= Check(sets.SelectDifficultyId(idFor(installedHard)) &&
                 !sets.HasPending() && chartPath == installedEasy.wstring() &&
                 editorUi.tab == app::EditorTab::Set,
                 "first click selects Hard without opening or changing comparison");
@@ -246,13 +254,13 @@ int main() {
                     "Hard selection probe" &&
                 sets.CommitDifficultyTitle("Hard", now),
                 "rename selected inactive difficulty without opening or saving current chart");
-    ok &= Check(sets.FocusDifficulty(indexFor(installedHard)) &&
+    ok &= Check(sets.SelectDifficultyId(idFor(installedHard)) &&
                 !sets.HasPending() && chartPath == installedHard.wstring() &&
                 editorUi.tab == app::EditorTab::Route &&
                 editorUi.comparisonFiles.empty() && !files.ParkedEditor(installedEasy),
                 "Song Setup > Hard opens standalone, not a comparison pane");
     editorUi.tab = app::EditorTab::Set;
-    ok &= Check(sets.FocusDifficulty(indexFor(installedEasy)) &&
+    ok &= Check(sets.SelectDifficultyId(idFor(installedEasy)) &&
                 editorUi.tab == app::EditorTab::Set &&
                 sets.EnterChart(now) &&
                 chartPath == installedEasy.wstring() &&
@@ -692,7 +700,7 @@ int main() {
                 editor.Data().difficultyId == playedDifficultyId,
                 "Open played difficulty before rename");
     editorUi.tab = app::EditorTab::Set;
-    sets.FocusDifficulty(indexFor(installedHard));
+    sets.SelectDifficultyId(idFor(installedHard));
     ok &= Check(editorUi.tab == app::EditorTab::Set && !sets.HasPending() &&
                 sets.CommitDifficultyTitle("Hard Renamed", now),
                 "Song Setup > Rename saves installed clean difficulty after completed PLAY");

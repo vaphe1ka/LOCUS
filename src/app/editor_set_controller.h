@@ -73,7 +73,6 @@ public:
     // metadata publication path. The identity prevents stale-focus writes.
     bool CommitMetadata(EditorSetField field, const std::string& value,
                         const std::string& expectedSetId);
-    bool FocusDifficulty(int index);
     bool SelectDifficultyId(const std::string& id);
     void ClickDraft(double& now);
     bool EnterChart(double& now);
@@ -104,7 +103,6 @@ private:
         std::wstring chartPath;
         std::string title,selectedId;
         bool hasAudio=false;
-        int selected=-1,firstVisible=0;
     };
     mutable ViewCache viewCache_;
     bool Execute(const EditorSetRequest& request);

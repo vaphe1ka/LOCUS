@@ -115,7 +115,7 @@ struct EditorSetView {
     // storage or retains pointers into a catalog snapshot.
     std::function<bool(const std::filesystem::path&,core::LoadedChart&,
                        std::string&)> loadComparison;
-    int current = -1, selected = -1, firstVisible = 0;
+    int current=-1,selected=-1;
     // A published catalog refresh permits a retry of failed lazy loads
     // even if the difficulty's content fingerprint is unchanged.
     std::uint64_t catalogRevision = 0;
@@ -147,10 +147,8 @@ struct EditorUiState {
     bool HasRange() const noexcept {
         return rangeFirst >= 0 && rangeLast >= rangeFirst;
     }
-    int setSelected = -1; // fallback selection for older callers
     std::string setSelectedId; // explicit selection, independent of open document
     bool setupDraftSelected = false;
-    int setFirstVisible = 0;
     // Reference charts are identities, not song-library indices: rating
     // recalculation can reorder the library without changing the selection.
     std::vector<std::filesystem::path> comparisonFiles; // At most 2; visual order excluding the active chart.
