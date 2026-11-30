@@ -56,7 +56,7 @@ public:
                     if (!visible) continue;
                     auto* slider=row->GetChild(1);
                     const double value=options.weights.Value(control.key);
-                    const int position=TaikoSliderPosition(value);
+                    const int position=TaikoSliderPosition(control.key,value);
                     if (slider->GetAttribute<int>("value",-1)!=position)
                         slider->SetAttribute("value",position);
                     auto* field=row->GetChild(2);
@@ -103,6 +103,8 @@ public:
         if (!HasTaikoControl(view.taiko->style,i)) return {};
         const bool manual=target->HasAttribute("data-weight-text");
         const auto parsed=ParseTaikoValue(value,!manual);
+        if (!manual && parsed && *parsed>TaikoSliderMax(kTaikoControls[i].key)/double(kTaikoSliderScale))
+            return {};
         if (manual) invalid_[i]=!parsed;
         target->SetClass("invalid",!parsed);
         if (!parsed) return {};
@@ -110,7 +112,7 @@ public:
     }
 private:
     void Build(Rml::Element* parent) {
-        std::string markup="<div class='meta weight-help'>All coefficients range from 0 to "+FormatTaikoValue(core::TaikoWeights::maxValue)+". Each label shows its default. Raise musical preferences to favour them; raise strain costs to avoid them. Pattern frequency: 1.00 normal, smaller means rarer, larger means more frequent, zero forbids the event.</div>";
+        std::string markup="<div class='meta weight-help'>Sliders cover zero to twice each default. Numeric fields accept 0 to "+FormatTaikoValue(core::TaikoWeights::maxValue)+", including values beyond the slider. Each label shows its default. Raise musical preferences to favour them; raise strain costs to avoid them. Pattern frequency: 1.00 normal, smaller means rarer, larger means more frequent, zero forbids the event.</div>";
         std::string_view group;
         for (const auto& control:kTaikoControls) {
             if (group!=control.group) {
@@ -120,8 +122,8 @@ private:
             const std::string index=std::to_string(static_cast<int>(control.key));
             markup+="<div class='weight-row' id='weight-"+index+"'><label for='slider-"+index+"'>"+
                 control.label+" ("+FormatTaikoValue(core::TaikoWeights::Default(control.key))+")</label><input type='range' id='slider-"+index+"' data-weight='"+index+
-                "' min='0' max='"+std::to_string(kTaikoSliderMax)+"' step='1' value='"+
-                std::to_string(TaikoSliderPosition(core::TaikoWeights::Default(control.key)))+
+                "' min='0' max='"+std::to_string(TaikoSliderMax(control.key))+"' step='1' value='"+
+                std::to_string(TaikoSliderPosition(control.key,core::TaikoWeights::Default(control.key)))+
                 "'/><input type='text' class='weight-number' id='number-"+index+"' data-weight='"+index+
                 "' data-weight-text='true' maxlength='24' value='"+FormatTaikoValue(core::TaikoWeights::Default(control.key))+"'/></div>";
         }

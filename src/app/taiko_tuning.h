@@ -71,7 +71,10 @@ inline std::string FormatTaikoValue(double value) {
     return text;
 }
 inline constexpr int kTaikoSliderScale=100;
-inline constexpr int kTaikoSliderMax=static_cast<int>(core::TaikoWeights::maxValue*kTaikoSliderScale);
+inline int TaikoSliderMax(core::TaikoWeight key) {
+    return static_cast<int>(std::lround(kTaikoSliderScale*
+        std::min(core::TaikoWeights::maxValue,2.*core::TaikoWeights::Default(key))));
+}
 
 // Range widgets emit integer ticks; convert before checking the shared
 // coefficient bound. Manual entry retains arbitrary fractional precision.
@@ -89,8 +92,9 @@ inline std::optional<double> ParseTaikoValue(std::string text,bool slider=false)
     if (value<0 || value>core::TaikoWeights::maxValue) return {};
     return value;
 }
-inline int TaikoSliderPosition(double value) {
-    return static_cast<int>(std::lround(kTaikoSliderScale*value));
+inline int TaikoSliderPosition(core::TaikoWeight key,double value) {
+    return std::clamp(static_cast<int>(std::lround(kTaikoSliderScale*value)),
+                      0,TaikoSliderMax(key));
 }
 
 enum class TaikoEditKind { Style, Grid, Repeat, Expand, Reset, Weight };

@@ -1096,11 +1096,12 @@ int main(int argc, char** argv) {
         } listener(global);
         globalDoc->AddEventListener("change",&listener);
         auto* slider=element("slider-0");
-        ok &= Check(slider->GetAttribute<int>("max",0)==1000 &&
+        ok &= Check(slider->GetAttribute<int>("max",0)==200 &&
+            element("slider-21")->GetAttribute<int>("max",0)==560 &&
             ParseTaikoValue("10")==10. && !ParseTaikoValue("10.001") &&
-            ParseTaikoValue("1000",true)==10. && !ParseTaikoValue("1001",true) &&
+            ParseTaikoValue("200",true)==2. && !ParseTaikoValue("1001",true) &&
             !ParseTaikoValue("1.5",true),
-            "all weights use 0..10 coefficients with 1000 integer slider ticks");
+            "sliders cover twice their defaults; manual input is independently limited to ten");
         slider->Focus();
         context->ProcessKeyDown(Rml::Input::KI_RIGHT,0);
         context->ProcessKeyUp(Rml::Input::KI_RIGHT,0);
@@ -1141,9 +1142,14 @@ int main(int argc, char** argv) {
         ok &= Check(edit && edit->value==10.,"manual maximum is accepted");
         if(edit) tuning.Apply(*importView.taiko,*edit);
         global.Sync(importView);
-        global.Change(slider,"1000");
+        ok &= Check(slider->GetAttribute<int>("value",-1)==200 &&
+            importView.taiko->weights.Value(TaikoWeight::Stream)==10.,
+            "manual weight beyond slider range retains its exact value");
+        global.Change(slider,"201");
+        ok &= Check(!global.TakeTaikoEdit(),"slider rejects ticks outside its own range");
+        global.Change(slider,"200");
         edit=global.TakeTaikoEdit();
-        ok &= Check(edit && edit->value==10.,"raw slider maximum converts to ten");
+        ok &= Check(edit && edit->value==2.,"slider maximum is twice its default");
         global.Change(number,"nan");
         ok &= Check(!global.TakeTaikoEdit(),"nonfinite input rejected");
         global.Click(approve);

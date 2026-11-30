@@ -119,8 +119,9 @@ a glyph is unavailable.
 Settings binding rows are generated only on group changes; rebind/capture
 updates existing buttons and preserves focus. The production presenter is
 linked into the RML layout test rather than duplicating its markup.
-Taiko tuning uses only direct semantic weight edits, with no legacy compact
-selector or separate numeric range for manual fields.
+Taiko tuning uses direct semantic weight edits, with no legacy compact
+selector. Slider ranges are derived from individual defaults; numeric input
+has a shared upper bound of ten.
 
 Retired the fixed-coordinate Home, library and Settings menu geometry and
 its `locus_menu_canvas` target. Home commands use a typed enum; Home state
