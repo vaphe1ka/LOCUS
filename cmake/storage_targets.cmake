@@ -35,6 +35,7 @@ add_library(locus_song_library STATIC
     src/app/library_chart_payload.cpp
     src/app/song_library.cpp
     src/app/song_library_scan.cpp
+    src/app/song_library_cache.cpp
     src/app/song_library_metadata.cpp
     src/app/song_library_packages.cpp
     src/app/editor_import_job.cpp
@@ -43,7 +44,7 @@ add_library(locus_song_library STATIC
     src/app/song_library_install.cpp
     src/app/song_library_trash.cpp
 )
-target_link_libraries(locus_song_library PUBLIC locus_chart_storage PRIVATE miniz locus_pcm_decoder Threads::Threads)
+target_link_libraries(locus_song_library PUBLIC locus_chart_storage PRIVATE miniz locus_pcm_decoder Threads::Threads nlohmann_json::nlohmann_json)
 
 add_library(locus_library_selection STATIC
     src/app/library_selection.cpp

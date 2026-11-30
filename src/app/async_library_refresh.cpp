@@ -32,7 +32,7 @@ bool AsyncLibraryRefresh::Start(const SongLibrary& current,
                     ? std::move(seed) : std::make_unique<SongLibrary>(root);
                 try {
                     result.success = result.index->Refresh(
-                        result.status, stop.get());
+                        result.status, stop.get(),true);
                 } catch (const std::exception& e) {
                     result.status = std::string("Scan failed: ") + e.what();
                 } catch (...) {

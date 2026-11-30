@@ -110,7 +110,8 @@ public:
     explicit SongLibrary(std::filesystem::path root) : root_(std::move(root)) {}
 
     bool Refresh(std::string& message,
-                 const std::atomic<bool>* cancelled = nullptr);
+                 const std::atomic<bool>* cancelled = nullptr,
+                 bool persistentCache = false);
     // Publish an isolated scan only on the main thread, once its original
     // catalog generation was validated by the caller.
     bool PublishScannedIndex(SongLibrary&& scanned);

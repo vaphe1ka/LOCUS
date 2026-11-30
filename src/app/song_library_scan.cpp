@@ -1,5 +1,6 @@
 #include "app/song_library.h"
 #include "app/song_library_internal.h"
+#include "app/song_library_cache.h"
 #include "app/chart_file.h"
 #include "app/chart_file_fingerprint.h"
 #include "app/song_set_storage.h"
@@ -34,7 +35,7 @@ bool CanonicalChildOf(const fs::path& parent, const fs::path& child) {
 }
 
 bool SongLibrary::Refresh(std::string& message,
-                          const std::atomic<bool>* cancelled) {
+                          const std::atomic<bool>* cancelled,bool persistentCache) {
     std::error_code ec;
     fs::create_directories(root_, ec);
     if (ec) {
@@ -51,12 +52,14 @@ bool SongLibrary::Refresh(std::string& message,
     // File reuse requires size, timestamp AND a content fingerprint, so an
     // external same-size / same-mtime edit cannot silently reuse stale notes.
     // Song Set timing remains authoritative in the manifest.
+    const auto cached=persistentCache && songs_.empty()?ReadLibraryCache(root):std::vector<LibrarySong>{};
+    const auto& priorSongs=songs_.empty()?cached:songs_;
     struct PriorChart { const LibraryChart* chart; const LibrarySong* song; };
     std::unordered_map<fs::path,PriorChart> previous;
     std::size_t knownChartCount = 0;
-    for (const auto& song : songs_) knownChartCount += song.charts.size();
+    for (const auto& song : priorSongs) knownChartCount += song.charts.size();
     previous.reserve(knownChartCount);
-    for (const auto& song : songs_)
+    for (const auto& song : priorSongs)
         for (const auto& chart : song.charts)
             previous.emplace(chart.file,PriorChart{&chart,&song});
     LibraryRefreshStats stats;
@@ -328,6 +331,12 @@ bool SongLibrary::Refresh(std::string& message,
               });
     if (cancelled && cancelled->load(std::memory_order_relaxed)) {
         message = "Library scan cancelled.";
+        return false;
+    }
+    if (persistentCache && !(cancelled && cancelled->load(std::memory_order_relaxed)))
+        WriteLibraryCache(root,next);
+    if (cancelled && cancelled->load(std::memory_order_relaxed)) {
+        message="Library scan cancelled.";
         return false;
     }
     songs_ = std::move(next);

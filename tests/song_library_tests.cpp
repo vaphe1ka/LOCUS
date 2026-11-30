@@ -1212,6 +1212,42 @@ int main(int argc,char** argv) {
                 "warm refresh reuses summaries without materializing notes");
     ok &= Check(HasConsistentCatalogMetadata(library),
                 "warm scan preserves title, difficulty ID and note count");
+    {
+        SongLibrary firstProcess(library.Root());
+        ok &= Check(firstProcess.Refresh(note,nullptr,true) &&
+                    firstProcess.LastRefreshStats().parsedCharts==chartTotal,
+                    "first persistent scan writes only validated summaries");
+        SongLibrary restarted(library.Root());
+        const bool restored=restarted.Refresh(note,nullptr,true);
+        ok &= Check(restored && restarted.LastRefreshStats().reusedCharts==chartTotal &&
+                    restarted.LastRefreshStats().parsedCharts==0 &&
+                    HasConsistentCatalogMetadata(restarted),
+                    "cold process reuses verified persistent index without chart parsing");
+        if (restored && !restarted.Songs().empty()) {
+            const auto selected=restarted.Songs()[0].charts[0];
+            const auto original=Read(selected.file);
+            auto altered=original;
+            const auto at=altered.find('\n');
+            if (at!=std::string::npos) {
+                altered[at]=' ';
+                Write(selected.file,altered);
+                fs::last_write_time(selected.file,selected.indexedWriteTime,ec);
+                SongLibrary edited(library.Root());
+                ok &= Check(!ec && edited.Refresh(note,nullptr,true) &&
+                            edited.LastRefreshStats().parsedCharts==1 &&
+                            edited.LastRefreshStats().reusedCharts==chartTotal-1,
+                            "persistent cache detects same-size/same-time byte change");
+                Write(selected.file,original);
+                fs::last_write_time(selected.file,selected.indexedWriteTime,ec);
+            }
+        }
+        Write(library.Root()/L".locus-index","corrupted cache");
+        SongLibrary corrupted(library.Root());
+        ok &= Check(corrupted.Refresh(note,nullptr,true) &&
+                    corrupted.LastRefreshStats().parsedCharts==chartTotal &&
+                    HasConsistentCatalogMetadata(corrupted),
+                    "corrupt cache falls back to authoritative scan");
+    }
 
     ok &= Check(library.SetPreviewStartMs(0, 21000, error) &&
                 library.Refresh(note) &&
