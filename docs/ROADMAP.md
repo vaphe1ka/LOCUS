@@ -30,7 +30,7 @@ Concrete regressions live in GitHub Issues; see [engineering status](REFACTORING
 ## 2. Online baseline (implemented, not fully accepted)
 
 The private native vertical slice includes Keycloak sign-in, PostgreSQL schema
-14, catalog, immutable package download, server-issued attempts, replay upload
+15, catalog, immutable package download, server-issued attempts, replay upload
 and C++ verification, editor publication, private score history, ranked revision
 leaderboards, public profile and global Ranking V1. Windows/WSL sign-in →
 download → HD play → verified 10.7 PP was confirmed once. It is not proof of
@@ -405,6 +405,14 @@ not merged retroactively. Real-worker integration exercises metadata versus
 gameplay updates, historical attempt verification, adding/renaming/removing
 difficulties and explicit restoration of historical bytes as a new publication
 (schema 14). CI/manual acceptance remains pending.
+W7.4 set lifecycle slice: owner-scoped withdrawal/restore with version and
+base checks, atomic revision visibility/rank changes, audit, hold protection
+and attempt/publication generation invalidation (schema 15). Owner read
+endpoints retain hidden current identities. SET has explicit WITHDRAW ONLINE /
+RESTORE ONLINE actions with confirmation; local files stay untouched.
+Integration tests cover withdrawal, direct-ID access, ranking, queued work,
+foreign owners and restoration. Individual difficulty withdrawal and physical
+acceptance remain pending.
 No W7 task is marked complete.
 Use the private stand and Windows acceptance guides as execution procedures,
 not separate roadmaps. For each completed task record in this section (or link
