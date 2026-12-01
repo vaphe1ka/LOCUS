@@ -74,12 +74,21 @@ int main(){
     Json row=Entry(51);
     Json detail={{"setId",set.detailSet},{"publicationId",Id(999)},{"title",row["title"]},
         {"artist",row["artist"]},{"mapper",row["mapper"]},{"ownerId",row["ownerId"]},
-        {"ownerName",row["ownerName"]},{"tags",Json::array({"tech","stream"})},{"archiveBytes",100}};
+        {"ownerName",row["ownerName"]},{"tags",Json::array({"tech","stream"})},{"archiveBytes",100},{"thumbnailSha256",nullptr}};
     for(const char* field:{"setId","title","artist","mapper","ownerId","ownerName"})row.erase(field);
     detail["difficulties"]=Json::array({row});
     auto complete=ParseCatalog(Response(detail),{},set);
     Check(complete&&complete->items[0].setId==set.detailSet&&complete->tags.size()==2&&
         complete->publicationId==Id(999)&&complete->archiveBytes==100,"complete set detail");
+    std::string rgb(ThumbnailBytes,'\0');
+    detail["thumbnailSha256"]=HashContentBytes(rgb);
+    auto withThumb=ParseCatalog(Response(detail),{},set);
+    Check(withThumb&&ThumbnailPath(*withThumb)=="/api/v1/maps/sets/"+set.detailSet+"/thumbnail/"+Id(999),"bound thumbnail route");
+    Check(ReadThumbnail(*withThumb,{net::HttpError::None,200,rgb,"application/octet-stream"}),"verified raster");
+    rgb[0]=1;
+    Check(!ReadThumbnail(*withThumb,{net::HttpError::None,200,rgb,"application/octet-stream"})&&withThumb->thumbnailRgb.empty(),"corrupt raster rejected");
+    detail["thumbnailSha256"]="invalid";Check(!ParseCatalog(Response(detail),{},set),"invalid thumbnail digest");
+    detail["thumbnailSha256"]=nullptr;
     detail["setId"]=Id(1);Check(!ParseCatalog(Response(detail),{},set),"foreign detail");
     return 0;
 }

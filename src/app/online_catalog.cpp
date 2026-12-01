@@ -91,7 +91,7 @@ std::optional<CatalogPage> ParseCatalog(const net::HttpResult& response,std::str
     std::string error;
     if (!core::detail::ValidateJsonStructure(response.body,error)) return {};
     const auto j=Json::parse(response.body,nullptr,false);
-    if (!j.is_object()||j.size()!=(detail?10:2)) return {};
+    if (!j.is_object()||j.size()!=(detail?11:2)) return {};
     CatalogPage result;
     try {
         CatalogEntry shared;
@@ -101,6 +101,11 @@ std::optional<CatalogPage> ParseCatalog(const net::HttpResult& response,std::str
             result.publicationId=j.at("publicationId").get<std::string>();
             if(!PackagePath(result.publicationId))return {};
             result.archiveBytes=j.at("archiveBytes").get<std::uint64_t>();
+            const auto& thumb=j.at("thumbnailSha256");
+            if(!thumb.is_null()){
+                result.thumbnailSha256=thumb.get<std::string>();
+                if(!net::ValidDownloadIdentity({ThumbnailBytes,result.thumbnailSha256}))return {};
+            }
             const auto& tags=j.at("tags");
             if(!tags.is_array()||tags.size()>64)return {};
             std::set<std::string> unique;
@@ -137,6 +142,19 @@ std::optional<CatalogPage> ParseCatalog(const net::HttpResult& response,std::str
         }
         return result;
     } catch (const Json::exception&) { return {}; }
+}
+std::optional<std::string> ThumbnailPath(const CatalogPage& page) {
+    if(page.items.empty()||!PackagePath(page.items.front().setId)||!PackagePath(page.publicationId)||
+        !net::ValidDownloadIdentity({ThumbnailBytes,page.thumbnailSha256}))return {};
+    return "/api/v1/maps/sets/"+page.items.front().setId+"/thumbnail/"+page.publicationId;
+}
+bool ReadThumbnail(CatalogPage& page,net::HttpResult response) {
+    page.thumbnailRgb.clear();
+    if(!ThumbnailPath(page)||response.error!=net::HttpError::None||response.status!=200||
+        response.contentType!="application/octet-stream"||response.body.size()!=ThumbnailBytes||
+        HashContentBytes(response.body)!=page.thumbnailSha256)return false;
+    page.thumbnailRgb=std::move(response.body);
+    return true;
 }
 CatalogResult ReadCatalog(const net::HttpResult& response,std::string_view after,const CatalogQuery& query) {
     if (response.error==net::HttpError::Cancelled) return {FetchStatus::Cancelled,{}};

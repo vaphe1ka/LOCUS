@@ -6,6 +6,8 @@ namespace locus::app::online {
 inline constexpr std::size_t CatalogPageSize=50;
 inline constexpr std::size_t CatalogResponseLimit=1024*1024;
 inline constexpr std::size_t SetDetailResponseLimit=4*1024*1024;
+inline constexpr int ThumbnailWidth=192,ThumbnailHeight=108;
+inline constexpr std::size_t ThumbnailBytes=ThumbnailWidth*ThumbnailHeight*3;
 enum class CatalogStatus { All, Ranked, Unranked };
 enum class CatalogSort { Identity, StarsAscending, StarsDescending };
 struct CatalogQuery {
@@ -29,9 +31,12 @@ struct CatalogPage {
     std::string publicationId; // detail only
     std::vector<std::string> tags;
     std::uint64_t archiveBytes=0;
+    std::string thumbnailSha256,thumbnailRgb; // fixed verified raster; empty on unavailable
 };
 std::optional<std::string> CatalogPath(std::string_view after={},const CatalogQuery& query={});
 std::optional<CatalogPage> ParseCatalog(const net::HttpResult& response,std::string_view after={},const CatalogQuery& query={});
+std::optional<std::string> ThumbnailPath(const CatalogPage& page);
+bool ReadThumbnail(CatalogPage& page,net::HttpResult response);
 struct CatalogResult {
     FetchStatus status=FetchStatus::TransportFailed;
     std::optional<CatalogPage> page;

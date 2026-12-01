@@ -176,7 +176,13 @@ public:
         if(!api_) api_=net::HttpsTransport::Open(config_.apiOrigin);
         if(!api_) return {online::FetchStatus::TransportFailed,{}};
         const auto limit=query.detailSet.empty()?online::CatalogResponseLimit:online::SetDetailResponseLimit;
-        return online::ReadCatalog(api_->Get(*path,current.tokens.access,limit,cancel),after,query);
+        auto result=online::ReadCatalog(api_->Get(*path,current.tokens.access,limit,cancel),after,query);
+        if(result.page&&!cancel.load()){
+            if(const auto thumb=online::ThumbnailPath(*result.page))
+                online::ReadThumbnail(*result.page,api_->Get(*thumb,current.tokens.access,online::ThumbnailBytes,cancel));
+        }
+        if(cancel.load())return {online::FetchStatus::Cancelled,{}};
+        return result;
     }
     online::FetchStatus FetchMap(const Session& current,std::string_view id,
                                  const std::atomic_bool& cancel) override {
