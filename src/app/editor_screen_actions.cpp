@@ -12,7 +12,7 @@
 namespace locus::app {
 
 void EditorScreenActions::Apply(const FrameInput& input,double& now) {
-    if (context_.sets.ImportBusy()) return;
+    if (context_.sets.ImportBusy() || context_.files.Saving()) return;
     if (input.editor.seekSongTimeMs) {
         context_.session.ApplyControls(input.editor,now);
         return;
@@ -111,10 +111,10 @@ void EditorScreenActions::Apply(const FrameInput& input,double& now) {
             context_.files.AttachAudio(now);
             break;
         case EditorFileCommand::Save:
-            context_.files.Save(false, now);
+            context_.files.RequestSave(false,now);
             break;
         case EditorFileCommand::SaveAs:
-            context_.files.Save(true, now);
+            context_.files.RequestSave(true,now);
             break;
         case EditorFileCommand::TestPlay:
             if (context_.ui.tab != EditorTab::Route) return;
@@ -126,7 +126,7 @@ void EditorScreenActions::Apply(const FrameInput& input,double& now) {
 }
 
 bool EditorScreenActions::PollTest(bool allow,double now) {
-    return context_.session.PollTest(allow && !context_.sets.ImportBusy() &&
+    return context_.session.PollTest(allow && !context_.sets.ImportBusy() && !context_.files.Saving() &&
         context_.ui.tab==EditorTab::Route,context_.testTarget,now,
         context_.files.WorkspaceViewRevision(),context_.error);
 }

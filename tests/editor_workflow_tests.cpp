@@ -550,6 +550,32 @@ int main() {
         }
     }
 
+    // The normal Ctrl+S path stages disk work off the live editor/catalog.
+    // A modal excludes edits until commit; a denied write keeps the draft.
+    {
+        const auto awaitSave=[&] {
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+            while (files.Saving() && std::chrono::steady_clock::now()<deadline) {
+                files.PollSave();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return !files.Saving();
+        };
+        editor.SetTitle("Async Save Probe");
+        const auto revision=library.Revision();
+        ok &= Check(files.RequestSave(false,now) && files.Saving() &&
+            editor.Dirty() && library.Revision()==revision && chartPath==installedEasy.wstring(),
+            "worker snapshot does not publish to the live workspace");
+        ok &= Check(!files.RequestSave(false,now),"concurrent save request rejected");
+        ok &= Check(awaitSave() && !editor.Dirty() && library.Revision()>revision &&
+            fs::exists(fs::path(chartPath)) && editor.Data().title=="Async Save Probe",
+            "async save publishes chart and index together");
+        editor.SetTitle("Easy");
+        ok &= Check(files.RequestSave(false,now) && awaitSave() &&
+            !editor.Dirty() && chartPath==installedEasy.wstring(),
+            "async rename round trip preserves chart identity");
+    }
+
     // A saved difficulty may have a new filename while the library still
     // holds its old index. Saving it must first rescan, not create a copy.
     {

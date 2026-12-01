@@ -8,12 +8,26 @@ EditorPromptOwner EditorNavigation::Owner() const noexcept {
     return ChooseEditorPromptOwner(sets_.HasPending(),!files_.PendingClose().empty(),
         discard_.Pending());
 }
+bool EditorNavigation::HasPrompt() const noexcept {
+    return files_.Saving() || Owner()!=EditorPromptOwner::None;
+}
 ConfirmationView EditorNavigation::View() const {
+    if (files_.Saving()) {
+        ConfirmationView view;
+        view.visible=true;
+        view.canApprove=view.canCancel=false;
+        view.heading="SAVING CHART";
+        view.message="Writing the chart and refreshing its library index.";
+        return view;
+    }
     return EditorConfirmationView(sets_.Pending(),discard_.Pending(),
         !files_.PendingClose().empty(),status_);
 }
 
 void EditorNavigation::Handle(FrameInput& input,ConfirmationChoice choice) {
+    // A committed write cannot be cancelled. Keep the editor alive and
+    // responsive while excluding concurrent workspace mutations/navigation.
+    if (files_.Saving()) { input=FrameInput{}; return; }
     const auto owner=Owner();
     GuardEditorNavigation(input,ui_,owner==EditorPromptOwner::None);
     if (input.closeRequested) {
@@ -69,7 +83,7 @@ void EditorNavigation::SaveForQuit(FrameInput& input,bool blockedByUncommittedEd
     // Save and quit may never discard an unrelated skin or native edit buffer.
     input.quitConfirmed=false;
     input.quitCanceled=false;
-    if (blockedByUncommittedEdit || !files_.AnyDirty()) return;
+    if (files_.Saving() || blockedByUncommittedEdit || !files_.AnyDirty()) return;
     double now=clock_();
     input.quitConfirmed=files_.SaveAll(now);
 }

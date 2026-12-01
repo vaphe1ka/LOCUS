@@ -2,6 +2,9 @@
 
 #include "app/music_picker.h"
 #include "app/chart_editor_ui.h"
+#include "app/song_library.h"
+#include <future>
+#include <memory>
 
 #include <cstdint>
 #include <filesystem>
@@ -52,6 +55,11 @@ public:
     void Open(double& now, std::string& error);
     void AttachAudio(double& now);
     bool Save(bool saveAs, double& now);
+    // Ordinary save commands stage the same disk transaction on a worker.
+    // The workspace remains exclusively owned by the UI thread.
+    bool RequestSave(bool saveAs,double now);
+    bool Saving() const noexcept { return saveJob_.valid(); }
+    void PollSave();
     bool RenameInactiveDifficulty(const std::filesystem::path& file,
                                   const std::string& title, std::string& error);
 
@@ -89,6 +97,27 @@ public:
                                   std::string& error);
 
 private:
+    struct SaveRequest {
+        core::LoadedChart chart;
+        std::filesystem::path current,sourceAudio,targetSet;
+        std::optional<LibraryChart> installed;
+        std::optional<std::uint64_t> fingerprint;
+        double duration=0;
+        bool saveAs=false;
+    };
+    struct SaveOutcome {
+        std::filesystem::path destination;
+        std::optional<core::LoadedChart> saved;
+        std::optional<std::uint64_t> fingerprint;
+        std::wstring audio;
+        std::string status;
+        bool indexed=false;
+        std::unique_ptr<SongLibrary> index;
+    };
+    std::optional<SaveRequest> CaptureSave(bool saveAs,double now);
+    static SaveOutcome WriteSave(SaveRequest request,SongLibrary& index);
+    bool ApplySave(SaveOutcome outcome);
+    std::future<SaveOutcome> saveJob_;
     EditorFileContext context_;
     EditorFilePickers pickers_;
     std::uint64_t workspaceViewRevision_=0;

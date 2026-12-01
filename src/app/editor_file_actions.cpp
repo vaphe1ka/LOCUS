@@ -17,6 +17,7 @@
 #include "core/chart_json.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <string>
@@ -241,180 +242,241 @@ std::filesystem::path EditorFileActions::ActiveSetFolder() const {
     return {};
 }
 
-bool EditorFileActions::Save(bool saveAs, double& now) {
-    // Invalidate an in-flight disk snapshot before any chart transaction;
-    // a later Refresh failure must not allow an earlier scan to publish.
-    context_.library.MarkDiskMutation();
-    // LISTEN and library PLAY share this decoder. Never validate or save an
-    // old editor document against a different song's duration after TEST.
-    if (context_.audioPath != context_.loadedAudioPath) {
-        context_.status = "SAVE FAILED: REOPEN THIS CHART TO RESTORE ITS AUDIO";
-        return false;
+std::optional<EditorFileActions::SaveRequest> EditorFileActions::CaptureSave(bool saveAs,double now) {
+    if (Saving()) return {};
+    if (context_.audioPath!=context_.loadedAudioPath) {
+        context_.status="SAVE FAILED: REOPEN THIS CHART TO RESTORE ITS AUDIO";
+        return {};
     }
-    if (context_.preview.Playing())
-        context_.preview.Pause(now);
     if (!context_.music.Ready() || context_.audioPath.empty()) {
-        context_.status = "SAVE FAILED: ATTACH AUDIO FIRST";
-        return false;
+        context_.status="SAVE FAILED: ATTACH AUDIO FIRST";
+        return {};
     }
+    if (context_.preview.Playing()) context_.preview.Pause(now);
+    SaveRequest request;
+    request.chart=context_.editor.Data();
+    request.duration=context_.music.DurationSeconds();
+    request.current=context_.chartPath;
+    request.sourceAudio=context_.audioPath;
+    request.targetSet=newDifficultySet_;
+    request.fingerprint=documentFingerprint_;
+    request.saveAs=saveAs;
+    int song=-1,chart=-1;
+    if (!request.current.empty() && context_.library.FindChart(request.current,song,chart))
+        request.installed=context_.library.Songs()[static_cast<std::size_t>(song)]
+            .charts[static_cast<std::size_t>(chart)];
+    // Invalidate any in-flight scan before the first possible disk write.
+    context_.library.MarkDiskMutation();
+    return request;
+}
+
+EditorFileActions::SaveOutcome EditorFileActions::WriteSave(SaveRequest request,SongLibrary& index) {
+    namespace fs=std::filesystem;
+    SaveOutcome out;
+    auto& checked=request.chart;
     std::string error;
-    core::LoadedChart checked = context_.editor.Data();
-    if (!core::PrepareChartForSong(checked, context_.music.DurationSeconds(), error)) {
-        context_.status = "SAVE FAILED: " + error;
-        return false;
+    if (!core::PrepareChartForSong(checked,request.duration,error)) {
+        out.status="SAVE FAILED: "+error;
+        return out;
     }
-    const std::filesystem::path current(context_.chartPath);
-    int songIndex = -1, chartIndex = -1;
-    // Library paths are authoritative. Do not create a duplicate external
-    // authoring file on every save, or an implicit second library import.
-    bool installed = !current.empty() &&
-        context_.library.FindChart(current, songIndex, chartIndex);
-    // A previous save can commit on disk while the index refresh fails.
-    // Do not interpret its new path as an unsaved draft and duplicate it.
-    if (!installed && !current.empty() &&
-        IsPathWithinDirectory(context_.library.Root(), current)) {
+    const auto& current=request.current;
+    auto& installed=request.installed;
+    // A previous write may have committed while index publication failed.
+    // Re-resolve on disk, never reinterpret an installed chart as a new one.
+    if (!installed && !current.empty() && IsPathWithinDirectory(index.Root(),current)) {
         std::error_code ec;
-        const bool managedFile = std::filesystem::is_regular_file(current, ec) &&
-            !ec && std::filesystem::is_regular_file(
-                current.parent_path() / L"set.locus.json", ec) && !ec;
-        if (managedFile) {
-            std::string notice;
-            if (!context_.library.Refresh(notice)) {
-                context_.status = "SAVE DEFERRED: CHART EXISTS ON DISK; "
-                                  "LIBRARY RESCAN FAILED: " + notice;
-                return false;
+        const bool managed=fs::is_regular_file(current,ec) && !ec &&
+            fs::is_regular_file(current.parent_path()/L"set.locus.json",ec) && !ec;
+        if (managed) {
+            if (!index.Refresh(error,nullptr,true)) {
+                out.status="SAVE DEFERRED: CHART EXISTS ON DISK; LIBRARY RESCAN FAILED: "+error;
+                return out;
             }
-            installed = context_.library.FindChart(
-                current, songIndex, chartIndex);
-            if (!installed) {
-                context_.status = "SAVE DEFERRED: CHART EXISTS ON DISK "
-                                  "BUT IS NOT INDEXED";
-                return false;
+            int song=-1,chart=-1;
+            if (!index.FindChart(current,song,chart)) {
+                out.status="SAVE DEFERRED: CHART EXISTS ON DISK BUT IS NOT INDEXED";
+                return out;
             }
+            installed=index.Songs()[static_cast<std::size_t>(song)].charts[static_cast<std::size_t>(chart)];
         }
     }
     if (installed) {
         std::error_code ec;
-        const auto& song = context_.library.Songs()[
-            static_cast<std::size_t>(songIndex)];
-        if (!std::filesystem::equivalent(
-                std::filesystem::path(context_.audioPath),
-                song.audioFile, ec) || ec) {
-            context_.status = "SAVE FAILED: SONG SET USES A DIFFERENT SHARED AUDIO";
-            return false;
+        if (!fs::equivalent(request.sourceAudio,installed->audioFile,ec) || ec) {
+            out.status="SAVE FAILED: SONG SET USES A DIFFERENT SHARED AUDIO";
+            return out;
         }
     }
-    std::filesystem::path destination;
-    if (installed && !saveAs) {
-        // Hold both locks through the rename and atomic save.
-        FolderWriteLock libraryLock, setLock;
-        if (!libraryLock.Acquire(context_.library.Root(), error) ||
-            !setLock.Acquire(current.parent_path(), error)) {
-            context_.status = "SAVE FAILED: " + error;
-            return false;
-        }
-        destination = current;
-        const auto& set=context_.library.Songs()[static_cast<std::size_t>(songIndex)];
-        const auto& stored=set.charts[static_cast<std::size_t>(chartIndex)];
-        std::uint64_t actual=0;
-        SongSetManifest manifest;
-        if (!documentFingerprint_ || !ChartFileFingerprint(current,actual) ||
-            actual!=*documentFingerprint_ || stored.metadata.difficultyId!=checked.difficultyId ||
-            !LoadSongSetManifest(set.folder/L"set.locus.json",manifest,error) ||
-            manifest.id!=set.id || manifest.audioFile!=set.audioFile.filename().u8string() ||
-            manifest.tempoMap!=core::EffectiveTempoMap(checked.route,checked.offsetSeconds)) {
-            context_.status="SAVE FAILED: CHART OR SONG SET CHANGED ON DISK; REOPEN OR SAVE A COPY";
-            return false;
-        }
-        std::error_code ec;
-        if (checked.title != stored.metadata.title) {
-            destination = RenamedChartFilePath(current, checked.title, ec);
-            if (ec || destination.empty()) {
-                context_.status = "SAVE FAILED: CANNOT ALLOCATE CHART FILENAME";
-                return false;
+    if (installed && !request.saveAs) {
+        {
+            FolderWriteLock rootLock,setLock;
+            if (!rootLock.Acquire(index.Root(),error) ||
+                !setLock.Acquire(current.parent_path(),error)) {
+                out.status="SAVE FAILED: "+error;
+                return out;
             }
-        }
-        const bool moved = destination != current;
-        if (moved) {
-            MovePathNoReplace(current, destination, ec);
-            if (ec) {
-                context_.status = "SAVE FAILED: CANNOT RENAME CHART: " + ec.message();
-                return false;
+            std::uint64_t actual=0;
+            SongSetManifest manifest;
+            if (!request.fingerprint || !ChartFileFingerprint(current,actual) ||
+                actual!=*request.fingerprint || installed->metadata.difficultyId!=checked.difficultyId ||
+                !LoadSongSetManifest(current.parent_path()/L"set.locus.json",manifest,error) ||
+                manifest.id!=installed->songSetId ||
+                manifest.audioFile!=installed->audioFile.filename().u8string() ||
+                manifest.tempoMap!=core::EffectiveTempoMap(checked.route,checked.offsetSeconds)) {
+                out.status="SAVE FAILED: CHART OR SONG SET CHANGED ON DISK; REOPEN OR SAVE A COPY";
+                return out;
             }
-        }
-        std::wstring savedPath = destination.wstring();
-        std::uint64_t savedFingerprint=0;
-        if (!SaveDraftToDisk(context_.editor, context_.music,
-                             savedPath, context_.audioPath,
-                             false, error, pickers_.chooseSave, true,&savedFingerprint)) {
+            std::error_code ec;
+            auto destination=current;
+            if (checked.title!=installed->metadata.title) {
+                destination=RenamedChartFilePath(current,checked.title,ec);
+                if (ec || destination.empty()) {
+                    out.status="SAVE FAILED: CANNOT ALLOCATE CHART FILENAME";
+                    return out;
+                }
+            }
+            const bool moved=destination!=current;
             if (moved) {
-                std::error_code rollback;
-                MovePathNoReplace(destination, current, rollback);
-                if (rollback) error += " (rename rollback failed: " +
-                                       rollback.message() + ")";
+                MovePathNoReplace(current,destination,ec);
+                if (ec) {
+                    out.status="SAVE FAILED: CANNOT RENAME CHART: "+ec.message();
+                    return out;
+                }
             }
-            context_.status = "SAVE FAILED: " + error;
-            return false;
-        }
-        context_.chartPath = savedPath;
-        documentFingerprint_=savedFingerprint;
-        std::string notice;
-        if (!context_.library.Refresh(notice)) {
-            context_.status = "CHART SAVED ON DISK; LIBRARY RESCAN FAILED: " + notice;
-            return false;
-        }
+            std::uint64_t fingerprint=0;
+            if (!SaveChartWithAudioPath(destination.wstring(),request.sourceAudio.wstring(),
+                    checked,error,true,ChartWriteMode::Replace,&fingerprint)) {
+                if (moved) {
+                    std::error_code rollback;
+                    MovePathNoReplace(destination,current,rollback);
+                    if (rollback) {
+                        // The original file moved but was not overwritten.
+                        // Preserve its new location and the document baseline.
+                        out.destination=destination;
+                        out.fingerprint=request.fingerprint;
+                        error+=" (rename rollback failed: "+rollback.message()+")";
+                    }
+                }
+                out.status="SAVE FAILED: "+error;
+                return out;
+            }
+            out.destination=destination;
+            out.fingerprint=fingerprint;
+            core::LoadedChart reopened;
+            if (!OpenChartWithAudioPath(destination.wstring(),reopened,out.audio,error,&fingerprint) ||
+                !core::PrepareChartForSong(reopened,request.duration,error)) {
+                out.status="CHART SAVED ON DISK; REOPEN FAILED: "+error;
+                return out;
+            }
+            out.saved=std::move(reopened);
+        } // release locks before catalog scanning
+        out.indexed=index.Refresh(error,nullptr,true);
     } else {
-        const std::filesystem::path target = !newDifficultySet_.empty()
-            ? std::filesystem::path(newDifficultySet_)
-            : installed ? current.parent_path() : std::filesystem::path{};
-        const bool indexed = context_.library.CreateDifficulty(
-            std::filesystem::path(context_.audioPath), checked,
-            destination, error, target);
-        if (!indexed && destination.empty()) {
-            context_.status = "SAVE FAILED: " + error;
-            return false;
+        const auto target=!request.targetSet.empty()?request.targetSet:
+            installed?current.parent_path():fs::path{};
+        out.indexed=index.CreateDifficulty(request.sourceAudio,checked,out.destination,error,target);
+        if (out.destination.empty()) {
+            out.status="SAVE FAILED: "+error;
+            return out;
         }
-        // A nonempty destination is proof of a disk commit even if indexing
-        // failed. Remember it before reopen so retry cannot create a copy.
-        context_.chartPath = destination.wstring();
+        // Capture the exact installed generation; even a post-commit scan
+        // failure must not make the next Ctrl+S create a second difficulty.
+        const std::string scanError=error;
         core::LoadedChart reopened;
-        std::wstring installedAudio;
-        std::uint64_t savedFingerprint=0;
-        if (!OpenChartWithAudioPath(destination.wstring(),
-                                     reopened, installedAudio, error,nullptr,&savedFingerprint) ||
-            !core::PrepareChartForSong(reopened,
-                                       context_.music.DurationSeconds(), error)) {
-            context_.status = "CHART SAVED ON DISK; REOPEN FAILED: " + error;
-            return false;
+        std::uint64_t fingerprint=0;
+        if (!OpenChartWithAudioPath(out.destination.wstring(),reopened,out.audio,error,nullptr,&fingerprint) ||
+            !core::PrepareChartForSong(reopened,request.duration,error)) {
+            out.status="CHART SAVED ON DISK; REOPEN FAILED: "+error;
+            return out;
         }
-        context_.editor.ApplySavedChart(std::move(reopened));
-        documentFingerprint_=savedFingerprint;
-        context_.chartPath = destination.wstring();
-        context_.audioPath = installedAudio;
-        context_.loadedAudioPath = installedAudio;
+        out.fingerprint=fingerprint;
+        out.saved=std::move(reopened);
+        error=scanError;
+    }
+    if (!out.indexed)
+        out.status="CHART SAVED ON DISK; LIBRARY RESCAN FAILED: "+error+" - RETRY CTRL+S";
+    return out;
+}
+
+bool EditorFileActions::ApplySave(SaveOutcome out) {
+    // All mutable editor, transport and catalog state belongs to this thread.
+    context_.library.MarkDiskMutation();
+    if (!out.destination.empty()) {
+        context_.chartPath=out.destination.wstring();
+        documentFingerprint_=out.fingerprint;
+    }
+    if (out.saved) {
+        context_.editor.ApplySavedChart(std::move(*out.saved));
+        context_.audioPath=out.audio;
+        context_.loadedAudioPath=out.audio;
         if (!newDifficultySet_.empty()) MarkWorkspaceViewChanged();
         newDifficultySet_.clear();
-        if (!indexed) {
-            context_.status = "CHART SAVED ON DISK; LIBRARY RESCAN FAILED: " +
-                              error + " - RETRY CTRL+S";
-            return false;
-        }
     }
-    int s = -1, c = -1;
-    if (context_.library.FindChart(destination, s, c)) {
-        // Keep this headless file-action module independent of menu renderer.
-        context_.libraryUi.selectedSong = s + 1;
-        context_.libraryUi.selectedChart = c;
+    if (out.indexed && out.index && !context_.library.PublishScannedIndex(std::move(*out.index))) {
+        out.indexed=false;
+        out.status="CHART SAVED ON DISK; LIBRARY RESCAN FAILED";
     }
-    context_.libraryUi.notice = "SONG SET SAVED";
-    context_.menuStatus = "LIBRARY: " +
-        std::to_string(context_.library.Songs().size()) + " SONGS / " +
-        std::to_string(context_.library.ChartCount()) + " CHARTS";
-    context_.status = "SAVED IN SONG LIBRARY - CTRL+S UPDATE / CTRL+SHIFT+S COPY";
-    now = pickers_.now();
+    if (!out.status.empty()) {
+        context_.status=std::move(out.status);
+        return false;
+    }
+    int s=-1,c=-1;
+    if (context_.library.FindChart(out.destination,s,c)) {
+        context_.libraryUi.selectedSong=s+1;
+        context_.libraryUi.selectedChart=c;
+    }
+    context_.libraryUi.notice="SONG SET SAVED";
+    context_.menuStatus="LIBRARY: "+std::to_string(context_.library.Songs().size())+
+        " SONGS / "+std::to_string(context_.library.ChartCount())+" CHARTS";
+    context_.status="SAVED IN SONG LIBRARY - CTRL+S UPDATE / CTRL+SHIFT+S COPY";
     return true;
 }
 
+bool EditorFileActions::Save(bool saveAs,double& now) {
+    try {
+        auto request=CaptureSave(saveAs,now);
+        if (!request) return false;
+        const bool saved=ApplySave(WriteSave(std::move(*request),context_.library));
+        if (saved) now=pickers_.now();
+        return saved;
+    } catch (const std::exception& e) {
+        context_.status=std::string("SAVE FAILED: ")+e.what();
+        return false;
+    }
+}
+
+bool EditorFileActions::RequestSave(bool saveAs,double now) {
+    if (Saving()) return false;
+    try {
+        auto request=CaptureSave(saveAs,now);
+        if (!request) return false;
+        saveJob_=std::async(std::launch::async,
+            [request=std::move(*request),root=context_.library.Root()]() mutable {
+                auto index=std::make_unique<SongLibrary>(root);
+                auto out=WriteSave(std::move(request),*index);
+                out.index=std::move(index);
+                return out;
+            });
+        context_.status="SAVING CHART...";
+        return true;
+    } catch (const std::exception& e) {
+        context_.status=std::string("SAVE FAILED: ")+e.what();
+        return false;
+    }
+}
+
+void EditorFileActions::PollSave() {
+    if (!Saving() || saveJob_.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
+    try { ApplySave(saveJob_.get()); }
+    catch (const std::exception& e) {
+        context_.library.MarkDiskMutation();
+        context_.status=std::string("SAVE FAILED: ")+e.what();
+    }
+    catch (...) {
+        context_.library.MarkDiskMutation();
+        context_.status="SAVE FAILED: UNEXPECTED WORKER FAILURE";
+    }
+}
 
 bool EditorFileActions::RenameInactiveDifficulty(const std::filesystem::path& file,
                                                    const std::string& title, std::string& error) {

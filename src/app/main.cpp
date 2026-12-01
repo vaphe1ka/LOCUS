@@ -445,6 +445,7 @@ int main(int argc, char** argv) try {
             }
         }
         settingsRuntime.PollAudioOutput();
+        editorFiles.PollSave();
         if (editorSet.PollImport()) libraryRefresh.Request(library,menuStatus);
         if(state.screen==Screen::Editor||editorPublication.Active())editorPublication.Tick(onlineAccount.get());
         if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled());
@@ -465,7 +466,7 @@ int main(int argc, char** argv) try {
         // Publish the worker result only from the main thread. Any import or
         // editor Save that advanced the catalog revision while scanning
         // invalidates the worker snapshot and queues a fresh scan.
-        if (!editorSet.ImportBusy() && libraryRefresh.Ready()) {
+        if (!editorSet.ImportBusy() && !editorFiles.Saving() && libraryRefresh.Ready()) {
             // Capture the current selection only at the completed scan
             // boundary, not on every frame while a worker is still running.
             const auto bookmark = locus::app::CaptureLibrarySelection(

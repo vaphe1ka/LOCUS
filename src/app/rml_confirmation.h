@@ -58,6 +58,12 @@ public:
                     Element("confirmation-cancel")->Focus();
                 approve->SetProperty("display",view.canApprove ? "inline-block" : "none");
             }
+            if (view.canCancel!=view_.canCancel || !view_.visible)
+                if (auto* cancel=Element("confirmation-cancel")) {
+                    if (!view.canCancel && document_->GetContext()->GetFocusElement()==cancel)
+                        document_->Focus();
+                    cancel->SetProperty("display",view.canCancel?"inline-block":"none");
+                }
             if (view.canSave != view_.canSave || !view_.visible)
                 if (auto* save = Element("confirmation-save")) {
                     if (!view.canSave && document_->GetContext()->GetFocusElement()==save)
@@ -72,7 +78,7 @@ public:
     bool Visible() const noexcept { return view_.visible; }
     Rml::Element* Panel() const { return Element("confirmation-panel"); }
     void FocusCancelIfOutside() const {
-        if (!document_ || !Visible()) return;
+        if (!document_ || !Visible() || !view_.canCancel) return;
         FocusRmlModalControlIfOutside(Panel(),Element("confirmation-cancel"));
     }
     void Click(Rml::Element* target) {

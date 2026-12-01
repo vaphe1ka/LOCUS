@@ -90,7 +90,7 @@ public:
     EditorNavigation(EditorFileActions& files,EditorSetController& sets,
         EditorUiState& ui,std::string& status,Clock clock) noexcept
         : files_(files),sets_(sets),ui_(ui),status_(status),clock_(clock) {}
-    bool HasPrompt() const noexcept { return Owner()!=EditorPromptOwner::None; }
+    bool HasPrompt() const noexcept;
     ConfirmationView View() const;
     void Handle(FrameInput& input,ConfirmationChoice choice);
     void SaveForQuit(FrameInput& input,bool blockedByUncommittedEdit);

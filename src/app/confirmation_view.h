@@ -15,8 +15,9 @@ struct ConfirmationView {
     std::optional<core::TaikoOptions> taiko;
     bool expanded=false;
     bool canApprove=true;
+    bool canCancel=true;
     bool operator==(const ConfirmationView& other) const noexcept {
-        return canApprove==other.canApprove && taiko==other.taiko && expanded==other.expanded && visible == other.visible && canSave == other.canSave &&
+        return canCancel==other.canCancel && canApprove==other.canApprove && taiko==other.taiko && expanded==other.expanded && visible == other.visible && canSave == other.canSave &&
             heading == other.heading && message == other.message && notice == other.notice &&
             styleLabel==other.styleLabel && gridLabel==other.gridLabel && repeatLabel==other.repeatLabel &&
             approveLabel == other.approveLabel && saveLabel == other.saveLabel && cancelLabel == other.cancelLabel;
@@ -27,7 +28,7 @@ struct ConfirmationView {
 inline ConfirmationChoice ChooseConfirmation(const ConfirmationView& view,
     bool save, bool approve, bool cancel) noexcept {
     if (!view.visible) return ConfirmationChoice::None;
-    if (cancel) return ConfirmationChoice::Cancel;
+    if (cancel) return view.canCancel ? ConfirmationChoice::Cancel : ConfirmationChoice::None;
     if (save && view.canSave) return ConfirmationChoice::Save;
     return approve && view.canApprove ? ConfirmationChoice::Approve : ConfirmationChoice::None;
 }
