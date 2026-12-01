@@ -69,7 +69,8 @@ bool EditorSetNeedsConfirmation(const EditorSetRequest& request) noexcept {
            request.action == EditorSetAction::DeleteDifficulty ||
            request.action == EditorSetAction::DeleteSongSet ||
            request.action == EditorSetAction::WithdrawOnline ||
-           request.action == EditorSetAction::RestoreOnline;
+           request.action == EditorSetAction::RestoreOnline ||
+           request.action == EditorSetAction::Publish;
 }
 
 const EditorSetView& EditorSetController::FrameView() const {
@@ -674,6 +675,13 @@ void EditorSetController::Request(EditorSetAction action) {
         Notice("SAVE YOUR SONG FIRST (CTRL+S) OR IMPORT A SONG SET", true);
         return;
     }
+    if(action==EditorSetAction::Publish){
+        if(!song||!publicationEnabled_||!publishAction_)return;
+        if(ctx_.files.AnyDirty()||ctx_.chartPath.empty()){
+            Notice("SAVE ALL DIFFICULTIES BEFORE PUBLISHING",true);return;
+        }
+        request.setId=song->id;request.visibilityRevision=visibilityRevision_;
+    }
     if (song && (action == EditorSetAction::Open ||
                  action == EditorSetAction::Duplicate ||
                  action == EditorSetAction::DeleteDifficulty)) {
@@ -830,7 +838,10 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
             return true;
         }
         case EditorSetAction::Publish: {
-            if (!song || !publishAction_) {error="Online publication unavailable.";break;}
+            if (!song || !publishAction_ || !publicationEnabled_ || song->id!=request.setId ||
+                request.visibilityRevision!=visibilityRevision_) {
+                error="Online set changed or publication unavailable; review and confirm again.";break;
+            }
             if (ctx_.files.AnyDirty() || ctx_.chartPath.empty()) {
                 error="Save all difficulties before publishing.";break;
             }

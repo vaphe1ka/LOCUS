@@ -68,13 +68,18 @@ inline ConfirmationView EditorConfirmationView(const EditorSetRequest* set,
         view.heading="RESTORE ONLINE SET?";
         view.message="Restore online access without restoring ranked status. Local files are unchanged.";
         view.approveLabel="Y / RESTORE";
+    }else if(set && set->action==EditorSetAction::Publish){
+        view.heading="PUBLISH SAVED SONG SET?";
+        view.message="Replace the online set with all saved difficulties. Omitted difficulties and their old versions become unavailable online. Historical scores and local files are kept.";
+        view.canSave=false;
+        view.approveLabel="Y / PUBLISH";
     }else if (set && set->action == EditorSetAction::DeleteSongSet) {
         view.heading = "DELETE ENTIRE SONG SET?";
-        view.message = "Song, audio and all charts go to recoverable trash.";
+        view.message = "Song, audio and all charts go to recoverable trash locally. To remove the online set, use Withdraw Online first.";
         if (view.canSave) view.message += " Unsaved edits will be lost unless saved first.";
     } else if (set && set->action == EditorSetAction::DeleteDifficulty) {
         view.heading = "DELETE THIS DIFFICULTY?";
-        view.message = "The selected chart goes to recoverable trash.";
+        view.message = "The selected local chart goes to recoverable trash. The online version is unchanged until you publish the updated set.";
         if (view.canSave) view.message += " Unsaved edits will be lost unless saved first.";
     } else {
         view.heading = "UNSAVED CHART CHANGES";

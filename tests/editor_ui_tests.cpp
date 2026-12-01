@@ -49,6 +49,18 @@ int main() {
 #ifdef LOCUS_TEST_NATIVE_EDITOR
     ok &= TestNativeEditorVirtualLists();
 #endif
+    {
+        EditorSetRequest pending;
+        pending.action=EditorSetAction::Publish;
+        const auto view=EditorConfirmationView(&pending,EditorPending::None,false,"");
+        ok &= Check(EditorSetNeedsConfirmation(pending)&&view.visible&&!view.canSave&&
+            view.approveLabel=="Y / PUBLISH"&&view.message.find("Omitted difficulties")!=std::string::npos,
+            "publication explicitly confirms removal from complete online snapshot");
+        pending.action=EditorSetAction::DeleteDifficulty;
+        const auto local=EditorConfirmationView(&pending,EditorPending::None,false,"");
+        ok &= Check(local.message.find("online version is unchanged")!=std::string::npos,
+            "local removal does not imply online withdrawal");
+    }
     // A focused RmlUi text field must not accidentally change screens when
     // typing bound shortcuts such as S/E/P; native BACK may be preserved.
     FrameInput focusedInput;

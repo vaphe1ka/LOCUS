@@ -414,7 +414,9 @@ Integration tests cover withdrawal, direct-ID access, ranking, queued work,
 foreign owners and restoration. Schema 16 makes omission from a replacement snapshot revoke all published
 revisions of the removed difficulty, with an audit record. Archives containing
 a removed chart are no longer publicly deliverable; verified history is retained.
-Editor confirmation and physical acceptance remain pending.
+SET confirms the full replacement and warns that omitted difficulties are
+withdrawn; local trash actions explicitly do not modify the online set.
+Physical acceptance and latest CI remain pending.
 No W7 task is marked complete.
 Use the private stand and Windows acceptance guides as execution procedures,
 not separate roadmaps. For each completed task record in this section (or link
