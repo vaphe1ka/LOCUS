@@ -1,6 +1,7 @@
 #include "app/online_revision.h"
 #include "app/atomic_move.h"
 #include "app/atomic_text_file.h"
+#include "app/exclusive_file_lock.h"
 #include "app/path_containment.h"
 #include "app/song_archive.h"
 #include "core/chart_difficulty.h"
@@ -114,11 +115,11 @@ bool ExtractVerified(const fs::path& archive, const Revision& r, const fs::path&
 struct Stage {
     fs::path path;
     ~Stage() { if (!path.empty()) { std::error_code ec; fs::remove_all(path,ec); } }
-    bool Open(const fs::path& root) {
+    bool Open(const fs::path& root,const char* prefix="install-") {
         static std::atomic<std::uint64_t> sequence{0};
         for (int i=0;i<32;++i) {
             const auto stamp=std::chrono::steady_clock::now().time_since_epoch().count();
-            const auto candidate=root/("install-"+std::to_string(stamp)+"-"+std::to_string(sequence++));
+            const auto candidate=root/(prefix+std::to_string(stamp)+"-"+std::to_string(sequence++));
             std::error_code ec;
             if (fs::create_directory(candidate,ec)) { path=candidate; return true; }
             if (ec && ec!=std::errc::file_exists) return false;
@@ -144,6 +145,59 @@ bool SameReceipt(const fs::path& path,const Revision& r) {
 fs::path ArchivePath(const fs::path& root,const Revision& r) {
     return root/"packages"/(r.archive.sha256+".locuspack");
 }
+// A new transfer holds the origin lock until commit. No live transfer-*
+// directory can belong to another process; never touch install-* leases.
+bool RecoverTransfers(const fs::path& root,std::string& error) {
+    std::error_code ec;
+    std::size_t inspected=0;
+    for(fs::directory_iterator it(root/"staging",ec),end;!ec&&it!=end;it.increment(ec)){
+        if(++inspected>OnlineArchiveCountLimit)return Fail(error,"Too many online staging entries.");
+        const auto name=it->path().filename().u8string();
+        if(name.rfind("transfer-",0)!=0)continue;
+        const auto folder=it->path();
+        if(!Plain(folder,fs::file_type::directory))return Fail(error,"Invalid download recovery directory.");
+        const auto file=folder/"download.locuspack";
+        for(fs::directory_iterator files(folder,ec),last;!ec&&files!=last;files.increment(ec))
+            if(files->path()!=file||!Plain(file,fs::file_type::regular))
+                return Fail(error,"Unexpected download recovery entry.");
+        if(ec)return Fail(error,"Cannot inspect download recovery directory.");
+        if(fs::exists(file,ec)&&!fs::remove(file,ec))return Fail(error,"Cannot retire interrupted transfer.");
+        if(ec||!fs::remove(folder,ec)||ec)return Fail(error,"Cannot retire interrupted transfer.");
+    }
+    return !ec||Fail(error,"Cannot enumerate download staging.");
+}
+bool AdmitArchive(const fs::path& root,const Revision& r,bool cached,std::string& error) {
+    std::error_code ec;
+    const auto space=fs::space(root,ec);
+    if(ec)return Fail(error,"Cannot check online store capacity.");
+    std::uint64_t stored=0;std::size_t count=0;
+    // Existing verified content stays playable even when the cache is full.
+    // Scan only on new archive admission, never on a cached launch.
+    if(!cached){
+        for(fs::directory_iterator it(root/"packages",ec),end;!ec&&it!=end;it.increment(ec)){
+            const auto path=it->path();
+            if(++count>OnlineArchiveCountLimit||!Plain(path,fs::file_type::regular)||
+                path.extension()!=".locuspack"||!Hex(path.stem().u8string(),64))
+                return Fail(error,"Invalid or full online archive cache.");
+            const auto bytes=fs::file_size(path,ec);
+            if(ec||bytes>net::MaxDownloadBytes||bytes>OnlineArchiveBudget-stored)
+                return Fail(error,"Online archive budget exhausted.");
+            stored+=bytes;
+        }
+        if(ec)return Fail(error,"Cannot enumerate online archive cache.");
+    }
+    return FitsArchiveBudget(space.available,stored,count,r.archive.bytes,cached)||
+        Fail(error,"Insufficient online archive budget or free disk space.");
+}
+}
+bool FitsArchiveBudget(std::uint64_t available,std::uint64_t stored,std::size_t count,
+    std::uint64_t bytes,bool cached) noexcept {
+    constexpr std::uint64_t reserve=64ULL*1024*1024;
+    if(!bytes||bytes>net::MaxDownloadBytes)return false;
+    // Store-only packages bound extracted bytes by archive size.
+    if(available<reserve+bytes*(cached?1:2))return false;
+    return cached||(count<OnlineArchiveCountLimit&&stored<=OnlineArchiveBudget&&
+        bytes<=OnlineArchiveBudget-stored);
 }
 bool ValidRevision(const Revision& r) {
     return Uuid(r.revisionId)&&Uuid(r.difficultyId)&&Uuid(r.setId)&&Uuid(r.publicationId)&&
@@ -166,8 +220,8 @@ PreparedRevision::~PreparedRevision() {
         fs::remove_all(stage_,ec);
     }
 }
-bool InstallRevision(const fs::path& root,const Revision& r,const fs::path& archive,std::string& error,
-                     const std::atomic_bool* cancel,std::unique_ptr<PreparedRevision>* prepared) {
+bool InstallRevisionLocked(const fs::path& root,const Revision& r,const fs::path& archive,std::string& error,
+                     const std::atomic_bool* cancel,std::unique_ptr<PreparedRevision>* prepared,bool consumeArchive) {
     if (cancel && cancel->load()) return Fail(error,"Install cancelled.");
     if (!ValidRevision(r) || !Store(root,true,error)) return Fail(error,"Invalid online revision or store.");
     const auto receipt=root/"revisions"/(r.revisionId+".json");
@@ -183,8 +237,14 @@ bool InstallRevision(const fs::path& root,const Revision& r,const fs::path& arch
     if (ec) return Fail(error,"Cannot inspect cached archive.");
     if (!cached) {
         // Copy only after the bounded size check. No unbounded file allocation.
-        if (!Plain(archive,fs::file_type::regular) || fs::file_size(archive,ec)!=r.archive.bytes || ec ||
-            !fs::copy_file(archive,candidate,fs::copy_options::none,ec) || ec)
+        if (!Plain(archive,fs::file_type::regular) || fs::file_size(archive,ec)!=r.archive.bytes || ec)
+            return Fail(error,"Cannot stage downloaded archive.");
+        if(consumeArchive){
+            // The transfer is already flushed and exclusively owned.
+            // Move rather than copy another full archive to the same volume.
+            if(!IsPathWithinDirectory(root/"staging",archive)||!MovePathNoReplace(archive,candidate,ec))
+                return Fail(error,"Cannot adopt downloaded archive.");
+        }else if(!fs::copy_file(archive,candidate,fs::copy_options::none,ec)||ec)
             return Fail(error,"Cannot stage downloaded archive.");
     }
     ValidatedPackage validated;
@@ -223,6 +283,16 @@ bool InstallRevision(const fs::path& root,const Revision& r,const fs::path& arch
     }
     error.clear();
     return true;
+}
+bool InstallRevision(const fs::path& root,const Revision& r,const fs::path& archive,std::string& error,
+                     const std::atomic_bool* cancel,std::unique_ptr<PreparedRevision>* prepared) {
+    if(!ValidRevision(r)||!Store(root,true,error))return Fail(error,"Invalid online revision or store.");
+    ExclusiveFileLock lock;
+    if(!lock.Open(root/"transfer.lock"))return Fail(error,"Online transfer already active.");
+    std::error_code ec;
+    const bool cached=fs::exists(ArchivePath(root,r),ec);
+    if(ec||!AdmitArchive(root,r,cached,error))return false;
+    return InstallRevisionLocked(root,r,archive,error,cancel,prepared,false);
 }
 bool ValidatePlaybackDuration(const PreparedRevision& prepared,double actualSeconds,std::string& error) {
     if (!std::isfinite(actualSeconds) || actualSeconds<=0 ||
@@ -276,13 +346,16 @@ FetchStatus FetchRevisionImpl(RevisionSource& source,const fs::path& root,std::s
     if (!revision) return FetchStatus::InvalidDescriptor;
     std::string error;
     if (!Store(root,true,error)) return FetchStatus::LocalFailure;
+    ExclusiveFileLock lock;
+    if(!lock.Open(root/"transfer.lock"))return FetchStatus::LocalFailure;
+    if(!RecoverTransfers(root,error))return FetchStatus::LocalFailure;
     std::error_code ec;
     const bool cached=fs::exists(ArchivePath(root,*revision),ec);
-    if (ec) return FetchStatus::LocalFailure;
+    if(ec||!AdmitArchive(root,*revision,cached,error))return FetchStatus::LocalFailure;
     Stage download;
     fs::path archive;
     if (!cached) {
-        if (!download.Open(root/"staging")) return FetchStatus::LocalFailure;
+        if (!download.Open(root/"staging","transfer-")) return FetchStatus::LocalFailure;
         archive=download.path/"download.locuspack";
         if(progress)progress({TransferPhase::Downloading,0,revision->archive.bytes});
         const auto result=source.Download(*path+"/archive",revision->archive,archive,cancel,
@@ -295,7 +368,7 @@ FetchStatus FetchRevisionImpl(RevisionSource& source,const fs::path& root,std::s
     }
     if (cancel.load()) return FetchStatus::Cancelled;
     if(progress)progress({TransferPhase::Verifying,revision->archive.bytes,revision->archive.bytes});
-    const bool installed=InstallRevision(root,*revision,archive,error,&cancel,prepared);
+    const bool installed=InstallRevisionLocked(root,*revision,archive,error,&cancel,prepared,true);
     if (cancel.load()) {
         if (prepared) prepared->reset();
         return FetchStatus::Cancelled;

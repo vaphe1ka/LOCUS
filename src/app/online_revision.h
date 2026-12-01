@@ -5,6 +5,11 @@
 
 namespace locus::app::online {
 inline constexpr std::size_t DescriptorLimit = 8192;
+inline constexpr std::uint64_t OnlineArchiveBudget=8ULL*1024*1024*1024;
+inline constexpr std::size_t OnlineArchiveCountLimit=4096;
+// Pure admission policy, including extraction and a free-space reserve.
+bool FitsArchiveBudget(std::uint64_t available,std::uint64_t stored,std::size_t count,
+    std::uint64_t archiveBytes,bool cached) noexcept;
 struct Revision {
     std::string revisionId, difficultyId, setId, publicationId, authoringDifficultyId;
     std::string gameplaySha256, manifestSha256, chartSha256, audioSha256;
@@ -33,9 +38,9 @@ public:
     const std::string& Artist() const noexcept { return artist_; }
 private:
     PreparedRevision()=default;
-    friend bool InstallRevision(const std::filesystem::path&,const Revision&,
+    friend bool InstallRevisionLocked(const std::filesystem::path&,const Revision&,
         const std::filesystem::path&,std::string&,const std::atomic_bool*,
-        std::unique_ptr<PreparedRevision>*);
+        std::unique_ptr<PreparedRevision>*,bool);
     std::filesystem::path stage_,audio_,background_;
     Revision revision_;
     core::LoadedChart chart_;

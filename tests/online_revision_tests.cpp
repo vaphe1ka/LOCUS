@@ -1,4 +1,5 @@
 #include "app/online_revision.h"
+#include "app/exclusive_file_lock.h"
 #include "app/song_archive.h"
 #include "core/chart_difficulty.h"
 #include <nlohmann/json.hpp>
@@ -122,6 +123,22 @@ int main() {
     remote.archive=archive;
     remote.description={net::HttpError::None,200,Encode(r).dump(),"application/json"};
     std::atomic_bool cancel{false};
+    const auto reserve=64ULL*1024*1024;
+    Check(!FitsArchiveBudget(reserve+hash.bytes*2-1,0,0,hash.bytes,false)&&
+        FitsArchiveBudget(reserve+hash.bytes*2,OnlineArchiveBudget-hash.bytes,1,hash.bytes,false)&&
+        !FitsArchiveBudget(reserve+hash.bytes*2,OnlineArchiveBudget-hash.bytes+1,1,hash.bytes,false)&&
+        !FitsArchiveBudget(reserve+hash.bytes*2,0,OnlineArchiveCountLimit,hash.bytes,false)&&
+        FitsArchiveBudget(reserve+hash.bytes,OnlineArchiveBudget,OnlineArchiveCountLimit,hash.bytes,true),
+        "bounded archive admission and cached play");
+    {
+        ExclusiveFileLock busy;
+        Check(busy.Open(*scoped/"transfer.lock"),"competing transfer lock");
+        Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::LocalFailure&&remote.downloads==0,
+            "competing process cannot download");
+    }
+    --remote.describes; // admission follows freshly authorized descriptor
+    fs::create_directory(*scoped/"staging"/"transfer-interrupted");
+    Check(Write(*scoped/"staging"/"transfer-interrupted"/"download.locuspack","partial"),"interrupted transfer");
     remote.status=429;
     Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::RateLimited &&
         remote.downloads==1&&fs::is_empty(*scoped/"staging"),"rate limit");
