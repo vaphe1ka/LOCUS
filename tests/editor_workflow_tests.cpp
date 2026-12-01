@@ -287,6 +287,15 @@ int main() {
                 sets.CommitDifficultyTitle("Hard",now) && waitEditorFiles() &&
                 files.TakeSaveCompletion()==std::optional<bool>{true},
                 "rename selected inactive difficulty without opening or saving current chart");
+    // The second inactive rename performs a cold scan with the persistent
+    // index. Easy is untouched and must retain the native path of its
+    // original install, not the generic slash spelling in cache JSON.
+    int cachedSong=-1,cachedChart=-1;
+    const bool cachedEasyFound=library.FindChart(installedEasy,cachedSong,cachedChart);
+    ok &= Check(cachedEasyFound &&
+        library.Songs()[static_cast<std::size_t>(cachedSong)]
+            .charts[static_cast<std::size_t>(cachedChart)].file.native()==installedEasy.native(),
+        "inactive rename cache refresh keeps unchanged difficulty native path");
     ok &= Check(sets.SelectDifficultyId(idFor(installedHard)) &&
                 files.Loading() && chartPath==installedEasy.wstring() &&
                 waitEditorFiles() && !sets.HasPending() && chartPath == installedHard.wstring() &&
@@ -294,13 +303,21 @@ int main() {
                 editorUi.comparisonFiles.empty() && !files.ParkedEditor(installedEasy),
                 "Song Setup > Hard opens standalone, not a comparison pane");
     editorUi.tab = app::EditorTab::Set;
-    ok &= Check(sets.SelectDifficultyId(idFor(installedEasy)) &&
+    const bool easyOpenStarted=sets.SelectDifficultyId(idFor(installedEasy)) &&
                 editorUi.tab == app::EditorTab::Set &&
-                sets.EnterChart(now) && files.Loading() && waitEditorFiles() &&
-                chartPath == installedEasy.wstring() &&
+                sets.EnterChart(now) && files.Loading();
+    const bool easyOpenFinished=waitEditorFiles();
+    const bool easyOpened=Check(easyOpenStarted && easyOpenFinished &&
+                chartPath == installedEasy.wstring() && editor.Data().title=="Easy" &&
                 editorUi.comparisonFiles.empty() &&
                 editorUi.tab == app::EditorTab::Route,
                 "Song Setup > Easy switches standalone chart");
+    if (!easyOpened) {
+        std::cerr << "OPEN_STATUS: " << status << "\n";
+        std::wcerr << L"OPEN_EXPECTED: " << installedEasy.wstring()
+                   << L" OPEN_ACTUAL: " << chartPath << L'\n';
+        return 1; // later steps require the Easy document to be active
+    }
     const bool easyBeatSelected = editor.SelectBeat(3);
     if (easyBeatSelected) editor.PutTurn(core::Heading::DownLeft);
     ok &= Check(easyBeatSelected && editor.Dirty(),

@@ -1341,6 +1341,25 @@ int main(int argc,char** argv) {
                     restarted.LastRefreshStats().parsedCharts==0 &&
                     HasConsistentCatalogMetadata(restarted),
                     "cold process reuses verified persistent index without chart parsing");
+        // On Windows a generic cache path can compare equal as fs::path
+        // while producing a different native string (forward slashes).
+        // Opening an unchanged difficulty after a cached scan must use the
+        // exact same path representation as the original disk enumeration.
+        bool sameNativePaths=restored && restarted.ChartCount()==firstProcess.ChartCount();
+        for (const auto& set:firstProcess.Songs()) {
+            for (const auto& chart:set.charts) {
+                int songIndex=-1,chartIndex=-1;
+                if (!restarted.FindChartById(set.id,chart.metadata.difficultyId,songIndex,chartIndex)) {
+                    sameNativePaths=false;
+                    continue;
+                }
+                const auto& cached=restarted.Songs()[static_cast<std::size_t>(songIndex)]
+                    .charts[static_cast<std::size_t>(chartIndex)];
+                sameNativePaths &= cached.file.native()==chart.file.native() &&
+                    cached.audioFile.native()==chart.audioFile.native();
+            }
+        }
+        ok &= Check(sameNativePaths,"persistent cache keeps native chart/audio paths from disk enumeration");
         ok &= Check(!ec && fs::last_write_time(cacheFile,ec)==written && !ec,
                     "unchanged cold cache is not rewritten");
         if (restored && !restarted.Songs().empty()) {

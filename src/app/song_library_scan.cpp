@@ -186,12 +186,16 @@ bool SongLibrary::Refresh(std::string& message,
                 return false;
             }
             contentFingerprint = parsedFingerprint;
-            indexed.file = path;
             indexed.RefreshMetadata(chart);
             indexed.audioFile = fs::path(audio);
             ++stats.parsedCharts;
             stats.peakParsedNotes=std::max(stats.peakParsedNotes,chart.route.turns.size());
         }
+        // Cache entries store portable slash-separated relative paths. Reuse
+        // their derived summaries, never their path spelling: the enumerated
+        // path is authoritative for both cold and warm publications. Windows
+        // callers also retain native path strings for open/restore identity.
+        indexed.file = path;
         indexed.songSetId = metadata.id;
         indexed.indexedFingerprintValid = true;
         indexed.indexedWriteTime = timestamp;
