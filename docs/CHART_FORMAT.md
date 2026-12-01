@@ -28,7 +28,7 @@ LOCUS saves UTF-8 JSON with **formatVersion 4**. Note times are absolute whole m
 }
 ~~~
 
-The [working sample](../examples/first-song.locus.json) contains nine turns; supply your own WAV/MP3 as `song.mp3` beside it.
+The [working sample](../examples/first-song.locus.json) contains nine turns; supply the referenced MP3 as `song.mp3` beside it (WAV and OGG Vorbis are also supported when the reference matches).
 
 ## Fields
 
@@ -59,7 +59,7 @@ A tempo map preserves absolute song milliseconds: before the first marker its BP
 
 ## Song Set ownership
 
-Installed difficulties in one Song Set share a single audio file beside `set.locus.json`. The metadata file now writes `formatVersion: 2`, with `setId`, `title`, `artist`, `audioFile`, and **canonical song-wide `tempoMap`**; `bpm` and `offsetMs` mirror the first marker. Chart JSON includes BPM/offset for standalone playback, but the Song Set manifest is authoritative for managed charts. All difficulty note timestamps stay in absolute milliseconds. It is **not** a playable chart. Managed difficulties are grouped using this manifest and folder, not guessed filenames. See [Song Set storage](SONG_SETS.md).
+Installed difficulties in one Song Set share a single audio file beside `set.locus.json`. The metadata file writes `formatVersion: 2`, with `setId`, `title`, `artist`, `mapper`, `tags`, `audioFile`, `previewStartMs`, `backgroundFile` and **canonical song-wide `tempoMap`**; `bpm` and `offsetMs` mirror the first marker. Chart JSON includes BPM/offset for standalone playback, but the Song Set manifest is authoritative for managed charts. All difficulty note timestamps stay in absolute milliseconds. It is **not** a playable chart. Managed difficulties are grouped using this manifest and folder, not guessed filenames. See [Song Set storage](SONG_SETS.md).
 
 ## File handling
 

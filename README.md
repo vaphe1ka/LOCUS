@@ -4,7 +4,7 @@
 
 A Windows rhythm game with a built-in chart editor. Read the moving route and press directional notes in time with your song, including repeated notes on straight sections. Missed notes change your grade, never the authored route.
 
-UI reference: **[interactive Nightbloom prototype](design/ui/v2/index.html)**. HOME, song selection, Settings, SKINS and Results use RmlUi. The editor uses RmlUi for metadata, timing controls, difficulty selection and authoring controls, with raylib for timelines and route previews. Scored gameplay is rendered entirely by raylib. The rendering/input ownership rules are documented in [UI architecture](docs/UI_RML_MIGRATION.md); chart and gameplay logic are independent of the menu framework.
+UI reference: **[interactive Nightbloom prototype](design/ui/v2/index.html)**. HOME, song selection, Settings, SKINS, Results, Profile and ONLINE use RmlUi. The editor uses RmlUi for metadata, timing controls, difficulty selection and authoring controls, with raylib for timelines and route previews. Scored gameplay is rendered entirely by raylib. The rendering/input ownership rules are documented in [UI architecture](docs/UI_RML_MIGRATION.md); chart and gameplay logic are independent of the menu framework.
 
 ## Run
 
@@ -23,7 +23,7 @@ For faster parallel compilation, optionally run `set LOCUS_BUILD_GENERATOR=Ninja
 
 A local log folder is created under `.locus-runs/` (Git-ignored). Logs are not uploaded. CI runs the same production CMake build and tests on Windows.
 
-A portable Windows build is available as the **`locus-windows-x64`** [GitHub Actions artifact](https://github.com/VadimAlekseyevich/LOCUS/actions): download the contained `LOCUS-windows-x64.zip`, extract all files and run `Start LOCUS.bat` (or `locus.exe`). The launcher records startup output and the exit code in a temporary log and prints its path on failure. The complete `assets/ui` directory and `examples` ship beside the executable; CI diagnostics are a separate artifact. For the same portable layout locally, use `cmake --install build/windows --config Release --prefix build/windows/portable` after building. Required resources are declared in [`cmake/ui_assets_manifest.cmake`](cmake/ui_assets_manifest.cmake).
+A portable Windows build is available as the **`locus-windows-x64`** [GitHub Actions artifact](https://github.com/VadimAlekseyevich/LOCUS/actions): download the contained `LOCUS-windows-x64.zip`, extract all files and run `Start LOCUS.bat` (or `locus.exe`). The launcher records startup output and the exit code in a temporary log and prints its path on failure. The complete `assets/ui` directory and `examples` ship beside the executable; CI diagnostics are a separate artifact. For the same portable layout locally, use `build_and_run.bat package` or run `cmake --install build-a07/foundation --config Release --prefix build-a07/foundation/portable` after building (replace `foundation` with `ninja` for the Ninja build). Required resources are declared in [`cmake/ui_assets_manifest.cmake`](cmake/ui_assets_manifest.cmake).
 
 ### Portable core development (Linux, Windows)
 
@@ -56,7 +56,9 @@ Unmodified Perfect/Good/Bad timing windows are ±50/110/180 ms of song time. Acc
 
 ## Song selection and mapping
 
-HOME → PLAY opens a searchable song tree, with metadata and saved chart attempts on the left. Search is Unicode case-insensitive, matches partial terms in any order across song title, artist, mapper, tags and the selected difficulty name. Click the selected chart again or press Enter when a text field is not focused to play. EDIT, MODS and RESCAN share the library footer. PACKS/CHARTS switches between grouped sets and individual chart rows; difficulty sorting is global. Chart rows show the best local grade beside stars. Import is handled by the editor's Song Setup. MODS opens a separate panel with speed sliders and modifier toggles. Difficulty V5 ranks charts by physical speed, individual key strain, coordination, rhythm and stamina. Read* is diagnostic only. Ratings are computed on demand, never serialized.
+At startup HOME chooses a random installed Song Set when the initial asynchronous library scan publishes (uniform by song, not chart count). HOME and Song Select share its preview transport and cover background; gameplay/results suspend that transport and returning to the menu resumes it. Settings, skins and editor do not inherit menu artwork or music. Missing artwork uses the normal HOME atmosphere.
+
+HOME → PLAY opens a searchable song tree, with metadata and saved chart attempts on the left. Search is Unicode case-insensitive, matches partial terms in any order across song title, artist, mapper, tags and difficulty names. Click the selected chart again or press Enter when a text field is not focused to play. EDIT, MODS and RESCAN share the library footer. PACKS/CHARTS switches between grouped sets and individual chart rows; difficulty sorting is global. Chart rows show the best local grade beside stars. Import is handled by the editor's Song Setup. MODS opens a separate panel with speed sliders and modifier toggles. Difficulty V5 ranks charts by physical speed, individual key strain, coordination, rhythm and stamina. Read* is diagnostic only. Ratings are computed on demand, never serialized.
 
 HOME → EDIT opens a clean **Song Setup** draft. Attach WAV/MP3/OGG Vorbis and configure timing; select the draft and click it again or press Enter to open **Chart Editor**, installing the initial Song Set if necessary. Managed Song Sets expose title/artist/mapper/tags, shared tempo map, menu preview start, background and difficulty management in Song Setup. Esc returns to Song Setup without losing the draft.
 
@@ -78,6 +80,8 @@ difficulty and press TEST. See [taiko import](docs/SONG_SETS.md#import-osutaiko-
 
 Song Setup provides NEW, DUPLICATE, IMPORT, EXPORT, DELETE CHART, DELETE SET, RESTORE, OPEN FOLDER and background controls. Export the saved Song Set as `.locuspack` (store-only ZIP). Export reads and validates live disk files under writer locks, independently of the library's cached chart fingerprints. Save pending editor changes before exporting. Imports validate paths, CRC, bounds and shared audio identity; reimport merges persistent IDs without deleting unrelated difficulties. External chart saves install into the library rather than overwrite the source. Deletes are recoverable; chart overwrites retain backups.
 
+Editor timing tools: cached peak/RMS audio waveform in the upper note ruler (WAVE ON/OFF below Snap and Zoom), metronome toggle and a manually editable Song Set tempo map. The lower overview shows the physical difficulty graph only when editing a chart in ROUTE; Song Setup shows shared tempo markers and transport position without waveform or difficulty. Editing tempo preserves authored note timestamps.
+
 ## Settings and skins
 
 SETTINGS has DISPLAY (VSync, FPS limit/counter, fullscreen, background dim 0–100%), AUDIO / OFFSET (independent music, hitsound and metronome volumes, offset/calibration) and PLAY/MENUS/EDITOR binding groups. Defaults: VSync on, 240 FPS cap, counter off, music 70%, hitsounds 50%, metronome 100%, offset 0. F11 toggles borderless fullscreen.
@@ -88,6 +92,12 @@ SKINS opens on the SKINS profile tab (rename, STORE/ACTIVATE, REFRESH, OPEN FOLD
 
 Native menus omit persistent title/back bars: Esc navigates back, except during gameplay where it pauses. Leaving active play requires confirmation. Home Esc, EXIT, window close and Alt+F4 open quit confirmation. Gameplay direction and command bindings are configurable.
 
+**Optional timing feedback:** SKIN → PLAYER → HIT ERROR BAR shows early/late successful physical arrow hits on a small bottom-center timing scale (original song-time windows). The newest marks fade after 1.25 seconds of real time, with at most 64 retained marks and no per-hit allocations. SKINS preview uses the same renderer; the bar is disabled by default, hidden with SHOW HUD, and older skin v2 files without `hud.hitErrorBar` default to off. PLAYER controls length (40–480 logical pixels); COLORS controls a single RGBA color. Only `hud.hitErrorLength` and `colors.hitErrorColor` are stored in addition to the visibility toggle.
+
+Background dim is a global DISPLAY preference (default 65%), applied to PLAY, TEST and replay artwork behind the gameplay layer. Menu artwork is unchanged.
+
+SKINS → AUDIO imports WAV, MP3 or OGG Vorbis, previews it and removes it. All volume controls are global SETTINGS / AUDIO preferences (0–100%, 5% steps). There is no fixed duration limit; encoded files are limited to 32 MiB and decoded mono/stereo audio must fit the 256 MiB PCM budget (including estimated float stereo conversion). The original encoded sample is embedded in skin v2 as `audio.hitSoundFormat` and `audio.hitSoundHex`; export is self-contained. Existing `audio.hitSoundWavHex` profiles remain readable. Default is silent without an imported sample. Successful physical arrows in PLAY/TEST/replay trigger voices at the global hitsound volume independently of music; no hit sound is generated by misses. A bounded 16-voice pool shares decoded audio, with no per-hit decoding.
+
 ## Local data
 
 Files live under `%LOCALAPPDATA%/LOCUS/`: `Songs/`, `Trash/`, `player.json`, `Results/<playerId>/`, `Skins/Profiles/`, `Skins/Trash/`, `Skins/active.locus-skin.json` and `settings.json`. Text uses UTF-8; Windows filesystem paths use Unicode APIs. Current pre-release contracts:
@@ -97,12 +107,12 @@ Files live under `%LOCALAPPDATA%/LOCUS/`: `Songs/`, `Trash/`, `player.json`, `Re
 | Charts | formatVersion 4 | [Format](docs/CHART_FORMAT.md), [example](examples/first-song.locus.json) |
 | Song Set manifest | formatVersion 2 | [Storage](docs/SONG_SETS.md) |
 | Skins | version 2 | [Example](examples/default.locus-skin.json) |
-| Settings | version 3 | [GameSettings](src/app/game_settings.h) |
+| Settings | version 3 | [Settings and skin formats](docs/LOCAL_DATA.md) |
 | Local player | version 1; persistent local 128-bit ID | [Results](docs/RESULTS.md) |
 | Results | version 3; judgement rules 1 | [Results](docs/RESULTS.md) |
 | Scoring replay | LOCREP04 | [Results](docs/RESULTS.md#scoring-replays-locrep04) |
 
-Backward compatibility before the first release is not guaranteed. Back up local data before format changes. The current portable ZIP is validated in CI, but clean-machine interactive acceptance and a tagged release remain pending.
+Backward compatibility before the first release is not guaranteed. Back up local data before format changes. Windows CI validates and publishes portable ZIPs on successful runs. Clean-machine interactive acceptance and a tagged release remain pending. See [engineering status](docs/REFACTORING_PLAN.md) for the current failing test.
 
 ## License and creator permissions
 
@@ -153,6 +163,8 @@ When the service launches, its published Terms of Service and copyright policy s
 
 ## Documentation
 
+Start with the [documentation index](docs/README.md).
+
 - [Game design](docs/GDD.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Architecture](docs/ARCHITECTURE.md)
@@ -162,19 +174,11 @@ When the service launches, its published Terms of Service and copyright policy s
 - [Engineering status and open defects](docs/REFACTORING_PLAN.md)
 - [Windows and release acceptance](docs/WINDOWS_ACCEPTANCE.md)
 - [Performance and ranking](docs/PERFORMANCE.md)
+- [Runtime performance and workers](docs/RUNTIME_PERFORMANCE.md)
+- [Local data, settings and skins](docs/LOCAL_DATA.md)
 - [Chart format](docs/CHART_FORMAT.md)
 - [Song Set storage and recovery](docs/SONG_SETS.md)
 - [Completed Results and scoring replay storage](docs/RESULTS.md)
 - [Online architecture and preparation](docs/ONLINE_ARCHITECTURE.md)
 
 The Windows CI checks compilation, chart/editor behavior and scoring without a GUI. Physical audio latency and desktop appearance still require real-device testing.
-
-**Optional timing feedback:** SKIN → PLAYER → HIT ERROR BAR shows early/late successful physical arrow hits on a small bottom-center timing scale (original song-time windows). The newest marks fade after 1.25 seconds of real time, with at most 64 retained marks and no per-hit allocations. SKINS preview uses the same renderer; the bar is disabled by default, hidden with SHOW HUD, and older skin v2 files without `hud.hitErrorBar` default to off. PLAYER controls length (40–480 logical pixels); COLORS controls a single RGBA color. Only `hud.hitErrorLength` and `colors.hitErrorColor` are stored in addition to the visibility toggle.
-
-Background dim is a global DISPLAY preference (default 65%), applied to PLAY, TEST and replay artwork behind the gameplay layer. Menu artwork is unchanged.
-
-SKINS → AUDIO imports WAV, MP3 or OGG Vorbis, previews it and removes it. All volume controls are global SETTINGS / AUDIO preferences (0–100%, 5% steps). There is no fixed duration limit; encoded files are limited to 32 MiB and decoded mono/stereo audio must fit the 256 MiB PCM budget (including estimated float stereo conversion). The original encoded sample is embedded in skin v2 as `audio.hitSoundFormat` and `audio.hitSoundHex`; export is self-contained. Existing `audio.hitSoundWavHex` profiles remain readable. Default is silent without an imported sample. Successful physical arrows in PLAY/TEST/replay trigger voices at the global hitsound volume independently of music; no hit sound is generated by misses. A bounded 16-voice pool shares decoded audio, with no per-hit decoding.
-
-Editor timing tools: cached peak/RMS audio waveform in the upper note ruler (WAVE ON/OFF below Snap and Zoom), metronome toggle and a manually editable Song Set tempo map. The lower overview shows the physical difficulty graph only when editing a chart in ROUTE; Song Setup shows shared tempo markers and transport position without waveform or difficulty. Editing tempo preserves authored note timestamps.
-
-At startup HOME chooses a random installed Song Set when the initial asynchronous library scan publishes (uniform by song, not chart count). HOME and Song Select share its preview transport and cover background; gameplay/results suspend that transport and returning to the menu resumes it. Settings, skins and editor do not inherit menu artwork or music. Missing artwork uses the normal HOME atmosphere.

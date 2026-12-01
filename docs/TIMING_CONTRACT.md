@@ -8,12 +8,12 @@ FPS nor visual easing may influence scored time.
 
 | Domain | Authoritative source | Consumers |
 | --- | --- | --- |
-| OS keyboard event | Windows `GetMessageTime()` (queue timestamp, uptime milliseconds) | `native_key_capture.cpp` |
+| OS keyboard event | Windows `GetMessageTime()` (queue timestamp, uptime milliseconds) | `native_close.cpp` → `native_key_capture.cpp` → `direction_input_events.h` |
 | Application monotonic | `steady_clock`, same origin as `MonotonicSeconds()` | `SongClock`, `GameSession` |
 | Authoritative song time | `DemoTransport::SongSeconds` or `ChartPlayback::AudioSeconds` | Raw input to calibration, `ChartClockFrame::judgeSeconds` |
 | Rendered song time | `ChartClockFrame::visualSeconds` | Avatar, camera, route presentation only |
 | Musical beat | Song milliseconds through `tempoMap` and `ticksPerBeat` | Route and editor grid |
-| Judgement time | `CalibratedSongSeconds(rawSongTime, globalOffsetMs, practiceRate)` | `TurnJudge::PressHeading` / `Advance` |
+| Judgement time | `CalibratedSongSeconds(rawSongTime, effectiveOffsetMs, practiceRate)` | `TurnJudge::PressHeading` / `Advance` |
 
 The audio backend may report only its current consumed position, even when
 queried with a historical OS timestamp. `GameSession` therefore captures a
@@ -62,8 +62,8 @@ every transition between two frames.
   then may interpolate only `visualSeconds` with
   `PlaybackCursorSmoother`. NEVER feed the interpolated visual position to
   `TurnJudge`.
-- **Global latency compensation:** positive `globalOffsetMs` subtracts
-  `offsetMs / 1000 * practiceRate` from raw song time; it must never mutate
+- **Output latency compensation:** positive effective device offset (fallback `globalOffsetMs`) subtracts
+  `effectiveOffsetMs / 1000 * practiceRate` from raw song time; it must never mutate
   chart event timestamps or tempo markers.
 
 ## Transport transitions

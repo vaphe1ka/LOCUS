@@ -63,7 +63,7 @@ BPM/offset. In **Song Setup → AUDIO & TIMING**, enter an exact whole-milliseco
 (0..3,600,000), or Ctrl+V to paste a value copied by clicking the TIME display on ROUTE. Enter saves,
 Esc cancels, and no increment/decrement buttons are used. PLAY only reads it.
 A separate menu audio decoder fades the old song out before the newly
-selected song fades in. Song Set previews start from their own saved position.
+selected song fades in. Song Set previews start from their own saved position. Home selects a random installed set after the initial catalog scan, and Home and Song Select share the selected preview transport and artwork. See [runtime performance](RUNTIME_PERFORMANCE.md#library-and-menu-preview).
 
 In EDIT, open a chart belonging to a **managed Song Set**, return to Song Setup
 and choose **ADD BACKGROUND** (or replace the existing image) to attach a PNG or JPEG.
@@ -169,7 +169,7 @@ Back up **%LOCALAPPDATA%\LOCUS** before changing chart/storage formats.
 ## Pre-release compatibility
 
 Before the first public release, **backwards compatibility is not promised**.
-Current formats: chart v4, Song Set manifest v2, skin v2, settings v3, Results v3, local player v1 and replay LOCREP04. Unsupported versions are rejected.
+Current formats and ownership are listed in [local data and formats](LOCAL_DATA.md). Unsupported chart/manifest versions are rejected.
 
 ## Remaining limitations
 
@@ -234,7 +234,7 @@ the taps of an isolated doublet costs extra.
   anchors, contours or drifting streams. The fastest occurrence of a motif
   informs its first layout. An isolated double can stay on one key. Finger
   retrigger, chord coordination and hand workload have continuous costs;
-  input impulses share the V4 difficulty primitives. Reading combines
+  input impulses share physical-strain primitives with the difficulty calculator (`core/input_strain_primitives.h`); this conversion objective is not the final V5 rating. Reading combines
   invisible turns (same heading), reversals, diagonal transitions, and
   local geometric clutter. For cardinal notes an invisible turn costs more
   than a reversal at equal timing; diagonal weights are unchanged.
@@ -379,6 +379,8 @@ The conversion settings apply to all selected osu! files.
 A loose osu map adds a difficulty to the current saved set; otherwise it
 creates a new set with sibling assets. OSZ always creates a new set. Clean
 editors open the imported osu! set; dirty workspaces are preserved.
+
+## Concurrency and generation checks
 
 Shared Song Set metadata, preview, artwork and tempo updates revalidate the complete manifest against the indexed snapshot under the folder writer lock, including apparent no-op requests. Stale editors must refresh before writing. A failed artwork copy never removes a destination whose ownership was not established.
 

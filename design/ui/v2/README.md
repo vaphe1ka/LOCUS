@@ -7,7 +7,7 @@ controls and example values are not production feature/status claims.
 
 Production documentation: [GDD](../../../docs/GDD.md),
 [UI architecture](../../../docs/UI_RML_MIGRATION.md),
-[README](../../../README.md), [Difficulty V4](../../../docs/CHART_DIFFICULTY.md).
+[README](../../../README.md), [Difficulty V5](../../../docs/CHART_DIFFICULTY.md).
 
 ## Visual direction
 
@@ -19,15 +19,15 @@ Layout and illustrative controls: [styles.css](styles.css), `screens.js`,
 
 ## Current native screens (reference for review)
 
-- HOME: approved centered branding, Play/Edit/Skin/Settings and Exit.
+- HOME: approved centered branding, Play/Edit/Skins/Settings and Exit, shared menu song and artwork, local profile and configured online account access.
 - Song selection: wide scrollable tree and search on the right, actual Song
-  Set metadata, Difficulty V4, event/key counts and chart-specific history
-  on the left; EDIT/MODS/IMPORT/RESCAN in the footer. A second click or Enter starts the selected chart. MODS opens a separate overlay.
-  Artwork only when supplied by the set; no synthetic background.
+  Set metadata, Difficulty V5, event/key counts and chart-specific history
+  on the left; EDIT/MODS/RESCAN in the footer. A second click or Enter starts the selected chart. MODS opens a separate overlay.
+  Artwork only when supplied by the set; no synthetic background. Import lives in Song Setup. PACKS/CHARTS supports grouped or globally sorted flat difficulty rows.
 - EDIT: Song Setup combines metadata, artwork, audio, tempo map, preview start
   and difficulty list; click again or Enter opens Chart Editor (installing an attached new draft if needed). Chart Editor
   has upper ruler, compass/START/tools, equal square comparison previews,
-  bottom Play/RST, full-song overview, numeric 1–150% preview rate and
+  bottom Play/Pause and Stop, full-song overview, numeric 1–150% preview rate and
   copyable milliseconds. Esc returns to Song Setup.
 - SETTINGS: DISPLAY and AUDIO / OFFSET; key-binding groups for PLAY/MENUS/EDITOR.
 - SKINS: SKINS first (rename and profiles), PATH, PLAYER, AUDIO, COLORS; one stable

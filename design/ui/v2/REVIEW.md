@@ -5,9 +5,9 @@ provide layout and command evidence, not visual acceptance. Record build,
 window size, DPI, data and screenshots/video for defects.
 
 - [ ] HOME: readable approved wordmark, adequate buttons, obvious focus;
-  Home EDIT opens a clean draft.
+  Home EDIT opens a clean draft; startup song and artwork are shared with Song Select, and absent artwork uses the normal theme.
 - [ ] Song selection: actual artwork or theme, wide searchable virtual tree,
-  metadata and V4 rating/history; second click/Enter starts focused chart, not during text input; EDIT opens selected chart. MODS overlay uses rate sliders and preserves history space; IMPORT supports multi-selection.
+  metadata and V5 rating/history; second click/Enter starts focused chart, not during text input; EDIT opens selected chart. MODS overlay uses rate sliders and preserves history space; multi-selection IMPORT is in Song Setup.
 - [ ] Song Setup: audio/tempo/preview, metadata, difficulty rename and
   background, import/export, delete/restore accessible. First click selects,
   second click or Enter opens Chart Editor.

@@ -61,7 +61,7 @@ before the shared audio device; GPU textures before the window.
 
 ## Runtime contracts and implementation
 
-### 1–2. Exact-time gameplay geometry and indexed route (implemented)
+### Exact-time gameplay geometry and indexed route
 
 `core::TimedRoute` compiles exact `TurnEvent.timeMs` timestamps into
 cumulative run positions and explicit turn events. No gameplay corner is
@@ -80,7 +80,7 @@ Song Set manifest v2 is authoritative for every difficulty.
 
 Distinct authored timestamps can occupy one projected editor tick. Exact-time selection, placement, copy/paste and playback preserve both events; duplicate absolute timestamps are not allowed.
 
-### 3. One read-only route snapshot per frame (implemented)
+### One read-only route snapshot per frame
 
 `RoutePreviewFrame` prepares the marker, exact-time spans and the upcoming
 turn window once per PLAY frame and once per comparison pane. The route
@@ -94,7 +94,7 @@ Any future changes to marker sizing, route symbols, directional hints or
 other visible gameplay elements require explicit design approval. SKIN remains
 the owner of marker sizes. Rendering must not change scoring or drop events.
 
-### 4. One raw/visual transport snapshot (implemented foundation)
+### Raw and visual transport snapshots
 
 `ChartPlayback::Snapshot` samples the authoritative audio cursor once
 and exposes `judgeSeconds`, smoothed `visualSeconds`, practice rate and
@@ -106,7 +106,7 @@ Further work: document and measure a bounded visual/judgement drift contract
 on real Windows audio hardware and make seek/restart generation explicit
 if the existing smoother resets prove insufficient.
 
-### 5. State and lifecycle ownership
+### State and lifecycle ownership
 
 The online attempt owner is created after its account manager and returns the lease after media consumers stop. Failed or throwing activation returns it to the worker before another attempt can begin. `main.cpp` still coordinates screen transitions, volume fades, backgrounds,
 active vs draft skin, audio resources and file paths. Most per-screen actions
@@ -117,7 +117,7 @@ a narrower lifetime or makes two screen policies disagree.
 Camera lag has one runtime control: SKIN camera lag = 0 restores fixed
 centering. No build-time experimental switch is needed.
 
-### 6. Persistence and cache boundaries
+### Persistence and cache boundaries
 
 `SongLibrary::Refresh` now reuses parses only when size, write timestamp
 **and a full-file noncryptographic content fingerprint** match. Song Set
@@ -145,7 +145,7 @@ Continue physical Windows fault testing for permissions, interrupted
 replacement and disk-full recovery. A file fingerprint is not a substitute
 for a transactional filesystem or a cryptographic authenticity check.
 
-### 7. Build boundaries and QA
+### Build boundaries and QA
 
 The storage targets in `cmake/storage_targets.cmake` share production code with tests:
 `locus_file_io` (byte reads) → `locus_chart_storage` (chart and manifest transactions, archives) → `locus_song_library` (catalog/metadata/materialization) → `locus_library_selection` (headless tree/search model). All depend on the independently linkable `locus_core`; none require raylib or RmlUi. Low-level byte IO is also used by audio without linking the catalog. `locus_pcm_decoder` is a CPU-only seekable native-rate interleaved-float WAV/MP3/Vorbis decoder. Its codec versions follow the pinned raylib source; Vorbis implementation is compiled once in `locus_vorbis` and shared with raylib playback. Song Library and editor waveform consumers link the decoder rather than graphics. Waveforms aggregate bounded PCM blocks directly into their multi-resolution envelope; no full-track PCM Wave is allocated. `LocalMusic` publishes an immutable shared encoded-source snapshot (bytes and format). The waveform worker retains it without copying the compressed track, cancels stale source revisions at PCM block boundaries, and joins on editor-session destruction. Pitch preservation reuses this codec boundary and fixed PCM scratch blocks. The ordinary and SoundTouch playback refill paths run independently of render frames; their cursor accuracy and physical output timing remain subject to device measurement. The application owns orchestration, while tests link only the modules they exercise.
@@ -171,7 +171,7 @@ tests only for contracts or failures they can actually detect.
 
 The `LOCUS_BUILD_APP=OFF` build supplies the portable chart/judge/replay/difficulty engine and `EvaluateCompletedReplay`, the shared scoring consistency verifier. The portable `locus_package` target contains the ZIP codec, manifest codec and staged package structural validator, shared by desktop import and headless tests, plus SHA-256 publication content descriptors. `locus_result_model` builds eligible local attempt snapshots without disk access; the store remains responsible for persistence. The desktop catalog and other filesystem adapters are not a portable server storage layer: `ReadLocalFileBytes` and `OpenChartWithAudioPath` have Windows-only implementations. The private ASP.NET Core/PostgreSQL backend owns published revisions, authenticated attempts, verified scores and ranking eligibility; native Windows integration runs on the account worker. The portable C++ worker verifies gameplay using the same core, and separate media workers validate uploaded media. The private stand is runnable; public deployment and production moderation remain pending. See [online architecture](ONLINE_ARCHITECTURE.md).
 
-## Difficulty and remaining architecture work
+## Difficulty and runtime ownership
 
 V5 maintains independent histories of the four keys, short/slow decay states,
 rhythm history and sorted section peaks. The editor caches ratings by route
@@ -199,3 +199,5 @@ frame shares its result across all comparison panes and the ruler.
 The headless library selection module owns the exact modified-difficulty service. `LibraryDifficultyWorker` calculates a complete modifier-keyed catalog snapshot after MODS closes, cancelling superseded batches between charts, with no RmlUi or raylib dependency. Only one chart payload is loaded at a time. The presenter only reads the current rating/pending state; synchronous reference calculations do not retain another payload in selection state.
 
 The route window uses exact double song seconds for both the frozen fade origin and terminal endpoint. Live play extends only the current lookahead along the last heading; editor and spectator route windows remain clamped. Spectator flags are supplied before the presentation snapshot is prepared. The last successful hit flash remains visible and fades with the avatar.
+
+Detailed worker, publication and memory contracts: [runtime performance](RUNTIME_PERFORMANCE.md). For versioned local files see [local data](LOCAL_DATA.md); the native and server interfaces are described in [UI architecture](UI_RML_MIGRATION.md) and [online architecture](ONLINE_ARCHITECTURE.md).

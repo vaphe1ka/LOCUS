@@ -3,7 +3,7 @@
 Uncapped, chart-only physical execution difficulty. Each event represents a
 simultaneous mask of one or two of four keys. No geometry, BPM notation,
 grid, skin, keyboard layout, reading or judgement-window modifier contributes
-to stars. The shared core is authoritative for editor, library and worker.
+to stars. The shared core is authoritative for editor, library and worker: [chart_difficulty.cpp](../src/core/chart_difficulty.cpp), [strain primitives](../src/core/input_strain_primitives.h).
 
 ## Input strain
 
@@ -61,5 +61,5 @@ changing inputs preserve rating. EZ/HR only change judgement windows.
 Ratings are derived, not stored in chart JSON. The editor cache and
 library index use this core. Closing MODS schedules a background catalog
 batch and publishes the whole matching rating snapshot atomically.
-Performance V2 uses V5 stars and a coefficient of 1.2 instead of 12.
+[Performance V2](PERFORMANCE.md) uses V5 stars and a coefficient of 1.2 instead of 12.
 Historical V4/PP V1 results remain history, not current PP.

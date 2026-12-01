@@ -63,7 +63,7 @@
 | SD / PF | End the attempt on Miss / any grade below Perfect |
 | AT | Automatic directional input; no saved score |
 
-HT/DT, EZ/HR, HD/FL and MR/RD are exclusive pairs; AT/SD/PF are mutually exclusive. The MODS overlay stores rate slider settings separately from whether a rate mod is active. RD generates a seed on activation and retains it on retry. Local score eligibility is not a future online ranking policy.
+HT/DT, EZ/HR, HD/FL and MR/RD are exclusive pairs; AT/SD/PF are mutually exclusive. The MODS overlay stores rate slider settings separately from whether a rate mod is active. RD generates a seed on activation and retains it on retry. Local score eligibility is independent of private server rank approval.
 
 ### 3.1 Accuracy and completion
 
@@ -95,25 +95,27 @@ Accuracy (%) = (100 × Perfect + 75 × Good + 50 × Bad)
 
 ### 4.2 Results
 
-Show the same four judgement counts plus **final Accuracy** and resolved-note count. New completed attempts also store maximum combo, mean hit error, unstable rate and a fixed-bin hit error distribution. WATCH REPLAY in native Results reconstructs recorded scoring operations on the matching chart revision; spectator playback does not save another result. See [Results](RESULTS.md) for format and playback limitations. Retry, Home and **E to edit the played chart** remain available. Scored Results is not delayed to the end of a long audio outro; spectator playback is the exception.
+Show the same four judgement counts plus **final Accuracy** and resolved-note count. New completed attempts also store maximum combo, mean hit error, unstable rate and a fixed-bin hit error distribution. WATCH REPLAY in native Results reconstructs recorded scoring operations on the matching chart revision; spectator playback does not save another result. See [Results](RESULTS.md) for format and playback limitations. Retry and Home remain available; the editor action is a keyboard shortcut for applicable local charts, not a Results button. Online Results distinguishes locally queued, accepted and server-verified scores from rank approval; online scores never enter offline history. Scored Results is not delayed to the end of a long audio outro; spectator playback is the exception.
 
 ### 4.3 Menus and safe exit
 
-- Home provides **PLAY, EDIT, SKIN, SETTINGS, EXIT**. **Home → EDIT** always creates a clean draft, not the last-played song. Song Library EDIT opens its selected chart; **Results → E** opens the actual played chart; returning from Editor TEST keeps the unsaved editor document.
+- Home provides **PLAY, EDIT, SKINS, SETTINGS, EXIT**, local profile and configured account/online access. The initial asynchronous library scan chooses a random installed Song Set (uniform by song). Home and Song Select share menu music and artwork; PLAY/Results suspend menu playback, and Editor/Settings/Skins do not inherit it. Missing artwork uses the normal Home atmosphere. **Home → EDIT** always creates a clean draft, not the last-played song. Song Library EDIT opens its selected chart; **Results → E** opens the actual played chart; returning from Editor TEST keeps the unsaved editor document.
 - PLAY is the song-selection screen: PACKS groups difficulties by song and CHARTS exposes individual chart rows. Sorting by difficulty orders all matching charts globally. The left panel shows metadata, physical key counts, rating components and saved results. A second click on the selected chart or Enter starts play when search is not focused. EDIT, MODS and RESCAN share the library footer; the MODS overlay does not occupy result-history space. Song Setup owns imports, deletion/restoration, artwork, audio, song-wide tempo table and exact manual preview start. A background is shared by all difficulties of its song.
 - **Esc goes Back** in the Editor and menus; in PLAY, Esc toggles Pause/Menu and leaving the level requires confirmation. After Editor TEST, leaving returns to the original unsaved draft. Native menus have no persistent title/back strip; Esc returns from Chart Editor to Song Setup. Unsaved changes require explicit confirmation.
 - **Esc on Home**, EXIT, window X and Alt+F4 open one confirmation. **Y quits; N/Esc stays**. An unsaved chart or skin triggers a warning. Active playback pauses while the confirmation is shown.
 
 ## 5. Music, charting and practice
 
-- Local WAV/MP3 playback is supported, without any account or remote chart service. Installed songs/difficulties live under `%LOCALAPPDATA%\LOCUS\Songs`.
+- Local WAV/MP3/OGG Vorbis playback requires no account or remote service. Installed songs/difficulties live under `%LOCALAPPDATA%\LOCUS\Songs`.
 - **Song Setup** combines song metadata, audio, shared tempo map, menu preview start, artwork and difficulty selection. Select a difficulty or draft and click again or press Enter to open **Chart Editor**. Opening a new draft with attached audio installs its initial Song Set if needed; managed metadata and background edits are then available. Its ROUTE workspace contains the mouse-only compass, START heading, note and group actions, and synchronized previews. Esc returns to Song Setup without discarding the document.
 - The zoomable **upper note ruler** is above the Chart Editor workspace. It follows the selected position, displays authored notes and supports snap, zoom, interval drag selection, keyboard navigation and wheel scrolling. It is separate from the **fixed whole-song overview** at the bottom: this overview spans the complete audio duration in seconds and ignores beat zoom and snap scale. Click/drag it to navigate to the nearest available snap tick anywhere in the song without changing chart data. It shows the Song Set's full shared tempo map (one or many markers), never per-difficulty notes. The first marker defines beat zero; each following marker starts a new local downbeat at its exact timestamp. The bottom transport contains Play/Pause and Stop, the overview, a numeric rate field and an editable millisecond position field. Enter or blur seeks to the entered time; Escape cancels. Stop restores the preview origin.
 - Snap subdivision choices: **1, 2, 3, 4, 6, 8, 12, 16, 24** per musical beat. Snap, zoom and BPM are **different controls**.
 - Chart **v4** only writes each note at its **absolute integer `timeMs` audio timestamp** and the signed integer `offsetMs`. Changing BPM/snap must not silently move existing notes in song time. Distinct exact timestamps may share a projected grid tick; select and edit them individually. Ctrl+click stages an exact time; duplicate timestamps and invalid projections are rejected rather than dropping notes.
 - The writer stores an abbreviated absolute `heading` for each note and for the initial route direction. A 180° reversal is detected from the incoming and outgoing headings, not from a special relative note type.
 - Editor can add/edit/cut/copy/paste/mirror horizontally or vertically/rotate a selected pattern by ±90°/shift/undo directions, open JSON and TEST from the selected audio position. The ROUTE comparison workspace shows up to three enlarged, equally sized, synchronized charts; clicking a pane transfers edit focus without losing the other open documents' Undo/Redo or dirty state. ROUTE speed (20–2000 px/s) and visible path length (50–10000 ms) can be changed independently of SKIN and persist in settings.json. Ctrl+S writes the focused chart only. Closing an unsaved pane or exiting Editor offers Save, Discard and Cancel; Save on exit writes all dirty documents, and a failed save blocks closing. Ctrl+Shift+S creates another difficulty. Backwards compatibility before the first release is not guaranteed.
-- Native editor preview accepts an exact 1–150% rate through its bottom transport field; TEST inherits that rate, independently of PLAY mods. Scored PLAY freezes 100% (NM), HT (50–99%, default 75%) or DT (101–150%, default 125%) at launch. SoundTouch preserves pitch at supported non-native rates, with a pitch-shifting fallback. The stretched stream uses a synthetic rate clock, not a verified consumed-sample hardware cursor. Visual smoothing is separate from judgement; screen-space movement speed remains fixed. See [Timing contract](TIMING_CONTRACT.md).
+- Native editor preview accepts an exact 1–150% rate through its bottom transport field; TEST inherits that rate, independently of PLAY mods. Scored PLAY freezes 100% (NM), HT (50–99%, default 75%) or DT (101–150%, default 125%) at launch. SoundTouch preserves pitch at supported non-native rates, with a pitch-shifting fallback. Nightcore and Daycore explicitly choose pitch-shifted DT/HT without changing scored mod bits or PP. The stretched stream uses a synthetic rate clock, not a verified consumed-sample hardware cursor. Visual smoothing is separate from judgement; screen-space movement speed remains fixed. See [Timing contract](TIMING_CONTRACT.md).
+
+The editor displays a cached peak/RMS audio waveform at 5 ms resolution in the upper note ruler only. WAVE ON/OFF below Snap and Zoom toggles visibility without changing chart data. A subtle peak envelope preserves transients; the brighter RMS envelope shows local signal energy even on heavily limited recordings. The metronome plays a click at each beat of the manually authored tempo map, with a 4/4 accent. The lower overview shows physical difficulty only in ROUTE; Song Setup displays shared timing and transport position without waveform or any difficulty-specific graph. Tempo changes preserve all exact authored note timestamps.
 
 ## 6. Skins and accessibility
 
@@ -123,7 +125,9 @@ Show the same four judgement counts plus **final Accuracy** and resolved-note co
 - The SKINS profile library is at `%LOCALAPPDATA%/LOCUS/Skins/Profiles`. STORE saves a new named JSON profile, ACTIVATE selects it without losing unsaved drafts, and REFRESH discovers external additions. DELETE moves a selected profile to a separate `Skins/Trash` after confirmation; UNDO restores it. The applied appearance is preserved when its profile is deleted. The chosen skin is copied to the global active file so gameplay and chart testing use the same appearance.
 - Skin JSON v2 saves `player.speedPxPerSecond`, `player.cameraLagMs` (default 180) and `path.lookaheadMs` (default 800). Old skin formats are not loaded.
 - The skin cannot alter chart timestamps, judgement rules or authored route geometry.
-- Windows system fonts are used when available; gameplay readability at non-16:9 aspect ratios must be checked on actual displays.
+- Native menus use a packaged Noto fallback inventory; see [UI architecture](UI_RML_MIGRATION.md) for Unicode/shaping limitations. Gameplay readability at non-16:9 aspect ratios must be checked on actual displays.
+
+Optional skin hitsounds: one user WAV, MP3 or OGG Vorbis in SKINS → AUDIO; volume is global and independent of music in SETTINGS → AUDIO / OFFSET; successful physical arrows, including individual diagonal components and replayed hits, trigger the sound. This is presentation-only and does not change the judge or replay format.
 
 ## 7. Difficulty
 
@@ -134,18 +138,14 @@ only and never contributes to the overall rating. Ratings are computed in
 PLAY and EDIT, not stored in chart JSON. Parameters remain provisional until
 calibrated against real attempts. See [formulas](CHART_DIFFICULTY.md).
 
-## 8. Remaining scope
+## 8. Online and release scope
 
-The following areas remain open:
+Offline play remains independent of the private service. Configured native online
+screens support sign-in, downloadable catalog, server-issued attempts, replay
+outbox, verified scores, editor publication, score history, revision leaderboards,
+profiles and global ranking. Public hosting and competitive anti-cheat are not
+implemented. See [online architecture](ONLINE_ARCHITECTURE.md) and
+[Performance V2](PERFORMANCE.md).
 
-- A tagged public release and clean-machine interactive acceptance of the already-built CI portable ZIP.
-- Hands-on display, keyboard/audio synchronization and accessibility checks on multiple real machines and aspect ratios. Windows CI cannot judge these.
-- Measured input/audio latency and further refinement of editor waveform rendering.
-- Player profiles, PP, online hosting/accounts/leaderboards, multiplayer and non-Windows desktop ports. Online preparation is tracked in [ONLINE_ARCHITECTURE.md](ONLINE_ARCHITECTURE.md).
-
-Remaining work is tracked in [ROADMAP.md](ROADMAP.md).
-
-
-Optional skin hitsounds: one user WAV, MP3 or OGG Vorbis in SKINS → AUDIO; volume is global and independent of music in SETTINGS → AUDIO / OFFSET; successful physical arrows, including individual diagonal components and replayed hits, trigger the sound. This is presentation-only and does not change the judge or replay format.
-
-The editor displays a cached peak/RMS audio waveform at 5 ms resolution in the upper note ruler only. WAVE ON/OFF below Snap and Zoom toggles visibility without changing chart data. A subtle peak envelope preserves transients; the brighter RMS envelope shows local signal energy even on heavily limited recordings. The metronome plays a click at each beat of the manually authored tempo map, with a 4/4 accent. The lower overview shows physical difficulty only in ROUTE; Song Setup displays shared timing and transport position without waveform or any difficulty-specific graph. Tempo changes preserve all exact authored note timestamps.
+Upcoming product work and release gates are in [ROADMAP](ROADMAP.md).
+Hardware evidence and release acceptance are separate in [WINDOWS_ACCEPTANCE](WINDOWS_ACCEPTANCE.md).

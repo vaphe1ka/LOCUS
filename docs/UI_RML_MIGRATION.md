@@ -4,12 +4,13 @@
 
 | Screen | Native RmlUi responsibility | raylib responsibility |
 | --- | --- | --- |
-| HOME | Responsive menu and buttons | Brand texture/background |
+| HOME | Responsive menu, local profile and account actions | Brand texture, shared menu artwork/background |
 | PLAY menu | Search, virtualized Song Set/chart tree, history, footer commands and MODS overlay | Artwork/background |
 | EDIT | Song Setup (metadata, audio/tempo table, difficulty list), Chart Editor tools, direction pad, transport, comparison picker | Route preview, upper note ruler and whole-song overview |
 | SETTINGS | Responsive settings, key bindings and calibration controls | None |
 | SKINS | Skin profiles, colors/settings fields and actions | Hue/SV graphics and live gameplay preview |
-| RESULTS | Score summary, actions, virtualized saved history | Artwork/background |
+| RESULTS / PROFILE | Score summary, replay actions, profile and best scores | Artwork/background where applicable |
+| ONLINE | Catalog, queue, score history, leaderboard, profile, ranking | Menu background |
 | Scored PLAY / TEST | None | Entire gameplay, camera, route, input timing, HUD and spectator timeline |
 
 RML and RCSS live in `assets/ui/rml`. `common.rcss` is the component styling
@@ -57,8 +58,7 @@ PROFILE, ONLINE and the separate confirmation context. Initialization is
 all-or-nothing: a missing document or font produces a startup error and
 releases graphics resources before closing the window, rather than silently
 switching individual screens to raylib menus. RmlUi is now mandatory for the
-desktop build; use LOCUS_BUILD_APP=OFF for a headless portable core. The legacy
-menu input dispatcher has been removed. Settings key capture, signed offset
+desktop build; use LOCUS_BUILD_APP=OFF for a headless portable core. No raylib menu fallback is used. Settings key capture, signed offset
 editing and calibration use an exclusive keyboard policy with the original
 gameplay key timestamps; RmlUi owns all Settings button clicks.
 SettingsRuntime applies persistent settings and owns the dedicated calibration
@@ -76,8 +76,7 @@ canvas input while a Taiko tuning prompt is open.
 Raylib retains gameplay, Listen and measured editor/skin canvases.
 The editor renderer requires measured native regions and prepared comparison
 frames; it no longer compiles routes or draws fallback toolbars, forms or
-popups. Hidden route previews are not prepared in Song Setup. Legacy editor
-input branches and old geometry test fixtures remain for subsequent cleanup.
+popups. Hidden route previews are not prepared in Song Setup. Native controls use typed actions; raw editor input is limited to measured canvas regions.
 Comparison selection is reconciled in place, and native idle/note frames do
 not copy tempo maps merely to check whether a tempo edit occurred. Explicit
 cursor navigation uses the measured canvas regions rather than old hitboxes.
@@ -116,72 +115,24 @@ composition/candidate positioning. Physical input and rendering tests on
 Windows remain necessary; valid metadata must never be rejected just because
 a glyph is unavailable.
 
-Settings binding rows are generated only on group changes; rebind/capture
-updates existing buttons and preserves focus. The production presenter is
-linked into the RML layout test rather than duplicating its markup.
-Taiko tuning uses direct semantic weight edits, with no legacy compact
-selector. Slider ranges are derived from individual defaults; numeric input
-has a shared upper bound of ten.
+## Native editor and settings details
 
-Retired the fixed-coordinate Home, library and Settings menu geometry and
-its `locus_menu_canvas` target. Home commands use a typed enum; Home state
-contains only profile/account data. Layout regression checks use actual RML
-instead of unused raylib rectangles.
+Settings binding rows are rebuilt only on group changes; rebind/capture
+updates existing buttons and preserves focus. The editor uses ROUTE and SET,
+with typed 1–150% rate and transport commands. All editor text input is native;
+new difficulties request title focus, and quit guards check uncommitted DOM
+values. SET selection stores stable difficulty IDs; virtualization owns scroll.
+SET tempo rows borrow the authoritative tempo map, retain focused text, and
+restore rejected values on blur. Status text uses native clipping and error
+styling. Taiko tuning uses semantic weight edits, per-weight slider ranges and
+numeric input up to ten. The HT/DT rows expose Daycore/Nightcore respectively.
 
-Editor playback uses one numeric rate command (1–150%) and typed transport
-commands. The removed five-preset rate popup, fixed footer hitboxes and
-legacy speed index no longer participate in input or tempo handling.
+## Library browsing and modifiers
 
-Editor text input is exclusively native. The retired raylib field buffers,
-UTF-8 input polling, and field dispatcher are deleted. New difficulties request
-native title focus without copying text into the editor model. Navigation
-uses frame-local native keyboard ownership; global quit still checks actual
-uncommitted DOM values.
-
-Only ROUTE and SET remain as editor tabs. Deleted nativeChrome, the old
-coordinate-based toolrail/compass/snap/setup controls and synthetic file
-commands. Raw pointer input is reserved for the canvas; tests issue the
-same typed controls as the native presenter.
-
-Song Setup selection now stores only stable difficulty ID; removed the legacy
-numeric fallback, five-row scroll state and positional selection command.
-Native virtualization owns its scroll offset. Stale IDs cannot activate an
-unrelated row after catalog resorting.
-
-SET tempo presentation borrows the authoritative tempo map (stack fallback for
-an implicit marker), caches formatted values, and retains existing input rows.
-Rejected edits are restored after blur even if the authoritative map did not
-change; focused native text remains untouched.
-
-Removed unused raylib menu widgets, text buffer, focus chain, animation
-tracks, editor glyph drawing and obsolete quit/editor modal hitboxes.
-The specialized Listen and gameplay pause controls retain their existing
-visual styles. Confirmation pointer tests now exercise actual RmlUi event
-routing in five viewport sizes (including portrait and high DPI).
-
-Song Setup status/feedback is now native text with RmlUi clipping and error
-styling, not an estimated-character-count raylib label. The editor layout
-snapshot contains only actual custom canvas regions.
-
-The PLAY speed rows keep Daycore beside the HT slider and Nightcore beside
-DT. The pitch variants share the same fixed rate preferences; the native
-presenter regression checks their row geometry and real pointer activation.
-
-PLAY compares typed summary/history revisions instead of serializing cache
-keys each frame. Its modifiers overlay uses the shared native modal visibility
-contract, releasing focus even when closed by an external model transition.
-
-Removed PLAY model fields for the retired fixed eight-row browser, slider drag,
-search editing and history scroll. Native viewport geometry owns scrolling;
-the selection model owns only catalog identity, filters and revisions.
-
-PLAY modifiers trap Tab within the active overlay, activate its focused
-button on Enter/Space and retain native range keyboard controls. Dismissal
-consumes background shortcuts before the library becomes interactive again.
-
-The built-in demo has one lazily initialized unmodified difficulty rating,
-shared by its row and summary instead of recalculating it on virtual row
-rebuilds. The modifiers Close button is the stable modal focus target.
+PLAY uses typed summary/history revisions instead of serialized cache keys.
+MODS traps Tab and restores focus on dismissal; Enter/Space activate the
+focused control, and native range keyboard controls remain available.
+The built-in demo shares one lazy base difficulty rating across row and summary.
 
 PLAY filters use normalized field-specific text (title, artist, mapper, tags,
 difficulty name or all fields), optional inclusive difficulty bounds,
@@ -215,8 +166,7 @@ The exact rating worker and its identity/cache are owned by the headless
 library module, not by the RmlUi presenter. Headless regression coverage
 checks superseded rates, base-rate restoration and empty selections.
 
-Only the difficulty identity is selectable; the redundant parent-focus flag
-is removed. Launch, artwork, menu preview and history use visible selection.
+Only a visible difficulty identity is selectable. Launch, artwork, menu preview and history use visible selection.
 Stale history rows cannot activate while the new chart history is pending;
 empty filters retire the preview and do not silently launch a hidden chart.
 
@@ -234,3 +184,5 @@ compact best-grade index, including unrated completed runs, keyed by stable
 chart identity and current gameplay revision/judgement rules. Best grade is
 independent of PP, rate and selected mods. Unplayed charts leave the slot
 empty; publication updates existing virtual rows without rebuilding them.
+
+See [runtime performance](RUNTIME_PERFORMANCE.md) for worker/caching contracts.
