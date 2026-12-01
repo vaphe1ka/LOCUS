@@ -10,6 +10,8 @@
 #include <cmath>
 #include <filesystem>
 #include <functional>
+#include <future>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -105,6 +107,7 @@ public:
                                   std::function<const core::ChartEditor*(
                                       const std::filesystem::path&)> parkedDraft = {});
     void Reset() noexcept;
+    bool Pending() const noexcept;
 
 private:
     struct Cached {
@@ -120,7 +123,18 @@ private:
         std::uint64_t attemptedCatalogRevision = 0;
         bool attempted = false;
         bool ready = false;
+        bool requested=false;
     };
+    // Two physical reference slots bound concurrent I/O. Invalidating
+    // a slot never destroys a running std::async future on the UI thread.
+    struct ReadJob {
+        std::uint64_t generation=0;
+        std::future<std::optional<core::TimedRoute>> result;
+    };
+    std::array<ReadJob,2> jobs_{};
+    std::array<std::uint64_t,2> generations_{};
+    void Drain(std::size_t slot) noexcept;
+    void ClearReference(std::size_t slot) noexcept;
     Cached active_;
     std::uint64_t activeRevision_ = ~std::uint64_t{0};
     std::array<Cached, 2> reference_{};

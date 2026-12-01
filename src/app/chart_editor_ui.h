@@ -111,10 +111,11 @@ struct EditorSetView {
     std::vector<std::string> difficulties;
     std::vector<std::string> difficultyIds;
     std::vector<EditorComparisonOption> comparisonOptions;
-    // Materialize only chosen references. The view never exposes note
-    // storage or retains pointers into a catalog snapshot.
-    std::function<bool(const std::filesystem::path&,core::LoadedChart&,
-                       std::string&)> loadComparison;
+    // Capture only selected compact chart records on the owner thread.
+    // The returned reader owns its snapshot and may execute on a worker;
+    // it must not borrow the catalog, live editor or view.
+    using ComparisonReader=std::function<bool(core::LoadedChart&,std::string&)>;
+    std::function<ComparisonReader(const std::filesystem::path&)> captureComparison;
     int current=-1,selected=-1;
     // A published catalog refresh permits a retry of failed lazy loads
     // even if the difficulty's content fingerprint is unchanged.

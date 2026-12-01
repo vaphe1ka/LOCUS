@@ -6,6 +6,9 @@
 #include <cmath>
 #include <iostream>
 #include <vector>
+#include <thread>
+#include <chrono>
+#include <future>
 
 using namespace locus::app;
 using namespace locus::core;
@@ -17,6 +20,18 @@ bool Check(bool yes, const char* message) {
 }
 bool Near(double a, double b) {
     return std::abs(a - b) < 1e-7;
+}
+EditorComparisonFrame AwaitFrame(EditorComparisonCache& cache,
+        const ChartEditor& editor,const EditorUiState& ui,const EditorSetView& view,
+        double duration,double seconds=0.0,float lookahead=800.0f,
+        std::function<const ChartEditor*(const std::filesystem::path&)> lookup={}) {
+    auto frame=cache.Prepare(editor,ui,view,duration,seconds,lookahead,lookup);
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+    while (cache.Pending() && std::chrono::steady_clock::now()<deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        frame=cache.Prepare(editor,ui,view,duration,seconds,lookahead,lookup);
+    }
+    return frame;
 }
 LoadedChart Reference(const char* title, Heading turn, int timeMs) {
     LoadedChart loaded;
@@ -56,15 +71,17 @@ int main() {
     const auto identities = view.comparisonOptions;
     int loadCalls = 0;
     bool failLoad = false;
-    view.loadComparison = [&](const std::filesystem::path& file,
-                              LoadedChart& output,std::string& error) {
+    view.captureComparison=[&](const std::filesystem::path& file)
+            -> EditorSetView::ComparisonReader {
         ++loadCalls;
         for (std::size_t i=0;i<identities.size();++i) {
-            if (identities[i].file != file) continue;
-            if (failLoad) { error="fixture load failed"; return false; }
-            output=*payloads[i]; error.clear(); return true;
+            if (identities[i].file!=file) continue;
+            return [payload=*payloads[i],fail=failLoad](LoadedChart& output,std::string& error) {
+                if (fail) { error="fixture load failed";return false; }
+                output=payload;error.clear();return true;
+            };
         }
-        error="fixture not found"; return false;
+        return {};
     };
 
     // Regression: FocusChart must translate the CURRENT SONG TIMESTAMP,
@@ -164,8 +181,7 @@ int main() {
     ok &= Check(renderDraft.SetSongDuration(10.0),
                 "prepare focused second-slot chart");
     EditorComparisonCache orderedCache;
-    const auto ordered = orderedCache.Prepare(
-        renderDraft, renderUi, renderView, 10.0, 0.75);
+    const auto ordered=AwaitFrame(orderedCache,renderDraft,renderUi,renderView,10.0,0.75);
     ok &= Check(ordered.count == 3 &&
                 ordered.panes[0].title == "CURRENT SAVED" &&
                 ordered.panes[1].title == "EASY" &&
@@ -281,7 +297,7 @@ int main() {
 
     EditorComparisonCache cache;
     const int loadsBefore = loadCalls;
-    const auto three = cache.Prepare(editor, ui, view, 10.0, 0.75, 1200.0f);
+    const auto three=AwaitFrame(cache,editor,ui,view,10.0,0.75,1200.0f);
     ok &= Check(loadCalls==loadsBefore+2,
                 "only two selected references materialize payloads");
     ok &= Check(three.directionPressCounts == std::array<int, 8>{} &&
@@ -327,14 +343,14 @@ int main() {
 
     first.route.turns[0] = {2, Heading::Up, 1000};
     ++view.comparisonOptions[1].fileSize;
-    const auto revised = cache.Prepare(editor, ui, view, 10.0);
+    const auto revised=AwaitFrame(cache,editor,ui,view,10.0);
     ok &= Check(revised.panes[1].route &&
                 Near(revised.panes[1].route->Turns()[0].songSeconds, 1.0) &&
                 loadCalls==loadsBefore+3,
                 "library change invalidates only the modified reference");
     failLoad = true;
     ++view.comparisonOptions[1].contentFingerprint;
-    const auto unavailable = cache.Prepare(editor,ui,view,10.0);
+    const auto unavailable=AwaitFrame(cache,editor,ui,view,10.0);
     ok &= Check(!unavailable.panes[1].route && unavailable.panes[2].route &&
                 loadCalls==loadsBefore+4,
                 "failed reference never displays stale route or invalidates peer");
@@ -342,7 +358,7 @@ int main() {
     ok &= Check(loadCalls==loadsBefore+4,"failed reference does not reload every frame");
     failLoad=false;
     ++view.catalogRevision;
-    ok &= Check(cache.Prepare(editor,ui,view,10.0).panes[1].route &&
+    ok &= Check(AwaitFrame(cache,editor,ui,view,10.0).panes[1].route &&
                 loadCalls==loadsBefore+5,
                 "refresh retries failed reference even with identical content");
     ++view.catalogRevision;
@@ -385,6 +401,42 @@ int main() {
                 ui.comparisonFocusedSlot == 0 && !ui.comparisonPickerOpen &&
                 cache.Prepare(editor, ui, view, 10.0).count == 1,
                 "unmanaged set drops inactive comparisons safely");
+
+    // A held reader proves that Prepare and Reset never wait for disk.
+    // Changing the pane while it is held must discard the old result.
+    {
+        EditorComparisonCache delayed;
+        EditorUiState state;
+        auto model=renderView;
+        model.managed=true;
+        model.current=0;
+        state.comparisonFiles={model.comparisonOptions[1].file};
+        std::promise<void> release;
+        auto gate=release.get_future().share();
+        model.captureComparison=[gate,first,second](const std::filesystem::path& file)
+                ->EditorSetView::ComparisonReader {
+            const bool old=file.filename()=="normal.json";
+            return [gate,old,first,second](LoadedChart& output,std::string&) {
+                if (old) gate.wait();
+                output=old?first:second;
+                return true;
+            };
+        };
+        // renderView lost CURRENT SAVED above, so index 1 is NORMAL.
+        const auto pending=delayed.Prepare(editor,state,model,10.0);
+        ok &= Check(delayed.Pending() && !pending.panes[1].route,
+                    "saved reference returns immediately while worker is held");
+        delayed.Reset();
+        state.comparisonFiles={model.comparisonOptions[2].file};
+        const auto next=delayed.Prepare(editor,state,model,10.0);
+        ok &= Check(delayed.Pending() && !next.panes[1].route,
+                    "reset does not join held job or expose stale route");
+        release.set_value();
+        const auto latest=AwaitFrame(delayed,editor,state,model,10.0);
+        ok &= Check(latest.panes[1].route &&
+                    Near(latest.panes[1].route->Turns()[0].songSeconds,0.75),
+                    "only latest selected reference publishes after stale job drains");
+    }
 
     if (ok) std::cout << "EDITOR_COMPARE_PASS exact_time=1 panes=3 dirty_previews=1\n";
     return ok ? 0 : 1;

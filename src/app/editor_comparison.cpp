@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <utility>
 #include <vector>
 
@@ -159,11 +160,42 @@ void HandleEditorComparisonControls(EditorUiState& ui,
     }
 }
 
+bool EditorComparisonCache::Pending() const noexcept {
+    for (std::size_t i=0;i<jobs_.size();++i)
+        if (jobs_[i].result.valid() || reference_[i].requested) return true;
+    return false;
+}
+
+void EditorComparisonCache::Drain(std::size_t slot) noexcept {
+    auto& job=jobs_[slot];
+    if (!job.result.valid() ||
+        job.result.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
+    try {
+        auto prepared=job.result.get();
+        if (job.generation==generations_[slot] && prepared) {
+            auto& cache=reference_[slot];
+            cache.route=std::move(*prepared);
+            cache.ready=true;
+        }
+    } catch (...) {
+        // A failed materialization is retried only after the next
+        // relevant catalog/identity change, not on every render frame.
+    }
+}
+
+void EditorComparisonCache::ClearReference(std::size_t slot) noexcept {
+    if (reference_[slot].attempted) {
+        ++generations_[slot];
+        reference_[slot]=Cached{};
+    }
+    Drain(slot);
+}
+
 void EditorComparisonCache::Reset() noexcept {
-    active_ = Cached{};
-    activeRevision_ = ~std::uint64_t{0};
-    reference_ = {};
-    previewFrames_ = {};
+    active_=Cached{};
+    activeRevision_=~std::uint64_t{0};
+    for (std::size_t i=0;i<reference_.size();++i) ClearReference(i);
+    previewFrames_={};
 }
 
 EditorComparisonFrame EditorComparisonCache::Prepare(
@@ -228,7 +260,10 @@ EditorComparisonFrame EditorComparisonCache::Prepare(
             cached.duration != songDurationSeconds ||
             (!parked && !cached.ready &&
              cached.attemptedCatalogRevision!=set.catalogRevision);
+        const auto slot=static_cast<std::size_t>(i);
         if (changed) {
+            ++generations_[slot];
+            cached.requested=false;
             cached.ready = false;
             cached.attempted = true;
             cached.attemptedCatalogRevision=set.catalogRevision;
@@ -240,17 +275,40 @@ EditorComparisonFrame EditorComparisonCache::Prepare(
             cached.contentFingerprint = option.contentFingerprint;
             cached.gameplayRevision = option.gameplayRevision;
             cached.duration = songDurationSeconds;
-            core::LoadedChart prepared;
-            std::string error;
-            // Unsaved documents win over disk. A saved reference is loaded
-            // only when its identity/revision changes, never on render ticks.
-            const bool loaded = parked
-                ? (prepared = parked->Data(),true)
-                : set.loadComparison && set.loadComparison(file,prepared,error);
-            if (loaded &&
-                core::PrepareChartForSong(prepared,songDurationSeconds,error))
-                cached.ready = cached.route.Compile(
-                    prepared.route,prepared.offsetSeconds);
+            // A live draft never reads disk. Saved references prepare
+            // immutable copies off-thread, including route compilation.
+            if (parked) {
+                auto prepared=parked->Data();
+                std::string error;
+                if (core::PrepareChartForSong(prepared,songDurationSeconds,error))
+                    cached.ready=cached.route.Compile(prepared.route,prepared.offsetSeconds);
+            } else cached.requested=true;
+        }
+        Drain(slot);
+        auto& job=jobs_[slot];
+        if (cached.requested && !job.result.valid()) {
+            cached.requested=false;
+            try {
+                auto reader=set.captureComparison?set.captureComparison(file):
+                    EditorSetView::ComparisonReader{};
+                if (reader) {
+                    job.generation=generations_[slot];
+                    job.result=std::async(std::launch::async,
+                        [reader=std::move(reader),songDurationSeconds]() mutable
+                            -> std::optional<core::TimedRoute> {
+                            core::LoadedChart prepared;
+                            std::string error;
+                            core::TimedRoute route;
+                            if (!reader(prepared,error) ||
+                                !core::PrepareChartForSong(prepared,songDurationSeconds,error) ||
+                                !route.Compile(prepared.route,prepared.offsetSeconds)) return {};
+                            return std::optional<core::TimedRoute>{std::move(route)};
+                        });
+                }
+            } catch (...) {
+                // Allocation or worker-start failure leaves this pane
+                // unavailable; the active document is unaffected.
+            }
         }
         const int paneSlot = ComparisonDisplaySlotForReference(i, focusedSlot);
         auto& paneFrame = previewFrames_[static_cast<std::size_t>(paneSlot)];
@@ -263,7 +321,7 @@ EditorComparisonFrame EditorComparisonCache::Prepare(
     }
     // A closed pane releases compiled route storage and failed attempts.
     for (std::size_t i=visibleCount;i<reference_.size();++i)
-        if (reference_[i].attempted) reference_[i] = Cached{};
+        ClearReference(i);
     return frame;
 }
 

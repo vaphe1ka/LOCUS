@@ -124,16 +124,16 @@ EditorSetView EditorSetController::BuildView() const {
     view.backgroundPath = set->backgroundImage;
     // Resolve by identity against the current library, not a captured
     // pointer to an entry that may be replaced by a background refresh.
-    view.loadComparison = [library=&ctx_.library, folder](
-            const fs::path& file,core::LoadedChart& result,std::string& error) {
+    view.captureComparison=[library=&ctx_.library,folder](
+            const fs::path& file)->EditorSetView::ComparisonReader {
         int song=-1,chart=-1;
         if (!library->FindChart(file,song,chart) ||
-            library->Songs()[static_cast<std::size_t>(song)].folder != folder) {
-            error = "Comparison difficulty is no longer in this Song Set.";
-            return false;
-        }
-        return library->Songs()[static_cast<std::size_t>(song)].charts[
-            static_cast<std::size_t>(chart)].CopyPayload(result,error);
+            library->Songs()[static_cast<std::size_t>(song)].folder!=folder) return {};
+        const auto record=library->Songs()[static_cast<std::size_t>(song)].charts[
+            static_cast<std::size_t>(chart)];
+        return [record](core::LoadedChart& result,std::string& error) {
+            return record.CopyPayload(result,error);
+        };
     };
     view.difficulties.reserve(set->charts.size());
     view.difficultyIds.reserve(set->charts.size());
