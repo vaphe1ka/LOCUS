@@ -3,6 +3,8 @@
 #include "app/run_result_model.h"
 
 #include <atomic>
+#include <chrono>
+#include <memory>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -22,8 +24,10 @@ public:
         : root_(std::move(root)), playerId_(std::move(playerId)) {}
 
     // Creates a new attempt file without overwriting an existing one.
+    // Retryable is set only for a failed filesystem publication, not
+    // malformed score data. A successfully published summary is final.
     bool Save(RunResult& result, std::string& error,
-              const core::ReplayTrace* replay = nullptr) const;
+              const core::ReplayTrace* replay = nullptr,bool* retryable=nullptr) const;
     // The summary is the commit marker. Missing/corrupt sidecars never
     // invalidate the score history; payloads are read only on demand.
     bool LoadReplay(const RunResult& run, core::ReplayTrace& replay,
@@ -71,9 +75,12 @@ struct RunSaveOutcome {
     std::uint64_t ticket=0;
     std::optional<RunResult> saved;
     std::string error;
+    bool retryable=false;
+    bool retrying=false;
 };
 
 // One writer, bounded FIFO. The main thread only submits and polls.
+// A failed transient write retains the same immutable completion for retry.
 // Normal shutdown drains accepted attempts rather than cancelling writes.
 class AsyncRunWriter {
 public:
@@ -83,11 +90,18 @@ public:
     std::optional<RunSaveOutcome> Poll();
     void Finish();
 private:
-    static RunSaveOutcome Execute(const RunResultsStore& store,RunSaveJob job);
+    struct Pending {
+        RunSaveJob job;
+        unsigned failures=0;
+        std::chrono::steady_clock::time_point notBefore{};
+    };
+    static RunSaveOutcome Execute(const RunResultsStore& store,RunSaveJob& job);
+    RunSaveOutcome AcceptOutcome(RunSaveOutcome outcome);
     RunResultsStore store_;
-    std::deque<RunSaveJob> pending_;
+    // Keep the front entry until its final outcome. Starting a worker must
+    // never transfer the only copy of an unsaved attempt.
+    std::deque<std::shared_ptr<Pending>> pending_;
     std::future<RunSaveOutcome> worker_;
-    std::uint64_t runningTicket_=0;
 };
 
 std::string FormatRunMods(const RunResult& result);

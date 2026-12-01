@@ -169,19 +169,19 @@ AsyncRunWriter::~AsyncRunWriter() {
 }
 
 bool AsyncRunWriter::Submit(RunSaveJob job,std::string& error) {
-    if (pending_.size()+(worker_.valid()?1:0)>=16) {
+    if (pending_.size()>=16) {
         error="Result writer is busy; storage backlog is full.";
         return false;
     }
     try {
         if (!job.record.completedAtMs) job.record.completedAtMs=ClockMs();
-        pending_.push_back(std::move(job));
+        pending_.push_back(std::make_shared<Pending>(Pending{std::move(job)}));
         error.clear();
         return true;
     } catch (const std::exception& e) { error=e.what(); return false; }
 }
 
-RunSaveOutcome AsyncRunWriter::Execute(const RunResultsStore& store,RunSaveJob job) {
+RunSaveOutcome AsyncRunWriter::Execute(const RunResultsStore& store,RunSaveJob& job) {
     RunSaveOutcome outcome;
     outcome.ticket=job.ticket;
     try {
@@ -195,46 +195,63 @@ RunSaveOutcome AsyncRunWriter::Execute(const RunResultsStore& store,RunSaveJob j
             } catch (...) {
                 // A failed optional PP computation must not lose the attempt.
             }
+            // PP is computed at most once, even if the disk must retry.
+            job.chart.reset();
         }
-        if (store.Save(record,outcome.error,job.replay?&*job.replay:nullptr))
+        if (store.Save(record,outcome.error,job.replay?&*job.replay:nullptr,&outcome.retryable))
             outcome.saved=std::move(record);
     } catch (const std::exception& e) { outcome.error=e.what(); }
     catch (...) { outcome.error="Unexpected result writer failure."; }
     return outcome;
 }
 
+RunSaveOutcome AsyncRunWriter::AcceptOutcome(RunSaveOutcome outcome) {
+    auto& entry=*pending_.front();
+    constexpr unsigned maxRetries=3;
+    if (!outcome.saved && outcome.retryable && entry.failures<maxRetries) {
+        ++entry.failures;
+        entry.notBefore=std::chrono::steady_clock::now()+std::chrono::seconds(1);
+        outcome.retrying=true;
+    } else {
+        pending_.pop_front();
+    }
+    return outcome;
+}
+
 std::optional<RunSaveOutcome> AsyncRunWriter::Poll() {
     if (worker_.valid()) {
         if (worker_.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return {};
-        try { return worker_.get(); }
-        catch (...) { return RunSaveOutcome{runningTicket_,{},"Result worker failed."}; }
+        RunSaveOutcome outcome;
+        try { outcome=worker_.get(); }
+        catch (...) { outcome={pending_.front()->job.ticket,{},"Result worker failed."}; }
+        return AcceptOutcome(std::move(outcome));
     }
-    if (pending_.empty()) return {};
-    auto job=std::move(pending_.front());
-    pending_.pop_front();
-    runningTicket_=job.ticket;
+    if (pending_.empty() || std::chrono::steady_clock::now()<pending_.front()->notBefore) return {};
     try {
-        worker_=std::async(std::launch::async,[store=store_,job=std::move(job)]() mutable {
-            return Execute(store,std::move(job));
+        worker_=std::async(std::launch::async,[store=store_,entry=pending_.front()] {
+            return Execute(store,entry->job);
         });
-    } catch (...) { return RunSaveOutcome{runningTicket_,{},"Cannot start result writer."}; }
+    } catch (...) {
+        return AcceptOutcome({pending_.front()->job.ticket,{},"Cannot start result writer.",true});
+    }
     return {};
 }
 
 void AsyncRunWriter::Finish() {
     const auto report=[](const RunSaveOutcome& outcome) {
-        if (!outcome.saved)
+        if (!outcome.saved && !outcome.retrying)
             std::cerr<<"RESULT_NOT_SAVED "<<outcome.error<<'\n';
     };
     if (worker_.valid()) {
-        try { report(worker_.get()); }
-        catch (...) { std::cerr<<"RESULT_WRITER_FAILED\n"; }
+        RunSaveOutcome outcome;
+        try { outcome=worker_.get(); }
+        catch (...) { outcome={pending_.front()->job.ticket,{},"Result worker failed."}; }
+        report(AcceptOutcome(std::move(outcome)));
     }
-    while (!pending_.empty()) {
-        auto job=std::move(pending_.front());
-        pending_.pop_front();
-        report(Execute(store_,std::move(job)));
-    }
+    // Shutdown drains accepted attempts, including bounded retries. Do
+    // not wait for the UI's retry timer once normal teardown has begun.
+    while (!pending_.empty())
+        report(AcceptOutcome(Execute(store_,pending_.front()->job)));
 }
 
 std::string FormatRunCombo(const RunResult& result) {
@@ -267,7 +284,8 @@ fs::path RunResultsStore::Directory(const RunKey& key) const {
 }
 
 bool RunResultsStore::Save(RunResult& r, std::string& error,
-                           const core::ReplayTrace* replay) const {
+                           const core::ReplayTrace* replay,bool* retryable) const {
+    if (retryable) *retryable=false;
     if (!core::ValidDifficultyId(playerId_) || (!r.playerId.empty() && r.playerId!=playerId_)) {
         error="No valid local player or result belongs to another player.";
         return false;
@@ -305,6 +323,7 @@ bool RunResultsStore::Save(RunResult& r, std::string& error,
     fs::create_directories(dir, ec);
     if (ec) {
         error = "Results directory could not be created: " + ec.message();
+        if (retryable) *retryable=true;
         return false;
     }
     for (int attempt=0; attempt<32; ++attempt) {
@@ -316,12 +335,25 @@ bool RunResultsStore::Save(RunResult& r, std::string& error,
         RunResult candidate=r;
         const fs::path dest = dir / (fileId + ".json");
         const fs::path replayPath = dir / (fileId + ".locus-replay");
+        // Prepare both small summaries before publishing any sidecar.
+        // Serialization/allocation failures cannot leave a newly published
+        // replay without its commit marker.
+        const std::string summaryWithoutReplay=Encode(candidate).dump(2);
+        std::string summaryWithReplay;
         if (!replayBytes.empty()) {
+            candidate.hasReplay=true;
+            summaryWithReplay=Encode(candidate).dump(2);
+            candidate.hasReplay=false;
             // Avoid briefly attaching a new sidecar to an already committed
             // score whose original sidecar was removed. Exclusive publication
             // remains authoritative for concurrent new writers.
             std::error_code probe;
             if (fs::exists(dest,probe)) continue;
+            if (probe) {
+                error="Cannot inspect result destination: "+probe.message();
+                if (retryable) *retryable=true;
+                return false;
+            }
             // Exclusive sidecar claim before summary publication.
             const auto replayStatus = AtomicCreateTextFile(
                 replayPath, replayBytes, error);
@@ -332,13 +364,14 @@ bool RunResultsStore::Save(RunResult& r, std::string& error,
         // exclusive even if two processes generated the same random ID.
         // Abandoned legacy .pending files must not block new attempts.
         const auto status = AtomicCreateTextFile(
-            dest, Encode(candidate).dump(2), error);
+            dest, candidate.hasReplay?summaryWithReplay:summaryWithoutReplay, error);
         if (status != AtomicTextWriteStatus::Published) {
             if (candidate.hasReplay) {
                 std::error_code cleanup;
                 fs::remove(replayPath, cleanup); // only our exclusive claim
             }
             if (status == AtomicTextWriteStatus::AlreadyExists) continue;
+            if (retryable) *retryable=true;
             return false;
         }
         r.id = candidate.id;
@@ -439,7 +472,12 @@ bool RunResultsStore::ReadDirectory(const fs::path& dir,const RunKey* key,
         try {
             std::ifstream stream(entry.path(), std::ios::binary);
             if (!stream) { error="Cannot open saved result."; return false; }
-            Json json = Json::parse(stream);
+            // Parse only the bounded snapshot, not an unbounded stream
+            // that may have grown between file_size and the actual open.
+            std::string bytes(static_cast<std::size_t>(size),'\0');
+            if (!stream.read(bytes.data(),static_cast<std::streamsize>(bytes.size())) ||
+                stream.peek()!=std::char_traits<char>::eof()) continue;
+            Json json = Json::parse(bytes);
             RunResult record;
             if (!Decode(json, record) ||
                 record.playerId != playerId_ ||

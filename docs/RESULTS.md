@@ -97,3 +97,5 @@ separate scored mod bit: replays, online attempts, rating and result identity
 retain the same fixed rate and scored flags. Replays use the current local
 pitch preference for their recorded speed. Ordinary editor/listen playback
 continues to preserve pitch.
+
+The local background result writer retains a completion at the head of its bounded FIFO until publication succeeds or a final failure is reported. Transient filesystem and worker-start failures receive up to three retries with a one-second delay during normal operation; normal shutdown drains without waiting for that delay. PP is computed at most once per retained job. This is in-memory recovery, not crash recovery: a process terminated before publication can still lose an unsaved completion. Summary serialization is completed before sidecar publication, and history reads parse bounded snapshots.

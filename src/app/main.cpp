@@ -422,11 +422,11 @@ int main(int argc, char** argv) try {
                 playerSummary.Invalidate();
                 libraryUi.resultKey={};
             } else {
-                libraryUi.notice="RESULT NOT SAVED: "+outcome->error;
+                libraryUi.notice=(outcome->retrying?"RESULT SAVE RETRYING: ":"RESULT NOT SAVED: ")+outcome->error;
                 std::cerr<<libraryUi.notice<<'\n';
             }
             if (displayedSaveTicket==outcome->ticket && state.screen==Screen::Results && !historicalResult) {
-                displayedSaveTicket.reset();
+                if (!outcome->retrying) displayedSaveTicket.reset();
                 if (outcome->saved) {
                     displayedResult=std::move(*outcome->saved);
                     libraryUi.replayNotice=displayedResult->hasReplay?"":"RESULT SAVED / REPLAY NOT AVAILABLE";

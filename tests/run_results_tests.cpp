@@ -468,6 +468,50 @@ int main(int argc, char** argv) {
         const auto records=store.Load({record.songSetId,record.difficultyId},error);
         ok &= Check(records.size()==2 && error.empty(),"normal shutdown drains every accepted completion");
     }
+    // A transient filesystem obstruction must retain the exact attempt
+    // until retry, rather than consuming the only copy of its replay.
+    {
+        const auto obstructed=root/"retry-results";
+        { std::ofstream out(obstructed); out<<"temporarily unavailable"; }
+        RunResultsStore retryStore(obstructed,kOwner);
+        locus::app::AsyncRunWriter writer(retryStore);
+        auto record=first;
+        record.songSetId="retry-set";
+        record.id.clear();
+        record.statistics.reset();
+        record.grades={1,0,0,0};
+        record.notesJudged=1;
+        record.accuracyPercent=100.0;
+        record.performanceDifficulty.reset();
+        locus::core::Chart chart;
+        chart.turns={{2,locus::core::Heading::Up,1000}};
+        locus::core::TurnJudge judge(chart);
+        judge.BeginReplayCapture();
+        judge.PressHeading(locus::core::Heading::Up,1.0);
+        ok &= Check(writer.Submit({91,record,judge.TakeCompletedReplay(),chart,0.0},error),
+                    "retry writer accepts completion");
+        const auto await=[&] {
+            std::optional<locus::app::RunSaveOutcome> outcome;
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+            while (!outcome && std::chrono::steady_clock::now()<deadline) {
+                outcome=writer.Poll();
+                if (!outcome) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return outcome;
+        };
+        auto outcome=await();
+        ok &= Check(outcome && !outcome->saved && outcome->retrying && outcome->ticket==91,
+                    "transient result failure is retained for retry");
+        fs::remove(obstructed,ec);
+        outcome=await();
+        ok &= Check(!ec && outcome && outcome->saved && outcome->saved->hasReplay &&
+                    !outcome->retrying && outcome->ticket==91,
+                    "successful retry commits the original replay and ticket");
+        writer.Finish();
+        const auto records=retryStore.Load({record.songSetId,record.difficultyId},error);
+        ok &= Check(records.size()==1 && records.front().hasReplay && error.empty(),
+                    "retry never duplicates the committed attempt");
+    }
     // The JSON history stays small: replay payloads live in sidecars.
     fs::remove_all(root, ec);
     return ok ? 0 : 1;
