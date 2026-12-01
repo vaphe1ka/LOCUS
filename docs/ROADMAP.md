@@ -386,8 +386,10 @@ API expose stable server IDs and current publication identity; OpenAPI and
 authenticated integration checks added. Native SET shows the current server
 set/publication identity for the signed-in owner via an exact local identity
 lookup, with bounded refresh and stale result rejection; portable protocol and
-session tests added. Persistent outbox and restart/retry acceptance remain
-pending.
+session tests added. Portable publication outbox storage implemented: one immutable staged archive
+and request/base identity per origin/owner, atomic pending/retired directories,
+exclusive disk mutation, pause marker, integrity and crash-leftover tests.
+Native queue wiring, server base precondition and restart/retry acceptance remain pending.
 No W7 task is marked complete.
 Use the private stand and Windows acceptance guides as execution procedures,
 not separate roadmaps. For each completed task record in this section (or link
