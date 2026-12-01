@@ -1,4 +1,5 @@
 #include "app/replay_submission.h"
+#include <algorithm>
 
 namespace locus::app::online {
 namespace {
@@ -36,6 +37,52 @@ SubmissionResult Inspect(const PendingReplay& pending,const net::HttpResult& res
     return {Status::InvalidResponse,{}};
 }
 }
+AttemptRecoveryStatus RecoverAttemptIntent(AttemptRecoverySource& source,
+    const std::filesystem::path& root,std::string_view owner,const std::atomic_bool& cancel){
+    using R=AttemptRecoveryStatus;
+    if(cancel.load())return R::Cancelled;
+    std::string error;
+    std::optional<AttemptRequest> request;
+    if(!LoadAttemptIntent(root,owner,request,error))return R::LocalFailure;
+    if(!request)return R::Clean;
+    const auto retire=[&](){
+        return ClearAttemptIntent(root,owner,*request,error)?R::Reconciled:R::LocalFailure;
+    };
+    OutboxIndex index;
+    if(!ListPendingReplays(root,owner,index,error))return R::LocalFailure;
+    if(std::binary_search(index.requestIds.begin(),index.requestIds.end(),request->requestId)){
+        // Even a corrupt local replay prevents abandonment. A valid replay
+        // is independently durable and has priority over the intent.
+        PendingReplay pending;
+        if(!LoadPendingReplay(root,owner,request->requestId,pending,error))return R::LocalFailure;
+        const auto& saved=pending.attempt.request;
+        if(saved.gameplaySha256!=request->gameplaySha256||saved.audioDurationMs!=request->audioDurationMs||
+            EncodeAttemptRequest(saved)!=EncodeAttemptRequest(*request))return R::Conflict;
+        return retire();
+    }
+    const auto path=AttemptPath(request->requestId),body=EncodeAttemptRequest(*request);
+    if(!path||!body)return R::LocalFailure;
+    auto response=source.Abandon(*path+"/abandon",*body,cancel);
+    if(cancel.load()||response.error==net::HttpError::Cancelled)return R::Cancelled;
+    if(response.error!=net::HttpError::None)return R::TransportFailed;
+    if(response.status==401||response.status==403)return R::Unauthorized;
+    if(response.status==429)return R::RateLimited;
+    if(response.status==204)return response.body.empty()?retire():R::InvalidResponse;
+    if(response.status==200){
+        const auto receipt=ParseAttemptReceipt(response,*request);
+        return receipt&&receipt->state==AttemptState::Abandoned?retire():R::InvalidResponse;
+    }
+    if(response.status!=409)return response.status>=500?R::TransportFailed:R::InvalidResponse;
+    // The server might already hold a replay reservation or an accepted
+    // score. Confirm the exact receipt; never cancel or delete that data.
+    response=source.Describe(*path,cancel);
+    if(cancel.load()||response.error==net::HttpError::Cancelled)return R::Cancelled;
+    if(response.error!=net::HttpError::None)return R::TransportFailed;
+    if(response.status==401||response.status==403)return R::Unauthorized;
+    const auto receipt=ParseAttemptReceipt(response,*request);
+    return receipt&&receipt->replay?retire():R::Conflict;
+}
+
 SubmissionResult SubmitPendingReplay(ReplaySource& source,const std::filesystem::path& root,
     std::string_view playerId,std::string_view requestId,const std::atomic_bool& cancel){
     if(cancel.load())return {Status::Cancelled,{}};
@@ -60,6 +107,24 @@ SubmissionResult SubmitPendingReplay(ReplaySource& source,const std::filesystem:
     return result;
 }
 #ifdef _WIN32
+AttemptRecoveryStatus RecoverAttemptIntent(net::HttpsTransport& transport,std::string_view bearer,
+    const std::filesystem::path& root,std::string_view owner,const std::atomic_bool& cancel){
+    if(!net::ValidBearer(bearer))return AttemptRecoveryStatus::Unauthorized;
+    class Source final : public AttemptRecoverySource {
+    public:
+        Source(net::HttpsTransport& transport,std::string_view bearer):transport_(transport),bearer_(bearer){}
+        net::HttpResult Describe(std::string_view path,const std::atomic_bool& cancel) override {
+            return transport_.Get(path,bearer_,AttemptResponseLimit,cancel);
+        }
+        net::HttpResult Abandon(std::string_view path,std::string_view body,const std::atomic_bool& cancel) override {
+            return transport_.PutJson(path,bearer_,body,AttemptResponseLimit,cancel);
+        }
+    private:
+        net::HttpsTransport& transport_;
+        std::string_view bearer_;
+    } source(transport,bearer);
+    return RecoverAttemptIntent(source,root,owner,cancel);
+}
 SubmissionResult SubmitPendingReplay(net::HttpsTransport& transport,std::string_view bearer,
     const std::filesystem::path& root,std::string_view playerId,std::string_view requestId,
     const std::atomic_bool& cancel){

@@ -29,6 +29,18 @@ Json Receipt(const AttemptReceipt& a,const char* state,const net::DownloadIdenti
         {"replaySha256",replay?Json(replay->sha256):Json(nullptr)},{"replayBytes",replay?Json(replay->bytes):Json(nullptr)}};
 }
 net::HttpResult Response(const Json& j){return {net::HttpError::None,200,j.dump(),"application/json"};}
+class RecoverySource final : public AttemptRecoverySource {
+public:
+    net::HttpResult abandoned,description;
+    std::string path,body;
+    unsigned abandons=0,reads=0;
+    net::HttpResult Describe(std::string_view p,const std::atomic_bool&) override{
+        ++reads;Check(path==std::string(p)+"/abandon","recovery status path");return description;
+    }
+    net::HttpResult Abandon(std::string_view p,std::string_view data,const std::atomic_bool&) override{
+        ++abandons;path=std::string(p);body=std::string(data);return abandoned;
+    }
+};
 class Source final : public ReplaySource {
 public:
     net::HttpResult description,upload;
@@ -93,7 +105,27 @@ int main(){
     fs::remove(journal);
     Check(SaveAttemptIntent(*root,owner,a.request,error)&&ClearAttemptIntent(*root,owner,a.request,error)&&
         LoadAttemptIntent(*root,owner,intent,error)&&!intent,"retire exact journal");
+    using R=AttemptRecoveryStatus;
+    RecoverySource recovery;
+    std::atomic_bool recovering{false};
+    Check(RecoverAttemptIntent(recovery,*root,owner,recovering)==R::Clean&&recovery.abandons==0,
+        "empty recovery is offline");
+    Check(SaveAttemptIntent(*root,owner,a.request,error),"ambiguous issuance journal");
+    recovery.abandoned={net::HttpError::TimedOut,0,{},{}};
+    Check(RecoverAttemptIntent(recovery,*root,owner,recovering)==R::TransportFailed&&
+        recovery.body==*EncodeAttemptRequest(a.request)&&fs::exists(journal),"ambiguous cancellation preserves identity");
+    recovery.abandoned={net::HttpError::None,204,{},{}};
+    Check(RecoverAttemptIntent(recovery,*root,owner,recovering)==R::Reconciled&&!fs::exists(journal),
+        "preemptive cancellation acknowledged");
+    Check(SaveAttemptIntent(*root,owner,a.request,error),"issued journal");
+    recovery.abandoned=Response(Receipt(a,"abandoned"));
+    Check(RecoverAttemptIntent(recovery,*root,owner,recovering)==R::Reconciled&&!fs::exists(journal),
+        "exact abandoned receipt");
+    Check(SaveAttemptIntent(*root,owner,a.request,error),"journal before durable replay");
     Check(SavePendingReplay(*root,owner,a,trace.offsetSeconds,trace,error)==OutboxStatus::Saved,"save");
+    const auto calls=recovery.abandons;
+    Check(RecoverAttemptIntent(recovery,*root,owner,recovering)==R::Reconciled&&
+        recovery.abandons==calls&&!fs::exists(journal),"durable replay wins over abandonment");
     Check(SavePendingReplay(*root,owner,a,trace.offsetSeconds,trace,error)==OutboxStatus::AlreadySaved,"exact retry");
     auto changed=trace;changed.events[0].songSeconds+=0.1;
     Check(SavePendingReplay(*root,owner,a,trace.offsetSeconds,changed,error)==OutboxStatus::Conflict,"no overwrite");
@@ -131,7 +163,14 @@ int main(){
         file.seekg(-1,std::ios::end);char c=0;file.get(c);file.seekp(-1,std::ios::end);file.put(c^1);}
     Check(!LoadPendingReplay(*root,owner,a.request.requestId,ignored,error)&&
         !RemoveAcceptedReplay(*root,pending,Response(good),error)&&fs::exists(path),"corruption retained");
+    Check(SaveAttemptIntent(*root,owner,a.request,error),"corrupt replay still has intent");
+    Check(RecoverAttemptIntent(recovery,*root,owner,recovering)==R::LocalFailure&&
+        recovery.abandons==calls&&fs::exists(journal),"corruption must not abandon replay");
     fs::remove(path);
+    recovery.abandoned={net::HttpError::None,409,{},{}};
+    recovery.description=Response(Receipt(a,"verified",&pending.identity));
+    Check(RecoverAttemptIntent(recovery,*root,owner,recovering)==R::Reconciled&&
+        recovery.reads==1&&!fs::exists(journal),"consumed score reconciles without cancellation");
     Check(SavePendingReplay(*root,owner,a,trace.offsetSeconds,trace,error)==OutboxStatus::Saved&&
         RemoveAcceptedReplay(*root,pending,Response(good),error)&&
         ListPendingReplays(*root,owner,index,error)&&index.requestIds.empty(),"accepted removal");
