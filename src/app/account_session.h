@@ -260,7 +260,9 @@ public:
     CatalogView CatalogSnapshot() const;
     // Caller owns the already exported immutable archive and its identity.
     // No file IO on the calling thread; retry reconciles the same UUID.
-    bool BeginPublication(const online::PublicationRequest& request,const std::filesystem::path& archive);
+    bool BeginPublication(const online::PublicationRequest& request,const std::filesystem::path& archive,
+        std::string_view expectedOwner={});
+    bool CancelPublication(std::uint64_t revision);
     bool RefreshPublication(std::uint64_t revision,bool retryUpload=false);
     PublicationView PublicationSnapshot() const;
     bool BeginOwnerSet(std::string_view authoringId);

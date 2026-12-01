@@ -1,7 +1,5 @@
 #include "app/editor_publication.h"
 #include "app/song_library.h"
-#include "app/song_archive.h"
-#include "app/publication_revision.h"
 #include <system_error>
 
 namespace locus::app {
@@ -28,73 +26,90 @@ const char* ErrorText(Status status) {
     default:return "NETWORK ERROR - STATUS UNKNOWN";
     }
 }
-void RemoveOwned(const fs::path& folder) noexcept {
-    if(folder.empty())return;
-    std::error_code ec;
-    fs::remove(folder/"map.locuspack",ec);
-    fs::remove(folder,ec); // never recursively delete arbitrary contents
 }
+void EditorPublication::Reset(std::string owner){
+    owner_=std::move(owner);pending_.reset();loaded_=false;submitted_=false;
+    enabled_=false;manualRetry_=false;next_={};button_="PUBLISH";
+    status_=owner_.empty()?"SIGN IN FROM HOME TO PUBLISH":"CHECKING PUBLICATION QUEUE";
 }
-EditorPublication::~EditorPublication(){
-    if(preparing_.valid())try{
-        const auto result=preparing_.get();RemoveOwned(result.folder);
-    }catch(...){}
-    Clean();
+void EditorPublication::Load(){
+    try{
+        work_=std::async(std::launch::async,[data=data_,origin=origin_,owner=owner_]{
+            Outcome out;out.owner=owner;
+            try{out.ok=online::LoadPublication(data,origin,owner,out.pending,out.error);}
+            catch(...){out.error="Cannot read publication queue.";}
+            return out;
+        });
+        enabled_=false;status_="CHECKING PUBLICATION QUEUE";
+    }catch(...){status_="CANNOT START QUEUE RECOVERY";enabled_=true;button_="RETRY";}
 }
-void EditorPublication::Clean() noexcept {
-    RemoveOwned(ownedFolder_);ownedFolder_.clear();request_.reset();submitted_=false;abandoned_=false;owner_.clear();
+void EditorPublication::ChangePause(bool paused){
+    if(!pending_||work_.valid())return;
+    try{
+        work_=std::async(std::launch::async,[data=data_,origin=origin_,p=*pending_,paused]() mutable{
+            Outcome out;out.owner=p.draft.playerId;out.kind=paused?Work::Pause:Work::Resume;
+            try{out.ok=online::SetPublicationPaused(data,origin,p,paused,out.error);}
+            catch(...){out.error="Cannot change publication queue state.";}
+            if(out.ok){p.paused=paused;out.pending=std::move(p);}
+            return out;
+        });
+        enabled_=false;status_=paused?"PAUSING PUBLICATION":"RESUMING PUBLICATION";
+    }catch(...){status_="CANNOT CHANGE PUBLICATION STATE";}
 }
-EditorPublication::Prepared EditorPublication::Prepare(fs::path staging,fs::path root,
-    fs::path folder,std::string id,std::string requestId) {
-    Prepared result;
-    try {
-        std::error_code ec;
-        fs::create_directories(staging,ec);
-        if(ec||fs::symlink_status(staging,ec).type()!=fs::file_type::directory||ec){
-            result.error="Cannot open publication staging.";return result;
-        }
-        const auto candidate=staging/fs::u8path(requestId);
-        if(!fs::create_directory(candidate,ec)||ec){
-            result.error="Cannot allocate publication staging.";return result;
-        }
-        result.folder=candidate;
-        const auto archive=candidate/"map.locuspack";
-        ContentDigest digest;
-        if(!ExportSavedSongSet(root,folder,id,archive,result.error)||
-            !HashContentFile(archive,kMaxPackageBytes,digest,result.error)){
-            RemoveOwned(result.folder);result.folder.clear();return result;
-        }
-        result.request={std::move(requestId),{digest.bytes,std::move(digest.sha256)}};
-        if(!online::ValidPublicationRequest(result.request)){
-            result.error="Invalid archive identity.";RemoveOwned(result.folder);result.folder.clear();
-        }
-    }catch(...){
-        RemoveOwned(result.folder);result.folder.clear();result.error="Cannot prepare publication.";
-    }
-    return result;
+void EditorPublication::Retire(const online::PublicationReceipt& receipt){
+    try{
+        work_=std::async(std::launch::async,[data=data_,origin=origin_,p=*pending_,receipt]{
+            Outcome out;out.owner=p.draft.playerId;out.kind=Work::Retire;
+            try{out.ok=online::RetirePublication(data,origin,p,receipt,out.error);}
+            catch(...){out.error="Cannot retire publication.";}
+            return out;
+        });
+        enabled_=false;
+    }catch(...){status_="CANNOT FINALIZE PUBLICATION";manualRetry_=true;enabled_=true;button_="RETRY";}
 }
 void EditorPublication::Click(account::SessionManager* account,const fs::path& root,
     const fs::path& folder,const std::string& setId,const std::string& title) {
-    if(!account)return;
+    if(!account||!enabled_||work_.valid())return;
     const auto session=account->Snapshot();
-    if(!SignedIn(session)||preparing_.valid()||abandoned_)return;
-    if(request_){
+    if(!SignedIn(session)||owner_!=session.player->id)return;
+    if(!loaded_){Load();return;}
+    if(pending_){
+        if(pending_->paused){ChangePause(false);return;}
+        if(!manualRetry_){ChangePause(true);return;}
+        manualRetry_=false;next_={};enabled_=false;
         const auto view=account->PublicationSnapshot();
-        if(owner_==session.player->id&&submitted_&&view.request.requestId==request_->requestId&&
-            (view.phase==Phase::Failed||view.phase==Phase::Cancelled)&&account->RefreshPublication(view.revision,true)){
-            status_=title_+" / CHECKING STATUS";enabled_=false;button_="PUBLISH";
+        if(submitted_&&view.playerId==owner_&&view.request.requestId==pending_->request.requestId&&
+            !(view.receipt&&online::PublicationTerminal(view.receipt->state))){
+            if(!account->RefreshPublication(view.revision,true)){
+                manualRetry_=true;enabled_=true;
+            }
         }
         return;
     }
 #ifdef _WIN32
+    if(!online::OwnerSetPath(setId)||folder.empty())return;
+    const auto current=account->OwnerSetSnapshot();
+    if(current.phase!=Phase::Succeeded||current.playerId!=owner_||current.authoringId!=setId){
+        status_="WAIT FOR CURRENT PUBLICATION CHECK";identityNext_={};return;
+    }
     const auto id=net::GenerateRequestId();
     if(!id){status_="CANNOT CREATE PUBLICATION ID";return;}
-    owner_=session.player->id;title_=title;
-    try {
-        preparing_=std::async(std::launch::async,&EditorPublication::Prepare,
-            fs::absolute(staging_),root,folder,setId,*id);
-        status_=title_+" / PREPARING SAVED MAP";enabled_=false;
-    }catch(...){Clean();status_="CANNOT START PUBLICATION";}
+    online::PublicationDraft draft{owner_,setId,title,{},{}};
+    if(current.entry){draft.setId=current.entry->setId;draft.basePublicationId=current.entry->publicationId;}
+    try{
+        work_=std::async(std::launch::async,[data=data_,origin=origin_,root,folder,draft,id=*id]{
+            Outcome out;out.owner=draft.playerId;out.kind=Work::Stage;
+            online::PendingPublication p;
+            try{
+                out.ok=online::StagePublication(data,origin,draft,id,[&](const auto& archive,std::string& error){
+                    return ExportSavedSongSet(root,folder,draft.authoringId,archive,error);
+                },p,out.error);
+            }catch(...){out.error="Cannot prepare publication.";}
+            if(out.ok)out.pending=std::move(p);
+            return out;
+        });
+        enabled_=false;status_=title+" / PREPARING SAVED MAP";
+    }catch(...){status_="CANNOT START PUBLICATION";}
 #else
     (void)root;(void)folder;(void)setId;(void)title;
 #endif
@@ -140,65 +155,88 @@ void EditorPublication::ObserveSet(account::SessionManager* account,std::string_
 void EditorPublication::Tick(account::SessionManager* account) {
     if(!account){enabled_=false;status_="ONLINE DISABLED";return;}
     const auto session=account->Snapshot();
+    const auto owner=session.player?session.player->id:std::string{};
     const bool signedIn=SignedIn(session);
-    if(!owner_.empty()&&(!session.player||session.player->id!=owner_))abandoned_=true;
-    if(preparing_.valid()){
-        if(preparing_.wait_for(0s)!=std::future_status::ready)return;
-        auto result=preparing_.get();ownedFolder_=std::move(result.folder);
-        if(abandoned_){Clean();status_="PUBLICATION SESSION ENDED";return;}
-        if(!result.error.empty()||ownedFolder_.empty()){
-            Clean();status_="PREPARATION FAILED: "+result.error;enabled_=signedIn;return;
+    if(owner!=owner_)Reset(owner);
+    if(work_.valid()){
+        if(work_.wait_for(0s)!=std::future_status::ready)return;
+        auto out=work_.get();
+        if(out.owner!=owner_||owner_.empty())return;
+        if(!out.ok){
+            status_="PUBLICATION QUEUE: "+out.error;
+            if(out.kind==Work::Load||out.kind==Work::Stage){loaded_=false;enabled_=signedIn;button_="RETRY";}
+            else{manualRetry_=true;enabled_=signedIn;button_="RETRY";}
+            return;
         }
-        request_=std::move(result.request);
-        status_=title_+" / READY TO UPLOAD";next_={};
+        if(out.kind==Work::Retire){
+            pending_.reset();submitted_=false;manualRetry_=false;button_="PUBLISH";identityNext_={};
+        }else{
+            pending_=std::move(out.pending);loaded_=true;manualRetry_=false;next_={};
+            if(out.kind==Work::Load||out.kind==Work::Stage){submitted_=false;status_=pending_?"RECOVERED PUBLICATION":"READY TO PUBLISH";}
+            if(out.kind==Work::Pause&&submitted_){
+                const auto view=account->PublicationSnapshot();
+                if(view.playerId==owner_&&pending_&&view.request.requestId==pending_->request.requestId)
+                    account->CancelPublication(view.revision);
+            }
+            if(out.kind==Work::Resume&&submitted_){
+                const auto view=account->PublicationSnapshot();
+                if(view.playerId==owner_&&pending_&&view.request.requestId==pending_->request.requestId&&
+                    !(view.receipt&&online::PublicationTerminal(view.receipt->state)))
+                    account->RefreshPublication(view.revision,true);
+            }
+        }
     }
-    if(abandoned_){
-        enabled_=false;
-        // Signout clears the public view before the underlying request
-        // drains. Wait for signout completion before removing its file.
-        if(session.phase==account::SessionPhase::SigningOut)return;
-        Clean();status_="PUBLICATION SESSION ENDED";button_="PUBLISH";return;
-    }
-    if(!request_){
-        enabled_=signedIn;
-        if(!signedIn)status_="SIGN IN FROM HOME TO PUBLISH";
+    if(!signedIn){enabled_=false;return;}
+    if(!loaded_){
+        if(button_!="RETRY")Load();
         return;
     }
-    if(!signedIn){enabled_=false;return;} // credential refresh
+    if(!pending_){
+        const auto identity=account->OwnerSetSnapshot();
+        enabled_=!identityTarget_.empty()&&identity.phase==Phase::Succeeded&&
+            identity.authoringId==identityTarget_&&identity.playerId==owner_;
+        button_="PUBLISH";return;
+    }
+    const auto title=pending_->draft.title+" / ";
+    const auto view=account->PublicationSnapshot();
+    const bool same=submitted_&&view.playerId==owner_&&view.request.requestId==pending_->request.requestId;
+    if(same&&view.receipt&&online::PublicationTerminal(view.receipt->state)){
+        if(manualRetry_){enabled_=true;button_="RETRY";return;}
+        switch(view.receipt->state){
+        case State::Succeeded:status_=title+"PUBLISHED - FIND IN ONLINE MAPS";break;
+        case State::Rejected:status_=title+"REJECTED BY SERVER";break;
+        default:status_=title+"SERVER PUBLICATION FAILED";break;
+        }
+        Retire(*view.receipt);return;
+    }
+    if(pending_->paused){
+        status_=title+"PAUSED LOCALLY - SERVER MAY STILL FINISH";
+        enabled_=true;button_="RESUME";return;
+    }
+    if(manualRetry_){enabled_=true;button_="RETRY";return;}
+    enabled_=true;button_="PAUSE";
     if(!submitted_){
         if(Clock::now()>=next_){
             next_=Clock::now()+1s;
-            submitted_=account->BeginPublication(*request_,ownedFolder_/"map.locuspack");
-            if(submitted_)status_=title_+" / UPLOADING";
+            submitted_=account->BeginPublication(pending_->request,pending_->archive,owner_);
+            status_=title+(submitted_?"CHECKING / UPLOADING":"WAITING FOR ACCOUNT WORKER");
         }
         return;
     }
-    const auto view=account->PublicationSnapshot();
-    if(view.playerId!=owner_||view.request.requestId!=request_->requestId)return;
-    enabled_=false;
+    if(!same){submitted_=false;next_={};return;}
     if(view.phase==Phase::Queued||view.phase==Phase::Running)return;
     if(view.phase==Phase::Failed||view.phase==Phase::Cancelled){
-        status_=title_+" / "+ErrorText(view.status);
-        button_="RETRY";enabled_=true;return;
+        status_=title+ErrorText(view.status);manualRetry_=true;button_="RETRY";return;
     }
     if(!view.receipt)return;
-    const auto state=view.receipt->state;
-    switch(state){
-    case State::Uploading:status_=title_+" / SERVER RECEIVING";break;
-    case State::Queued:status_=title_+" / QUEUED FOR VERIFICATION";break;
-    case State::Running:status_=title_+" / VERIFYING";break;
-    case State::Succeeded:status_=title_+" / PUBLISHED - FIND IN ONLINE MAPS";break;
-    case State::Rejected:status_=title_+" / REJECTED BY SERVER";break;
-    case State::Failed:status_=title_+" / SERVER PUBLICATION FAILED";break;
-    }
-    button_="PUBLISH";
-    if(online::PublicationTerminal(state)){
-        if(state==State::Succeeded)identityNext_={};
-        Clean();enabled_=true;return;
+    switch(view.receipt->state){
+    case State::Uploading:status_=title+"SERVER RECEIVING";break;
+    case State::Queued:status_=title+"QUEUED FOR VERIFICATION";break;
+    case State::Running:status_=title+"VERIFYING";break;
+    default:break;
     }
     if(Clock::now()>=next_){
-        next_=Clock::now()+3s;
-        account->RefreshPublication(view.revision);
+        next_=Clock::now()+3s;account->RefreshPublication(view.revision);
     }
 }
 }

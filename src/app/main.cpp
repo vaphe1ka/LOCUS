@@ -364,9 +364,8 @@ int main(int argc, char** argv) try {
     resultWriter.StartRecovery();
     // Online is explicitly enabled by the operator/developer. No default
     // public endpoint, and no network worker for an offline installation.
-    // Construct before the account worker: even exceptional teardown
-    // must join the network owner before removing its staged archive.
-    locus::app::EditorPublication editorPublication(userData/"PublicationStaging");
+    // The persistent queue survives normal and exceptional teardown.
+    locus::app::EditorPublication editorPublication(userData);
     std::unique_ptr<locus::app::account::SessionManager> onlineAccount;
     std::uint64_t onlineRevision = ~std::uint64_t(0);
     locus::app::account::SessionView onlineSession;
@@ -380,6 +379,7 @@ int main(int argc, char** argv) try {
             locus::app::account::Config config{issuer ? issuer : "", api ? api : "", "locus-desktop"};
             if (locus::app::account::DiscoveryTarget(config)) {
                 try {
+                    editorPublication.Configure(config.apiOrigin);
                     onlineAccount = std::make_unique<locus::app::account::SessionManager>(
                         locus::app::account::CreateWindowsSessionBackend(std::move(config), userData));
                     onlineAccount->BeginRestore();
@@ -509,8 +509,8 @@ int main(int argc, char** argv) try {
             const auto& set=editorSet.FrameView();
             editorPublication.ObserveSet(onlineAccount.get(),set.managed?std::string_view(set.id):std::string_view{});
         }else editorPublication.ObserveSet(onlineAccount.get(),{});
-        if(state.screen==Screen::Editor||editorPublication.Active())editorPublication.Tick(onlineAccount.get());
-        if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled(),editorPublication.IdentityStatus());
+        editorPublication.Tick(onlineAccount.get());
+        if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled(),editorPublication.IdentityStatus(),editorPublication.QueueAction());
         if (state.screen==Screen::Home || state.screen==Screen::Profile || state.screen==Screen::SongSelect)
             playerSummary.Update(homeUi.profile);
         if (libraryUi.bestRanks!=homeUi.profile.snapshot.bestRanks)

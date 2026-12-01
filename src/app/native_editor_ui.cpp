@@ -209,7 +209,7 @@ void NativeEditorUi::Sync(const EditorUiState& ui, const std::string& title,
         SetText("editor-publication-identity",setView->publicationIdentity);
         SetText("editor-publish-label",setView->publicationButton);
         if(auto* button=document_->GetElementById("editor-publish")){
-            if(setView->managed&&setView->publicationEnabled)button->RemoveAttribute("disabled");
+            if((setView->managed||setView->publicationQueueAction)&&setView->publicationEnabled)button->RemoveAttribute("disabled");
             else button->SetAttribute("disabled","");
         }
         SetText("editor-attach-audio", setView->hasAudio ? "AUDIO LOADED / CHANGE" : "ATTACH AUDIO");

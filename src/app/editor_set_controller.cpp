@@ -97,6 +97,7 @@ const EditorSetView& EditorSetController::FrameView() const {
     cache.view.publicationIdentity=publicationIdentity_;
     cache.view.publicationButton=publicationButton_;
     cache.view.publicationEnabled=publicationEnabled_;
+    cache.view.publicationQueueAction=publicationQueueAction_;
     return cache.view;
 }
 
@@ -646,6 +647,12 @@ void EditorSetController::HandleControls(const EditorControls& input) {
 }
 
 void EditorSetController::Request(EditorSetAction action) {
+    // Queue controls operate on the saved immutable archive, never the
+    // current editor draft or its dirty/save status.
+    if(action==EditorSetAction::Publish&&publicationQueueAction_){
+        if(publicationEnabled_&&publishAction_)publishAction_({},{},{});
+        return;
+    }
     if (pending_ || MutationBusy() || ctx_.files.Busy() || action==EditorSetAction::None) return;
     const fs::path folder = ctx_.files.ActiveSetFolder();
     const LibrarySong* song = FindSet(ctx_.library, folder);

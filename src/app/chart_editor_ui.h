@@ -121,7 +121,7 @@ struct EditorSetView {
     // even if the difficulty's content fingerprint is unchanged.
     std::uint64_t catalogRevision = 0;
     std::string publicationStatus,publicationButton="PUBLISH",publicationIdentity;
-    bool publicationEnabled=false;
+    bool publicationEnabled=false,publicationQueueAction=false;
 };
 enum class EditorSetField { None, Title, Artist, Mapper, Tags };
 

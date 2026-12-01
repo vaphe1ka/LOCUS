@@ -245,6 +245,8 @@ bool RetirePublication(const fs::path& data,std::string_view origin,const Pendin
     if(!MovePathNoReplace(queue/"pending",queue/"retired",ec))return Fail(error,"Cannot retire publication.");
     // Once the rename commits, the record cannot be submitted again. Any
     // interrupted deletion is retried by the next load under the lock.
-    return Clean(queue/"retired",error);
+    std::string cleanupError;
+    Clean(queue/"retired",cleanupError);
+    error.clear();return true;
 }
 }

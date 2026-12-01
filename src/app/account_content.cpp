@@ -137,9 +137,11 @@ void SessionManager::CancelOwnerSet() {
 OwnerSetView SessionManager::OwnerSetSnapshot() const {
     std::lock_guard<std::mutex> lock(mutex_);return content_.ownerSet;
 }
-bool SessionManager::BeginPublication(const online::PublicationRequest& request,const std::filesystem::path& archive) {
+bool SessionManager::BeginPublication(const online::PublicationRequest& request,const std::filesystem::path& archive,
+    std::string_view expectedOwner) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if(!CanBeginUserOperationLocked()||!online::ValidPublicationRequest(request)||!archive.is_absolute())
+    if(!CanBeginUserOperationLocked()||!online::ValidPublicationRequest(request)||!archive.is_absolute()||
+        (!expectedOwner.empty()&&view_.player->id!=expectedOwner))
         return false;
     // A nonterminal or ambiguous job must be reconciled, not silently replaced.
     if(content_.publication.phase!=MapFetchPhase::Idle&&
@@ -149,6 +151,17 @@ bool SessionManager::BeginPublication(const online::PublicationRequest& request,
     content_.publicationRetry=true;
     content_.publicationCancel.store(false);
     content_.publication={MapFetchPhase::Queued,view_.player->id,request,online::PublicationStatus::Success,{},content_.publication.revision+1};
+    wake_.notify_one();return true;
+}
+bool SessionManager::CancelPublication(std::uint64_t revision) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(content_.publication.revision!=revision||!Busy(content_.publication.phase))return false;
+    content_.publicationCancel.store(true);
+    if(content_.publication.phase==MapFetchPhase::Queued){
+        content_.publication.phase=MapFetchPhase::Cancelled;
+        content_.publication.status=online::PublicationStatus::Cancelled;
+        ++content_.publication.revision;
+    }
     wake_.notify_one();return true;
 }
 bool SessionManager::RefreshPublication(std::uint64_t revision,bool retryUpload) {

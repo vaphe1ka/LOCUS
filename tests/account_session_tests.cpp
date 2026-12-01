@@ -425,6 +425,7 @@ int main() {
         Check(manager.BeginSignIn(),"publication login");
         Wait(manager,SessionPhase::SignedIn);
         Check(!manager.BeginPublication(request,fs::path("relative")),"relative archive");
+        Check(!manager.BeginPublication(request,path,"player-b"),"wrong publication owner");
         Check(manager.BeginPublication(request,path),"publication queued");
         Until([&]{return c.publicationEntered.load();},"publication started");
         if(late){
