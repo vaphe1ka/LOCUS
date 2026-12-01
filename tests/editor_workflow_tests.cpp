@@ -211,6 +211,15 @@ int main() {
         {library, files, editor, editorUi, chartPath, status, libraryUi, menuStatus},
         {PickImport, CancelSave}};
     app::EditorNavigation editorNavigation{files,sets,editorUi,status,TestClock};
+    const auto waitEditorFiles=[&] {
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+        while (files.Busy() && std::chrono::steady_clock::now()<deadline) {
+            files.PollSave();
+            files.PollOpen();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return !files.Busy();
+    };
     const auto indexFor = [&](const fs::path& path) {
         const auto view = sets.View();
         for (std::size_t i = 0; i < view.comparisonOptions.size(); ++i)
@@ -255,14 +264,15 @@ int main() {
                 sets.CommitDifficultyTitle("Hard", now),
                 "rename selected inactive difficulty without opening or saving current chart");
     ok &= Check(sets.SelectDifficultyId(idFor(installedHard)) &&
-                !sets.HasPending() && chartPath == installedHard.wstring() &&
+                files.Loading() && chartPath==installedEasy.wstring() &&
+                waitEditorFiles() && !sets.HasPending() && chartPath == installedHard.wstring() &&
                 editorUi.tab == app::EditorTab::Route &&
                 editorUi.comparisonFiles.empty() && !files.ParkedEditor(installedEasy),
                 "Song Setup > Hard opens standalone, not a comparison pane");
     editorUi.tab = app::EditorTab::Set;
     ok &= Check(sets.SelectDifficultyId(idFor(installedEasy)) &&
                 editorUi.tab == app::EditorTab::Set &&
-                sets.EnterChart(now) &&
+                sets.EnterChart(now) && files.Loading() && waitEditorFiles() &&
                 chartPath == installedEasy.wstring() &&
                 editorUi.comparisonFiles.empty() &&
                 editorUi.tab == app::EditorTab::Route,
@@ -843,7 +853,8 @@ int main() {
     editorUi.tab = app::EditorTab::Set;
     sets.SelectDifficultyId(idFor(installedHard));
     ok &= Check(editorUi.tab == app::EditorTab::Set && !sets.HasPending() &&
-                sets.CommitDifficultyTitle("Hard Renamed", now),
+                sets.CommitDifficultyTitle("Hard Renamed",now) &&
+                files.Saving() && waitEditorFiles() && files.TakeSaveCompletion()==std::optional<bool>{true},
                 "Song Setup > Rename saves installed clean difficulty after completed PLAY");
     const fs::path renamedHard(chartPath);
     const bool renamed = renamedHard != installedHard;

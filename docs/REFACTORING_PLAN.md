@@ -105,7 +105,7 @@
 
 ### T10. Сеанс редактора и общие данные песни
 
-**Состояние.** EditorFileActions/EditorDocument владеют открытыми черновиками, ComparisonCache компилирует по ревизии; общий transport, кэш SET view и direction counts. Song Setup объединяет metadata/audio/tempo/difficulties. Обычный save/open/attach читает и пишет файлы вне кадра; Save All и save-before-confirm также работают через batch worker без смены фокуса, с одним итоговым scan для установленных карт. New Difficulty также использует отменяемое чтение с проверкой manifest. Автоматическое создание SET и часть SET/COMPARE операций пока синхронны.
+**Состояние.** EditorFileActions/EditorDocument владеют открытыми черновиками, ComparisonCache компилирует по ревизии; общий transport, кэш SET view и direction counts. Song Setup объединяет metadata/audio/tempo/difficulties. Обычный save/open/attach читает и пишет файлы вне кадра; Save All и save-before-confirm также работают через batch worker без смены фокуса, с одним итоговым scan для установленных карт. New Difficulty также использует отменяемое чтение с проверкой manifest. Обычный SET Open, авто-сохранение названия и первое создание Song Set также используют workers. Синхронными остаются отдельные metadata/tempo, duplicate/delete/restore и COMPARE операции.
 
 **Приёмка / оставшееся.** Три разные snap, две dirty, один точный курсор; смена фокуса не пересекает истории. Save focused/Save All failure, внешняя правка с прежним size/mtime, refresh comparison. Стабильный кадр не пересобирает список/маршруты; проверить область undo общей tempo map.
 

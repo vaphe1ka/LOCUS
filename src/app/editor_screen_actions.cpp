@@ -30,7 +30,8 @@ void EditorScreenActions::Apply(const FrameInput& input,double& now) {
             input.editor.metadataValue, input.editor.metadataSetId);
     }
     if (input.editor.difficultyTitle)
-        context_.sets.CommitDifficultyTitle(*input.editor.difficultyTitle, now);
+        context_.sets.CommitDifficultyTitle(*input.editor.difficultyTitle,now);
+    if (context_.files.Busy()) return; // no second mutation in the same frame
     if (input.editor.selectDraft) {
         context_.sets.ClickDraft(now);
         return;

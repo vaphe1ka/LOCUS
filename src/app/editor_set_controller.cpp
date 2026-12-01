@@ -349,11 +349,11 @@ bool EditorSetController::CommitDifficultyTitle(const std::string& value, double
         Notice("INVALID DIFFICULTY NAME", true);
         return false;
     }
-    if (persist && !ctx_.files.Save(false, now)) {
-        Notice("RENAME NOT SAVED - RETRY CTRL+S", true);
+    if (persist && !ctx_.files.RequestSave(false,now)) {
+        Notice("RENAME NOT SAVED - RETRY CTRL+S",true);
         return false;
     }
-    Notice(persist ? "DIFFICULTY RENAMED" : "DIFFICULTY NAME CHANGED - CTRL+S TO SAVE");
+    Notice(persist?"SAVING DIFFICULTY NAME":"DIFFICULTY NAME CHANGED - CTRL+S TO SAVE");
     return true;
 }
 
@@ -361,18 +361,19 @@ bool EditorSetController::EnterChart(double& now) {
     const auto& view=FrameView();
     if (view.selected >= 0) {
         Request(EditorSetAction::Open);
-        return !HasPending() && ctx_.ui.tab == EditorTab::Route;
+        return !HasPending() && (ctx_.files.Loading() || ctx_.ui.tab==EditorTab::Route);
     }
     if (!ctx_.editor.HasSongDuration()) {
         Notice("ATTACH AUDIO FIRST", true);
         return false;
     }
     if (ctx_.files.ActiveSetFolder().empty()) {
-        if (!ctx_.files.Save(false, now)) {
-            Notice("CANNOT CREATE SONG SET - CHECK AUDIO AND TRY AGAIN", true);
+        if (!ctx_.files.RequestSave(false,now,EditorTab::Route)) {
+            Notice("CANNOT CREATE SONG SET - CHECK AUDIO AND TRY AGAIN",true);
             return false;
         }
-        Notice("SONG SET CREATED");
+        Notice("CREATING SONG SET");
+        return true; // switch tabs only when the worker commit succeeds
     }
     ctx_.ui.tab = EditorTab::Route;
     ctx_.ui.comparisonPickerOpen = false;
@@ -445,7 +446,7 @@ void EditorSetController::HandleControls(const EditorControls& input) {
 }
 
 void EditorSetController::Request(EditorSetAction action) {
-    if (pending_ || action == EditorSetAction::None) return;
+    if (pending_ || ctx_.files.Busy() || action==EditorSetAction::None) return;
     const fs::path folder = ctx_.files.ActiveSetFolder();
     const LibrarySong* song = FindSet(ctx_.library, folder);
     EditorSetRequest request;
@@ -578,8 +579,11 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
             return true;
         }
         case EditorSetAction::Open: {
-            if (request.chart != fs::path(ctx_.chartPath) &&
-                !ctx_.files.OpenFromLibrary(request.chart.wstring(), error)) break;
+            if (request.chart!=fs::path(ctx_.chartPath)) {
+                if (!ctx_.files.RequestOpenFromLibrary(request.chart.wstring(),EditorTab::Route,error)) break;
+                Notice("PREPARING DIFFICULTY");
+                return true; // worker adoption clears old comparison state
+            }
             ctx_.files.CloseAllComparisons();
             ctx_.ui.setSelectedId.clear();
             ctx_.ui.setupDraftSelected = false;

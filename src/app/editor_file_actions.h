@@ -65,7 +65,7 @@ public:
     bool Save(bool saveAs, double& now);
     // Ordinary save commands stage the same disk transaction on a worker.
     // The workspace remains exclusively owned by the UI thread.
-    bool RequestSave(bool saveAs,double now);
+    bool RequestSave(bool saveAs,double now,std::optional<EditorTab> tabAfterSave={});
     bool Saving() const noexcept { return saveJob_.valid(); }
     void PollSave();
     bool RequestSaveAll(double now);
@@ -176,6 +176,7 @@ private:
     bool QueueSave(SaveBatch requests);
     std::future<BatchSaveOutcome> saveJob_;
     std::optional<bool> saveCompletion_;
+    std::optional<EditorTab> saveSuccessTab_;
     EditorFileContext context_;
     EditorFilePickers pickers_;
     std::uint64_t workspaceViewRevision_=0;

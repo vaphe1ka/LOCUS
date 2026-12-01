@@ -560,6 +560,7 @@ bool EditorFileActions::QueueSave(SaveBatch requests) {
     if (Busy() || requests.empty()) return false;
     try {
         saveCompletion_.reset();
+        saveSuccessTab_.reset();
         saveJob_=std::async(std::launch::async,
             [requests=std::move(requests),root=context_.library.Root()]() mutable {
                 BatchSaveOutcome batch;
@@ -610,13 +611,15 @@ bool EditorFileActions::QueueSave(SaveBatch requests) {
     }
 }
 
-bool EditorFileActions::RequestSave(bool saveAs,double now) {
+bool EditorFileActions::RequestSave(bool saveAs,double now,std::optional<EditorTab> tabAfterSave) {
     try {
         auto request=CaptureSave(saveAs,now);
         if (!request) return false;
         SaveBatch requests;
         requests.emplace_back(std::filesystem::path{},std::move(*request));
-        return QueueSave(std::move(requests));
+        if (!QueueSave(std::move(requests))) return false;
+        saveSuccessTab_=tabAfterSave;
+        return true;
     } catch (const std::exception& e) {
         context_.status=std::string("SAVE FAILED: ")+e.what();
         return false;
@@ -686,6 +689,11 @@ void EditorFileActions::PollSave() {
         context_.status="SAVE FAILED: UNEXPECTED WORKER FAILURE";
         success=false;
     }
+    if (success && saveSuccessTab_) {
+        context_.ui.tab=*saveSuccessTab_;
+        context_.ui.comparisonPickerOpen=false;
+    }
+    saveSuccessTab_.reset();
     saveCompletion_=success;
 }
 

@@ -115,3 +115,5 @@ Creation now returns a disk-publication receipt (filename, exact fingerprint and
 A regression fixture verifies that a disk-only receipt leaves the live catalog unchanged and rejects a different file generation even if the bytes still parse; committed-but-unindexed failures are surfaced in the original save/quit confirmation.
 
 Explicit editor creation/copy carries the opened set identity through the write transaction. The target manifest ID and authoritative tempo map must still match under the write lock; a stale draft cannot silently create a difficulty in a replacement set or on changed timing.
+
+SET opening, active-title auto-save, automatic first Song Set creation and EDIT from Results now route through the existing cancellable open/save workers. First creation enters ROUTE only on successful index adoption. The SET command dispatcher rejects additional mutations while a job owns the workspace. Inactive rename, duplicate/delete/restore, shared tempo updates and comparison focus still have synchronous filesystem paths.

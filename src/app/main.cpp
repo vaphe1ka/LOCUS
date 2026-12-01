@@ -1026,11 +1026,10 @@ int main(int argc, char** argv) try {
                 } else if (action ==
                            locus::app::EditorEntryAction::OpenPlayedDifficulty) {
                     std::string error;
-                    if (!editorFiles.OpenFromLibrary(playedChartPath.wstring(), error)) {
-                        editorStatus = "EDIT FAILED: " + error;
-                        editorFiles.NewDraft();
-                    }
-                    editorUi.tab = locus::app::EditorTab::Set;
+                    if (!editorFiles.RequestOpenFromLibrary(playedChartPath.wstring(),
+                            locus::app::EditorTab::Set,error))
+                        editorStatus="EDIT FAILED: "+error;
+                    editorUi.tab=locus::app::EditorTab::Set;
                 }
             }
         } else if (state.screen == Screen::Play) {
