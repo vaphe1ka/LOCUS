@@ -562,6 +562,22 @@ int main(int argc, char** argv) {
                 restarted.Load({record.songSetId,record.difficultyId},error).size()==1,
                 "sidecar-only interruption resumes same attempt");
         }
+        // A conflicting pre-existing sidecar must not be overwritten or
+        // cause the journal to disappear, even on a later restart.
+        if (!summaryPath.empty()) {
+            const auto sidecar=summaryPath.parent_path()/(record.id+".locus-replay");
+            const auto correctReplay=read(sidecar);
+            fs::remove(summaryPath,ec);
+            { std::ofstream out(sidecar,std::ios::binary|std::ios::trunc); out<<"conflict"; }
+            { std::ofstream out(journal,std::ios::binary); out<<bytes; }
+            ok &= Check(restarted.RecoverPending(error)==0 && !error.empty() &&
+                fs::exists(journal) && read(sidecar)=="conflict" && !fs::exists(summaryPath),
+                "conflicting publication retains original bytes and pending attempt");
+            { std::ofstream out(sidecar,std::ios::binary|std::ios::trunc); out<<correctReplay; }
+            ok &= Check(restarted.RecoverPending(error)==1 && !fs::exists(journal) &&
+                restarted.Load({record.songSetId,record.difficultyId},error).size()==1,
+                "repair permits idempotent recovery");
+        }
         const auto unknown=pending/"unknown.tmp";
         const auto corrupt=pending/"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.locus-run-pending";
         { std::ofstream out(unknown); out<<"unowned"; }

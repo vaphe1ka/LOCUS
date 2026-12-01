@@ -204,9 +204,21 @@ bool DecodePending(const std::string& bytes,RunResult& result,std::string_view& 
 // The journal owns the exact bytes. AlreadyExists is successful only when
 // the existing publication is byte-identical; never overwrite a conflict.
 bool PublishExact(const fs::path& path,std::string_view bytes,std::string& error,bool* retryable) {
-    const auto status=AtomicCreateTextFile(path,bytes,error);
-    if (status==AtomicTextWriteStatus::Published) return true;
-    if (status==AtomicTextWriteStatus::Failed) {
+    // A previous process may already have published this file. Compare
+    // directly rather than needing free space for a second staging copy.
+    std::error_code ec;
+    const auto existingType=fs::symlink_status(path,ec);
+    const bool missing=existingType.type()==fs::file_type::not_found &&
+        (!ec || ec==std::errc::no_such_file_or_directory);
+    if (missing) {
+        const auto status=AtomicCreateTextFile(path,bytes,error);
+        if (status==AtomicTextWriteStatus::Published) return true;
+        if (status==AtomicTextWriteStatus::Failed) {
+            if (retryable) *retryable=true;
+            return false;
+        }
+    } else if (ec) {
+        error="Cannot inspect publication: "+ec.message();
         if (retryable) *retryable=true;
         return false;
     }
@@ -418,7 +430,8 @@ bool RunResultsStore::Stage(RunResult& r,std::string& error,
     std::error_code ec;
     const auto pending=PendingDirectory();
     for (unsigned attempt=0;attempt<32;++attempt) {
-        candidate.id=NewLocalId();
+        try { candidate.id=NewLocalId(); }
+        catch (const std::exception& e) { error=e.what(); return false; }
         if (!ValidRunResult(candidate)) { error="Invalid completed result."; return false; }
         fs::create_directories(pending,ec);
         if (ec) {
@@ -429,13 +442,14 @@ bool RunResultsStore::Stage(RunResult& r,std::string& error,
         const auto dir=Directory({candidate.songSetId,candidate.difficultyId});
         // Existing committed IDs are never reassigned. The exclusive
         // journal creation also arbitrates simultaneous staging writers.
-        if (fs::exists(dir/(candidate.id+".json"),ec) ||
-            fs::exists(dir/(candidate.id+".locus-replay"),ec)) continue;
+        const bool summaryExists=fs::exists(dir/(candidate.id+".json"),ec);
+        const bool replayExists=!ec && fs::exists(dir/(candidate.id+".locus-replay"),ec);
         if (ec) {
             error="Cannot inspect result destination: "+ec.message();
             if (retryable) *retryable=true;
             return false;
         }
+        if (summaryExists || replayExists) continue;
         const auto summary=Encode(candidate).dump();
         if (summary.size()>kMaxSummaryBytes) { error="Result summary too large."; return false; }
         std::string envelope;
