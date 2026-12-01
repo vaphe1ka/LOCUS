@@ -111,3 +111,5 @@ Save All, save-before-navigation, close-pane save and Save + Quit now use the sa
 New Difficulty now shares cancellable editor audio preparation from both the library and SET. The worker verifies the selected Song Set's ID, shared audio filename and complete tempo map before reading; a cancelled or stale job never replaces the existing draft. Decoder adoption and final editor model construction remain owner-thread operations.
 
 Creation now returns a disk-publication receipt (filename, exact fingerprint and difficulty ID) separately from index refresh. Editor save/copy reopens only that exact generation; the batch verifies that every successful publication is still indexed under its recorded ID and bytes. New difficulty creation no longer adds a redundant full scan to the asynchronous save batch.
+
+A regression fixture verifies that a disk-only receipt leaves the live catalog unchanged and rejects a different file generation even if the bytes still parse; committed-but-unindexed failures are surfaced in the original save/quit confirmation.

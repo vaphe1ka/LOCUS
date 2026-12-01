@@ -410,6 +410,37 @@ int main(int argc,char** argv) {
                     "retry installs a valid chart into the cleaned new Song Set");
     }
 
+    // A disk-only publication returns an exact immutable generation and
+    // does not mutate the UI-facing catalog until an explicit refresh.
+    {
+        SongLibrary receiptLibrary(folder/"receipt-user"/"Songs");
+        CreatedDifficulty receipt;
+        auto chart=fresh;
+        chart.title="Receipt fixture";
+        const auto initialRevision=receiptLibrary.Revision();
+        ok &= Check(receiptLibrary.CreateDifficultyOnDisk(audio,chart,receipt,error) &&
+            !receipt.file.empty() && fs::exists(receipt.file) &&
+            receiptLibrary.ChartCount()==0 && receiptLibrary.Revision()==initialRevision,
+            "disk-only difficulty creation does not scan or publish catalog");
+        locus::core::LoadedChart loaded;
+        std::wstring loadedAudio;
+        ok &= Check(!receipt.file.empty() &&
+            OpenChartWithAudioPath(receipt.file.wstring(),loaded,loadedAudio,error,&receipt.fingerprint) &&
+            loaded.difficultyId==receipt.difficultyId,
+            "receipt identifies exact committed chart generation");
+        if (!receipt.file.empty()) {
+            const auto original=Read(receipt.file);
+            Write(receipt.file,original+" ");
+            ok &= Check(!OpenChartWithAudioPath(receipt.file.wstring(),loaded,loadedAudio,error,&receipt.fingerprint),
+                "receipt rejects a different file generation before editor adoption");
+            Write(receipt.file,original);
+            ok &= Check(receiptLibrary.Refresh(note) && receiptLibrary.ChartCount()==1 &&
+                receiptLibrary.Songs().front().charts.front().indexedContentFingerprint==receipt.fingerprint &&
+                receiptLibrary.Songs().front().charts.front().metadata.difficultyId==receipt.difficultyId,
+                "explicit scan publishes exact receipt generation");
+        }
+    }
+
     fs::path easyInstalled, hardInstalled;
     const bool importedEasy = library.Import(easy, easyInstalled, error);
     if (!importedEasy) std::cerr << "IMPORT_ERROR " << error << '\n';

@@ -59,7 +59,9 @@ inline ConfirmationView GlobalConfirmationView(bool quit, bool leaveLevel,
         view.message += " Unsaved skin changes will be lost.";
     if (dirtySkin && dirtyCharts) view.notice = "Cancel quit and save the skin first.";
     else if (dirtyText) view.notice = "Cancel quit and finish the text edit first.";
-    else if (view.canSave && status.find("SAVE FAILED") != std::string::npos)
+    else if (status.find("SAVE FAILED") != std::string::npos ||
+             status.find("CHART SAVED ON DISK;") != std::string::npos ||
+             status.find("SAVE DEFERRED:") != std::string::npos)
         view.notice = status;
     return view;
 }

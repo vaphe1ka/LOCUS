@@ -77,6 +77,8 @@ inline ConfirmationView EditorConfirmationView(const EditorSetRequest* set,
     if (view.canSave) {
         view.notice = "Failed saves keep unsaved drafts open.";
         if (status.find("SAVE FAILED") != std::string::npos ||
+            status.find("CHART SAVED ON DISK;") != std::string::npos ||
+            status.find("SAVE DEFERRED:") != std::string::npos ||
             status.find("FOCUS RESTORE FAILED") != std::string::npos)
             view.notice = status;
     }
