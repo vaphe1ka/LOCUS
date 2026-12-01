@@ -271,7 +271,7 @@ int main() {
                 Close(cursorPlay.AudioSeconds(202.1), 1.85),
                 "switch 50 to 100 percent cannot jump to stale preroll clock");
 
-    cursorPlay.SetSpeed(0.5,203.0);
+    cursorPlay.SetSpeed(0.5,202.1);
     cursorDevice.state->position=2.2;
     cursorPlay.Pause(204.0);
     cursorDevice.state->position=2.3; // late buffered update while paused
