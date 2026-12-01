@@ -719,6 +719,45 @@ int main() {
         Until([&]{return fixture.Empty();},"failed activation staging cleaned");
         Check(manager.BeginCatalog(),"failed activation does not block catalog");
     }
+    for (bool cancel:{false,true}) {
+        LaunchFixture fixture;Control c;c.fixture=&fixture;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(manager.BeginSignIn(),"async launch login");Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginCatalog(),"async launch catalog");
+        Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"async launch page");
+        Check(manager.BeginOnlineLaunch(id,manager.CatalogSnapshot().revision,125,32),"async launch queued");
+        Until([&]{return manager.LaunchSnapshot().phase==LaunchPhase::Ready;},"async launch ready");
+        std::atomic_bool entered{false},unblock{false},alive{false};
+        app::OnlineAttemptSession attempt;
+        const auto caller=std::this_thread::get_id();
+        unsigned commits=0;
+        std::string error;
+        const app::OnlineAttemptSession::Prepare prepare=[&](const auto& launch,const std::atomic_bool&) {
+            entered.store(true);
+            while (!unblock.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            alive.store(fs::exists(launch.Map().Audio()) && std::this_thread::get_id()!=caller);
+            return app::OnlineAttemptSession::PreparedActivation{
+                [&](double,std::string&) { ++commits;return std::this_thread::get_id()==caller; },{}};
+        };
+        Check(attempt.PollActivation(manager,true,prepare,0,error)==app::OnlineActivation::Pending &&
+            !attempt && attempt.Preparing(),"taken lease is not an active game");
+        Until([&]{return entered.load();},"async worker started");
+        if (cancel) {
+            attempt.CancelPreparation();
+            Check(attempt.PollActivation(manager,false,prepare,0,error)==app::OnlineActivation::Pending,
+                "cancel does not block or retire a running reader");
+        }
+        unblock.store(true);
+        app::OnlineActivation final=app::OnlineActivation::Pending;
+        Until([&]{final=attempt.PollActivation(manager,!cancel,prepare,1,error);
+            return final!=app::OnlineActivation::Pending;},"async launch drained");
+        Check(alive.load() && commits==(cancel?0u:1u) &&
+            (cancel? final==app::OnlineActivation::NotReady && !attempt:
+                final==app::OnlineActivation::Activated && bool(attempt)),
+            "cancelled reader retains resources; only current result commits on owner");
+        attempt.Release();
+        Until([&]{return fixture.Empty();},"async launch resources retired");
+    }
     for (bool variableRate:{false,true}) {
         LaunchFixture fixture;Control c;c.fixture=&fixture;c.outbox=true;
         SessionManager manager(std::make_unique<Backend>(c));

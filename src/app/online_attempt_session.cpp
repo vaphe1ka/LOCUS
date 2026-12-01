@@ -1,5 +1,6 @@
 #include "app/online_attempt_session.h"
 #include <stdexcept>
+#include <chrono>
 
 namespace locus::app {
 
@@ -21,6 +22,7 @@ OnlineActivation OnlineAttemptSession::TryActivate(account::SessionManager& owne
     launch_=std::move(candidate);
     try {
         if (activate(*launch_)) {
+            active_=true;
             completed_=captureFailed_=false;
             return OnlineActivation::Activated;
         }
@@ -32,19 +34,82 @@ OnlineActivation OnlineAttemptSession::TryActivate(account::SessionManager& owne
     return OnlineActivation::Failed;
 }
 
+void OnlineAttemptSession::CancelPreparation() noexcept {
+    if (cancelled_) cancelled_->store(true,std::memory_order_relaxed);
+}
+
+OnlineActivation OnlineAttemptSession::PollActivation(account::SessionManager& owner,bool allow,
+        const Prepare& prepare,double now,std::string& error) {
+    if (active_) return OnlineActivation::NotReady;
+    if (worker_.valid()) {
+        const auto view=owner.LaunchSnapshot();
+        if (!allow || view.phase!=account::LaunchPhase::Taken ||
+            view.playerId!=launch_->PlayerId() ||
+            view.revisionId!=launch_->Map().Identity().revisionId)
+            CancelPreparation();
+        if (worker_.wait_for(std::chrono::seconds(0))!=std::future_status::ready)
+            return OnlineActivation::Pending;
+        PreparedActivation prepared;
+        try { prepared=worker_.get(); }
+        catch (const std::exception& e) { prepared.error=e.what(); }
+        catch (...) { prepared.error="Online preparation failed."; }
+        if (cancelled_->load(std::memory_order_relaxed)) {
+            Release();
+            return OnlineActivation::NotReady;
+        }
+        error.clear();
+        try {
+            if (prepared.commit && prepared.commit(now,error)) {
+                cancelled_.reset();
+                active_=true;
+                completed_=captureFailed_=false;
+                return OnlineActivation::Activated;
+            }
+            if (!prepared.error.empty()) error=std::move(prepared.error);
+            if (error.empty()) error="Cannot prepare online playback.";
+        } catch (const std::exception& e) { error=e.what(); }
+        catch (...) { error="Online activation failed."; }
+        Release();
+        return OnlineActivation::Failed;
+    }
+    if (!allow || launch_) return OnlineActivation::NotReady;
+    const auto view=owner.LaunchSnapshot();
+    if (view.phase!=account::LaunchPhase::Ready) return OnlineActivation::NotReady;
+    auto candidate=owner.TakeOnlineLaunch(view.revision);
+    if (!candidate) return OnlineActivation::NotReady;
+    owner_=&owner;
+    launch_=std::move(candidate);
+    try {
+        cancelled_=std::make_shared<std::atomic_bool>(false);
+        worker_=std::async(std::launch::async,[prepare,lease=launch_.get(),stop=cancelled_] {
+            return prepare(*lease,*stop);
+        });
+    } catch (const std::exception& e) {
+        error=e.what();
+        Release();
+        return OnlineActivation::Failed;
+    }
+    return OnlineActivation::Pending;
+}
+
 void OnlineAttemptSession::Release() {
+    CancelPreparation();
+    if (worker_.valid()) {
+        try { (void)worker_.get(); } catch (...) {}
+    }
+    cancelled_.reset();
     if (!launch_) return;
     // The manager excludes a second taken/retired lease. Failure here
     // means an ownership invariant was violated, not a network error.
     if (!owner_->ReturnOnlineLaunch(launch_))
         throw std::logic_error("Online attempt lease ownership violated");
     owner_=nullptr;
-    completed_=captureFailed_=false;
+    active_=completed_=captureFailed_=false;
 }
 
 bool OnlineAttemptSession::Complete(std::optional<core::ReplayTrace> trace,bool failed,
                                    bool variableRate,std::size_t expectedKeys) {
-    if (!launch_ || completed_) return false;
+    if (!active_ || completed_) return false;
     completed_=true;
     captureFailed_=!trace || failed || variableRate ||
         !owner_->CaptureOnlineReplay(*launch_,std::move(*trace),expectedKeys);
@@ -52,7 +117,7 @@ bool OnlineAttemptSession::Complete(std::optional<core::ReplayTrace> trace,bool 
 }
 
 OnlineResultPresentation OnlineAttemptSession::Result(bool failed) const {
-    if (!launch_) return {};
+    if (!active_) return {};
     const auto view=owner_->DeliverySnapshot();
     return PresentOnlineResult(failed,captureFailed_,launch_->PlayerId(),
         launch_->Attempt().request.requestId,view.save,view.queue,view.score);
