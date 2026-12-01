@@ -9,8 +9,23 @@
 
 namespace locus::app {
 namespace {
-bool ContainsSearchKey(const std::string& normalized, const std::string& needle) {
-    return normalized.find(needle) != std::string::npos;
+bool ContainsSearchKey(std::string_view normalized,std::string_view needle) {
+    return normalized.find(needle)!=std::string_view::npos;
+}
+// NFKC maps Unicode spaces (including full-width) to ASCII spaces.
+// Treat whitespace as AND between independent partial-match terms.
+std::vector<std::string_view> SearchTerms(std::string_view key) {
+    std::vector<std::string_view> terms;
+    while (!key.empty()) {
+        const auto first=key.find_first_not_of(" \t\r\n\f\v");
+        if (first==std::string_view::npos) break;
+        key.remove_prefix(first);
+        const auto end=key.find_first_of(" \t\r\n\f\v");
+        terms.push_back(key.substr(0,end));
+        if (end==std::string_view::npos) break;
+        key.remove_prefix(end);
+    }
+    return terms;
 }
 void AppendSearchField(std::string& key, const std::string& field) {
     if (!key.empty()) key.push_back('\0');
@@ -94,31 +109,27 @@ const std::vector<LibrarySearchMatch>& LibrarySearchCache::Match(
         return song==0?DemoChartDifficulty().overall:
             songs[static_cast<std::size_t>(song-1)].charts[static_cast<std::size_t>(chart)].difficulty.overall;
     };
-    const auto fieldMatch=[&](const SearchEntry& entry) {
-        if (needle.empty()) return true;
-        const auto contains=[&](const std::string& key){return ContainsSearchKey(key,needle);};
-        switch (settings.field) {
-        case LibrarySearchField::Title: return contains(entry.title);
-        case LibrarySearchField::Artist: return contains(entry.artist);
-        case LibrarySearchField::Mapper: return contains(entry.mapper);
-        case LibrarySearchField::Tags: return contains(entry.tags);
-        case LibrarySearchField::DifficultyName: return false;
-        default: return contains(entry.title)||contains(entry.artist)||
-                        contains(entry.mapper)||contains(entry.tags);
-        }
+    const auto terms=SearchTerms(needle);
+    const auto sharedContains=[](const SearchEntry& entry,std::string_view term) {
+        return ContainsSearchKey(entry.title,term) || ContainsSearchKey(entry.artist,term) ||
+            ContainsSearchKey(entry.mapper,term) || ContainsSearchKey(entry.tags,term);
     };
     std::vector<LibrarySearchMatch> next;
     next.reserve(index.size());
     std::size_t chartCount=0;
     for (std::size_t i=0;i<index.size();++i) {
         const auto& entry=index[i];
-        const bool parentMatch=fieldMatch(entry);
+        // A shared metadata hit applies to every difficulty. Remaining
+        // terms must match the SAME chart, never unrelated siblings.
+        std::vector<std::string_view> remaining;
+        for (const auto term:terms)
+            if (!sharedContains(entry,term)) remaining.push_back(term);
         LibrarySearchMatch match;
         match.song=static_cast<int>(i);
         for (std::size_t chart=0;chart<entry.chartTitles.size();++chart) {
-            if (!parentMatch &&
-                !((settings.field==LibrarySearchField::All || settings.field==LibrarySearchField::DifficultyName) &&
-                  ContainsSearchKey(entry.chartTitles[chart],needle))) continue;
+            if (!std::all_of(remaining.begin(),remaining.end(),[&](std::string_view term) {
+                    return ContainsSearchKey(entry.chartTitles[chart],term);
+                })) continue;
             const auto value=rating(match.song,static_cast<int>(chart));
             if (!inRange(value)) continue;
             match.charts.push_back(static_cast<int>(chart));

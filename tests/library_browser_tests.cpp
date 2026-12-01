@@ -411,6 +411,11 @@ int main() {
     ui.search = u8"Cafe\u0301"; // decomposed e + combining acute.
     ok &= Check(LibraryTreeRows(library, ui).size() == 3,
                 "Unicode normalization matches decomposed and composed accents");
+    ui.search = u8"STRASSE  ЁЛ cafe\u0301 hAr";
+    ok &= Check(LibraryTreeRows(library,ui).size()==2 &&
+        ui.searchCache.matchedChartCount==1,"Unicode multi-term search across metadata and one difficulty");
+    ui.search = "easy hard";
+    ok &= Check(LibraryTreeRows(library,ui).empty(),"terms cannot match different sibling difficulties");
     ui.search = "STRASSE";
     ok &= Check(LibraryTreeRows(library, ui).size() == 3,
                 "Unicode full casefold maps German sharp-S to ss");
@@ -466,11 +471,10 @@ int main() {
     }
     {
         SongSelectUi filtered;
-        filtered.filter.field=LibrarySearchField::DifficultyName;
-        filtered.search="Hard";
+        filtered.search="  hArD   ZZ-song  ";
         ok &= Check(filtered.ReconcileFilteredSelection(library) &&
                     filtered.selectedSong==1 && filtered.selectedChart==1,
-                    "field-specific filter selects first visible difficulty");
+                    "mixed case terms across song and difficulty select first visible chart");
         filtered.search.clear();
         const auto rating=library.Songs()[0].charts[1].difficulty.overall;
         filtered.filter.minimumDifficulty=rating;

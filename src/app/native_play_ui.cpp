@@ -159,9 +159,7 @@ bool NativePlayUi::IsFilterInputFocused() const {
 
 void NativePlayUi::SyncFilterControls(const SongSelectUi& ui) {
     if (lastFilter_ && *lastFilter_==ui.filter) return;
-    static const char* const fields[]={"ALL FIELDS","TITLE","ARTIST","MAPPER","TAGS","DIFF NAME"};
     static const char* const sorts[]={"TITLE","ARTIST","MAPPER","DIFFICULTY","BPM","CHART NAME"};
-    SetText("search-field",fields[static_cast<int>(ui.filter.field)]);
     SetText("library-sort",sorts[static_cast<int>(ui.filter.sort)]);
     SetText("library-view",ui.filter.Flat()?"CHARTS":"PACKS");
     SetText("library-sort-direction",ui.filter.descending?"DESC":"ASC");
@@ -319,10 +317,7 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
         for (const auto& mod : core::kPlayModDefinitions)
             if (action == std::string("mod-")+mod.id) currentUi_->ToggleMod(mod.mod);
     }
-    else if (action == "search-field") {
-        auto& field=currentUi_->filter.field;
-        field=static_cast<LibrarySearchField>((static_cast<int>(field)+1)%6);
-    } else if (action == "library-sort") {
+    else if (action == "library-sort") {
         auto& sort=currentUi_->filter.sort;
         sort=static_cast<LibrarySort>((static_cast<int>(sort)+1)%6);
         if (sort==LibrarySort::Difficulty || sort==LibrarySort::DifficultyName)

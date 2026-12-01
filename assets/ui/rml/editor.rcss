@@ -28,6 +28,14 @@
 #editor-time-control { width:105dp; flex-basis:105dp; }
 #editor-preview-time { padding:0 27dp 0 5dp; }
 #editor-footer-playback .editor-icon-label { font-size:20dp; }
+#editor-pause-symbol { display:none; position:absolute; left:50%; top:50%;
+  width:16dp; height:18dp; margin:-9dp 0 0 -8dp; pointer-events:none; }
+#editor-pause-symbol span { display:block; position:absolute; top:0;
+  width:5dp; height:18dp; border-radius:1dp; background-color:#a2d8ee; }
+#editor-pause-symbol span:first-child { left:0; }
+#editor-pause-symbol span:last-child { right:0; }
+#editor-preview-play.preview-running #editor-play-label { display:none; }
+#editor-preview-play.preview-running #editor-pause-symbol { display:block; }
 
 #editor-route-ui { flex:1; min-height:0; display:flex; flex-direction:column; gap:8dp; pointer-events:none; }
 #editor-ruler-row { display:flex; flex-direction:row; flex:0 0 68dp; gap:8dp; }

@@ -53,8 +53,7 @@
       </div>
       <div id="library-filters">
         <div class="filter-row">
-          <button id="search-field" data-action="search-field" class="quiet" title="Cycle search field"><span class="button-label">ALL FIELDS</span></button>
-          <input id="search" class="ui-input ui-input-compact" type="text" placeholder="Search library..." maxlength="128"/>
+          <input id="search" class="ui-input ui-input-compact" type="text" placeholder="Search title, artist, tags, difficulty..." maxlength="128"/>
           <button id="library-view" data-action="library-view" class="quiet" title="Switch between grouped packs and individual charts"><span class="button-label">PACKS</span></button>
         </div>
         <div class="filter-row">

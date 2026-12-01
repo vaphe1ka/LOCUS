@@ -25,10 +25,8 @@ struct LibraryTreeEntry {
 // The index is refreshed by generation, not rebuilt on every search keypress
 // or drawing frame. It never owns a copy of the heavy chart note vectors.
 enum class LibrarySort { Title, Artist, Mapper, Difficulty, Bpm, DifficultyName };
-enum class LibrarySearchField { All, Title, Artist, Mapper, Tags, DifficultyName };
 struct LibraryFilter {
     LibrarySort sort = LibrarySort::Title;
-    LibrarySearchField field = LibrarySearchField::All;
     bool descending = false;
     bool chartsOnly = false;
     bool Flat() const noexcept {
@@ -36,8 +34,8 @@ struct LibraryFilter {
     }
     std::optional<double> minimumDifficulty, maximumDifficulty;
     bool operator==(const LibraryFilter& other) const noexcept {
-        return std::tie(sort,field,descending,chartsOnly,minimumDifficulty,maximumDifficulty) ==
-            std::tie(other.sort,other.field,other.descending,other.chartsOnly,other.minimumDifficulty,other.maximumDifficulty);
+        return std::tie(sort,descending,chartsOnly,minimumDifficulty,maximumDifficulty) ==
+            std::tie(other.sort,other.descending,other.chartsOnly,other.minimumDifficulty,other.maximumDifficulty);
     }
 };
 struct LibrarySearchMatch {
