@@ -170,94 +170,112 @@ void EditorSetController::UpdateViewSelection(EditorSetView& view) const {
         view.selected=std::max(0,view.current);
 }
 
-bool EditorSetController::ApplyTempoMap(
-    const std::vector<core::TempoMarker>& markers) {
+bool EditorSetController::ApplyTempoMap(const std::vector<core::TempoMarker>& markers) {
+    if (MutationBusy() || ImportBusy() || ctx_.files.Busy()) return false;
     if (ctx_.files.HasDirtyParked()) {
-        Notice("SAVE OR CLOSE UNSAVED COMPARISON CHARTS BEFORE CHANGING BPM",
-               true);
+        Notice("SAVE OR CLOSE UNSAVED COMPARISON CHARTS BEFORE CHANGING BPM",true);
         return false;
     }
     std::string error;
-    if (!core::ValidTempoMap(markers, error)) {
-        Notice(error, true);
-        return false;
-    }
-    // Validate an isolated draft BEFORE touching the shared manifest:
-    // no note timestamps or current editor history may be destroyed.
-    core::ChartEditor validation;
-    validation.Load(ctx_.editor.Data());
-    if (ctx_.editor.HasSongDuration() &&
-        !validation.SetSongDuration(ctx_.editor.SongDurationSeconds())) {
-        Notice("INVALID AUDIO DURATION", true);
-        return false;
-    }
-    if (!validation.SetTempoMap(markers)) {
-        Notice("BPM CHANGE WOULD MERGE OR STRAND NOTES", true);
-        return false;
-    }
-    const auto& songs = ctx_.library.Songs();
-    const auto folder = ctx_.files.ActiveSetFolder();
-    const auto it = std::find_if(songs.begin(), songs.end(),
-        [&](const LibrarySong& song) {
-            return song.managed && song.folder == folder;
-        });
-    const bool managed = it != songs.end();
-    if (managed) {
-        const int index = static_cast<int>(it - songs.begin());
-        if (!ctx_.library.SetSongTempoMap(index, markers,
-                                          &ctx_.editor.Data(), error)) {
-            Notice(error, true);
+    if (!core::ValidTempoMap(markers,error)) { Notice(error,true); return false; }
+    const auto& songs=ctx_.library.Songs();
+    const auto folder=ctx_.files.ActiveSetFolder();
+    const auto it=std::find_if(songs.begin(),songs.end(),[&](const auto& song) {
+        return song.managed && song.folder==folder;
+    });
+    if (it==songs.end()) {
+        // A purely local draft has no shared disk transaction.
+        const int oldTicks=ctx_.editor.Data().route.ticksPerBeat;
+        if (!ctx_.editor.SetTempoMap(markers)) {
+            Notice("BPM CHANGE WOULD MERGE OR STRAND NOTES",true);
             return false;
         }
+        if (ctx_.editor.Data().route.ticksPerBeat!=oldTicks)
+            ctx_.ui.rangeFirst=ctx_.ui.rangeLast=-1;
+        ctx_.ui.draggingTimeline=false;
+        ctx_.files.DropCleanParked();
+        Notice("DRAFT TEMPO MAP UPDATED");
+        return true;
     }
-    const int oldTicks = ctx_.editor.Data().route.ticksPerBeat;
-    if (!ctx_.editor.SetTempoMap(markers)) {
-        Notice("UNEXPECTED EDITOR TEMPO PROJECTION FAILURE", true);
-        return false;
-    }
-    if (ctx_.editor.Data().route.ticksPerBeat != oldTicks)
-        ctx_.ui.rangeFirst = ctx_.ui.rangeLast = -1;
-    ctx_.ui.draggingTimeline = false;
-    ctx_.files.DropCleanParked();
-    Notice(managed ? "TEMPO MAP UPDATED FOR SONG SET"
-                   : "DRAFT TEMPO MAP UPDATED");
+    if (it->tempoMap==markers &&
+        core::EffectiveTempoMap(ctx_.editor.Data().route,ctx_.editor.Data().offsetSeconds)==markers)
+        return true;
+    // The full authored payload is captured once. Validate its reprojection
+    // and every installed difficulty on the worker before writing the manifest.
+    auto draft=ctx_.editor.Data();
+    const double duration=ctx_.editor.HasSongDuration()?ctx_.editor.SongDurationSeconds():0.0;
+    if (!StartMutation(static_cast<int>(it-songs.begin()),
+        [draft=std::move(draft),markers,duration](SongLibrary& snapshot,std::string& error) {
+            core::ChartEditor validation;
+            validation.Load(draft);
+            if (duration>0.0 && !validation.SetSongDuration(duration)) {
+                error="INVALID AUDIO DURATION"; return false;
+            }
+            if (!validation.SetTempoMap(markers)) {
+                error="BPM CHANGE WOULD MERGE OR STRAND NOTES"; return false;
+            }
+            return snapshot.SetSongTempoMap(0,markers,&draft,error);
+        },"TEMPO MAP UPDATED FOR SONG SET")) return false;
+    mutationTempo_=markers;
     return true;
 }
 
 bool EditorSetController::SyncSongTiming(EditorHistoryOperation operation) {
-    const auto folder = ctx_.files.ActiveSetFolder();
-    const auto& songs = ctx_.library.Songs();
-    const auto it = std::find_if(songs.begin(), songs.end(),
-        [&](const LibrarySong& song) {
-            return song.managed && song.folder == folder;
-        });
-    if (it == songs.end()) return true;
-    const auto tempo = core::EffectiveTempoMap(
-        ctx_.editor.Data().route, ctx_.editor.Data().offsetSeconds);
-    if (tempo == it->tempoMap) return true;
+    if (MutationBusy() || ImportBusy() || ctx_.files.Busy()) return false;
+    const auto folder=ctx_.files.ActiveSetFolder();
+    const auto& songs=ctx_.library.Songs();
+    const auto it=std::find_if(songs.begin(),songs.end(),[&](const auto& song) {
+        return song.managed && song.folder==folder;
+    });
+    if (it==songs.end()) return true;
+    const auto tempo=core::EffectiveTempoMap(ctx_.editor.Data().route,ctx_.editor.Data().offsetSeconds);
+    if (tempo==it->tempoMap) return true;
+    const auto reverse=[&] {
+        return operation==EditorHistoryOperation::Undo?ctx_.editor.Redo():ctx_.editor.Undo();
+    };
     if (ctx_.files.HasDirtyParked()) {
-        const bool restored = operation == EditorHistoryOperation::Undo
-            ? ctx_.editor.Redo() : ctx_.editor.Undo();
-        Notice(restored
-            ? "SAVE OR CLOSE UNSAVED COMPARISON CHARTS BEFORE CHANGING BPM"
-            : "UNSAVED COMPARISON CHART BLOCKED BPM (UNDO FAILED)", true);
+        Notice(reverse()?"SAVE OR CLOSE UNSAVED COMPARISON CHARTS BEFORE CHANGING BPM":
+            "UNSAVED COMPARISON CHART BLOCKED BPM (UNDO FAILED)",true);
         return false;
     }
-    std::string error;
-    if (!ctx_.library.SetSongTempoMap(
-            static_cast<int>(it - songs.begin()), tempo,
-            &ctx_.editor.Data(), error)) {
-        // A failed publish must leave the editor exactly as it was before
-        // this action. Calling Undo() after the user's Undo would instead
-        // roll back an unrelated older edit and corrupt the working state.
-        const bool restored = operation == EditorHistoryOperation::Undo
-            ? ctx_.editor.Redo() : ctx_.editor.Undo();
-        Notice(restored ? error : error + " (EDITOR HISTORY RESTORE FAILED)",
-               true);
+    auto draft=ctx_.editor.Data();
+    if (!StartMutation(static_cast<int>(it-songs.begin()),
+        [draft=std::move(draft),tempo](SongLibrary& snapshot,std::string& error) {
+            return snapshot.SetSongTempoMap(0,tempo,&draft,error);
+        },"SONG SET TEMPO MAP UPDATED")) {
+        if (!reverse()) Notice("EDITOR HISTORY RESTORE FAILED",true);
         return false;
     }
+    mutationTempo_=tempo;
+    mutationHistory_=operation;
+    return true;
+}
+
+bool EditorSetController::FinishTempoMutation(bool committed,std::string& error) {
+    if (!mutationTempo_) return true;
+    auto tempo=std::move(*mutationTempo_);
+    mutationTempo_.reset();
+    const auto history=mutationHistory_;
+    mutationHistory_.reset();
+    if (!committed) {
+        if (history) {
+            const bool restored=*history==EditorHistoryOperation::Undo?
+                ctx_.editor.Redo():ctx_.editor.Undo();
+            if (!restored) error+=" (EDITOR HISTORY RESTORE FAILED)";
+        }
+        return true;
+    }
+    if (!history) {
+        const int oldTicks=ctx_.editor.Data().route.ticksPerBeat;
+        if (!ctx_.editor.SetTempoMap(tempo)) {
+            error="TEMPO SAVED ON DISK; EDITOR PROJECTION FAILED; REOPEN CHART";
+            return false;
+        }
+        if (ctx_.editor.Data().route.ticksPerBeat!=oldTicks)
+            ctx_.ui.rangeFirst=ctx_.ui.rangeLast=-1;
+    }
+    ctx_.ui.draggingTimeline=false;
     ctx_.files.DropCleanParked();
-    Notice("SONG SET TEMPO MAP UPDATED");
     return true;
 }
 
@@ -279,6 +297,8 @@ bool EditorSetController::StartMutation(int index,SetWrite write,std::string suc
         mutationRevision_=ctx_.library.Revision();
         mutationEpoch_=ctx_.library.DiskMutationEpoch();
         mutationSuccess_=std::move(success);
+        mutationTempo_.reset();
+        mutationHistory_.reset();
         mutation_=std::async(std::launch::async,
             [snapshot=std::move(snapshot),write=std::move(write)]() mutable {
                 MutationOutcome result{std::move(snapshot)};
@@ -298,6 +318,7 @@ bool EditorSetController::PollMutation() {
         mutation_.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return false;
     try {
         auto result=mutation_.get();
+        const bool editorReady=FinishTempoMutation(result.committed,result.error);
         if (!result.committed) {
             ctx_.library.MarkDiskMutation();
             Notice(result.error.empty()?"SONG SET WRITE FAILED":result.error,true);
@@ -310,14 +331,18 @@ bool EditorSetController::PollMutation() {
             return true;
         }
         RestoreLibrarySelection(ctx_.library,ctx_.libraryUi,bookmark,ctx_.libraryUi.notice,ctx_.menuStatus);
-        Notice(mutationSuccess_);
+        Notice(editorReady?mutationSuccess_:result.error,!editorReady);
         return false;
     } catch (const std::exception& e) {
         ctx_.library.MarkDiskMutation();
-        Notice(e.what(),true);
+        std::string error=e.what();
+        FinishTempoMutation(false,error);
+        Notice(error,true);
     } catch (...) {
         ctx_.library.MarkDiskMutation();
-        Notice("UNEXPECTED SONG SET WORKER FAILURE",true);
+        std::string error="UNEXPECTED SONG SET WORKER FAILURE";
+        FinishTempoMutation(false,error);
+        Notice(error,true);
     }
     return true;
 }

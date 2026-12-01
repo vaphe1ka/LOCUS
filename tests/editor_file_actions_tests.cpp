@@ -308,13 +308,15 @@ int main() {
         nativeTempo.tempoBpm=true;
         nativeTempo.tempoValue="170.5";
         managedSet.HandleControls(nativeTempo);
+        ok &= Check(managedSet.TempoMutationPending() && editor.Data().route.bpm!=170.5 &&
+                    waitMutation(),"BPM validation and write do not mutate draft before adoption");
         const auto& firstTempo=managedLibrary.Songs()[0].tempoMap;
         ok &= Check(firstTempo.size()==1 && firstTempo[0].bpm==170.5 &&
                     editor.Data().route.bpm==170.5,
                     "editing BPM updates whole pack and current draft");
         nativeTempo.tempoValue = "171.25";
         managedSet.HandleControls(nativeTempo);
-        ok &= Check(managedLibrary.Songs()[0].tempoMap[0].bpm == 171.25 &&
+        ok &= Check(waitMutation() && managedLibrary.Songs()[0].tempoMap[0].bpm == 171.25 &&
                     editor.Data().route.bpm == 171.25,
                     "native tempo field commits through the same shared timing validator");
         nativeTempo.tempoValue = "not a number";
@@ -323,10 +325,12 @@ int main() {
                     "invalid native tempo value does not modify the set or trap focus");
         nativeTempo.tempoValue = "170.5";
         managedSet.HandleControls(nativeTempo);
+        ok &= Check(waitMutation(),"restore BPM before marker insert");
         editor.SelectBeat(4);
         app::EditorControls addTempo;
         addTempo.tempoAdd=true;
         managedSet.HandleControls(addTempo);
+        ok &= Check(waitMutation(),"marker insertion committed");
         const auto& twoTempo = managedLibrary.Songs()[0].tempoMap;
         ok &= Check(twoTempo.size() == 2 &&
                     twoTempo[1].timeMs > twoTempo[0].timeMs &&
@@ -373,7 +377,8 @@ int main() {
         }
         ok &= Check(editor.Undo() &&
                     editor.Data().route.bpm == 120.0 &&
-                    !managedSet.SyncSongTiming(app::EditorHistoryOperation::Undo) &&
+                    managedSet.SyncSongTiming(app::EditorHistoryOperation::Undo) &&
+                    managedSet.TempoMutationPending() && waitMutation() &&
                     editor.Data().route.bpm == 150.0 &&
                     !editor.CanRedo(),
                     "failed tempo publication reverses user Undo via Redo");

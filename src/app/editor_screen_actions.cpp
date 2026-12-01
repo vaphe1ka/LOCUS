@@ -88,8 +88,12 @@ void EditorScreenActions::Apply(const FrameInput& input,double& now) {
     // Field confirmation may change tabs in the same frame; Undo of a BPM
     // change can also occur on ROUTE. Compare canonical timing on any edit.
     if (mayChangeTempo && uiAction.changedChart &&
-        context_.session.TempoMap() != beforeTempo)
+        context_.session.TempoMap()!=beforeTempo) {
         context_.sets.SyncSongTiming(uiAction.historyOperation);
+        if (context_.sets.TempoMutationPending())
+            context_.session.StopPreviewForTempoChange();
+    }
+    if (context_.sets.MutationBusy()) return;
     // ROUTE owns comparison selection; SET owns shared timing and metadata.
     {
         const bool mayEditTempo=input.editor.tempoValue.has_value() || input.editor.tempoAdd ||
@@ -97,7 +101,8 @@ void EditorScreenActions::Apply(const FrameInput& input,double& now) {
         const auto beforeTempo=mayEditTempo ? context_.session.TempoMap()
             : std::vector<core::TempoMarker>{};
         context_.sets.HandleControls(input.editor);
-        if (mayEditTempo && context_.session.TempoMap()!=beforeTempo)
+        if (mayEditTempo && (context_.sets.TempoMutationPending() ||
+                context_.session.TempoMap()!=beforeTempo))
             context_.session.StopPreviewForTempoChange();
         if (context_.clock) now = context_.clock();
     }

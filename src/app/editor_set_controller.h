@@ -92,6 +92,7 @@ public:
     void CancelPending() noexcept;
     bool ImportBusy() const noexcept { return import_.Busy(); }
     bool MutationBusy() const noexcept { return mutation_.valid(); }
+    bool TempoMutationPending() const noexcept { return MutationBusy() && mutationTempo_.has_value(); }
     // Returns true if disk state needs a recovery scan.
     bool PollMutation();
     // Returns true if the live catalog needs a recovery scan.
@@ -108,6 +109,9 @@ private:
     std::future<MutationOutcome> mutation_;
     std::uint64_t mutationRevision_=0,mutationEpoch_=0;
     std::string mutationSuccess_;
+    std::optional<std::vector<core::TempoMarker>> mutationTempo_;
+    std::optional<EditorHistoryOperation> mutationHistory_;
+    bool FinishTempoMutation(bool committed,std::string& error);
     EditorSetView BuildView() const;
     void UpdateViewSelection(EditorSetView& view) const;
     struct ViewCache {
