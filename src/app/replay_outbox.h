@@ -2,6 +2,7 @@
 #include "app/online_attempt.h"
 #include "core/replay.h"
 #include <vector>
+#include <memory>
 
 namespace locus::app::online {
 // A durable record, independent of credentials and of the playback stage.
@@ -24,6 +25,21 @@ struct OutboxIndex {
 // The owner is a canonical server UUID. Missing queue is an empty index.
 bool ListPendingReplays(const std::filesystem::path& root,std::string_view playerId,
                         OutboxIndex& index,std::string& error);
+// Hold this lease from first issuance until playback has ended and any
+// captured replay has been saved. A second process may sign in after logout
+// but cannot reconcile an intent still owned by the first process.
+class AttemptIntentLease {
+public:
+    ~AttemptIntentLease();
+    AttemptIntentLease(const AttemptIntentLease&)=delete;
+    static std::unique_ptr<AttemptIntentLease> Acquire(const std::filesystem::path& root,
+        std::string_view playerId,std::string& error);
+    bool Matches(const std::filesystem::path& root,std::string_view playerId) const noexcept;
+private:
+    struct Impl;
+    explicit AttemptIntentLease(std::unique_ptr<Impl> impl);
+    std::unique_ptr<Impl> impl_;
+};
 // A single durable issuance intent per origin and owner. Persist before
 // any PUT. The authenticated worker exclusively owns the journal; an
 // unresolved or corrupt record is never overwritten by another attempt.

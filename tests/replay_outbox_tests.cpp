@@ -68,6 +68,12 @@ int main(){
     Check(core::EncodeReplay(trace,original),"fixture replay");
     OutboxIndex index;
     Check(ListPendingReplays(*root,owner,index,error)&&index.requestIds.empty(),"empty queue");
+    auto lease=AttemptIntentLease::Acquire(*root,owner,error);
+    Check(lease&&lease->Matches(*root,owner)&&!lease->Matches(*other,owner)&&
+        !AttemptIntentLease::Acquire(*root,owner,error),"exclusive owner journal lease");
+    Check(static_cast<bool>(AttemptIntentLease::Acquire(*root,second,error)),"independent owner journal lease");
+    lease.reset();
+    Check(static_cast<bool>(AttemptIntentLease::Acquire(*root,owner,error)),"released lease can recover");
     std::optional<AttemptRequest> intent;
     Check(LoadAttemptIntent(*root,owner,intent,error)&&!intent,"empty journal");
     Check(SaveAttemptIntent(*root,owner,a.request,error)&&SaveAttemptIntent(*root,owner,a.request,error),

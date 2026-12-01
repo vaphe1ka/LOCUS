@@ -1,5 +1,6 @@
 #include "app/replay_outbox.h"
 #include "app/atomic_text_file.h"
+#include "app/exclusive_file_lock.h"
 #include "app/path_containment.h"
 #include "core/strict_json.h"
 #include <algorithm>
@@ -133,6 +134,27 @@ bool Same(const PendingReplay& a,const PendingReplay& b){
         a.identity.bytes==b.identity.bytes&&a.identity.sha256==b.identity.sha256&&a.bytes==b.bytes;
 }
 }
+struct AttemptIntentLease::Impl {
+    fs::path root;
+    std::string owner;
+    ExclusiveFileLock lock;
+};
+AttemptIntentLease::AttemptIntentLease(std::unique_ptr<Impl> impl):impl_(std::move(impl)){}
+AttemptIntentLease::~AttemptIntentLease()=default;
+bool AttemptIntentLease::Matches(const fs::path& root,std::string_view owner) const noexcept{
+    return impl_&&impl_->root==root&&impl_->owner==owner;
+}
+std::unique_ptr<AttemptIntentLease> AttemptIntentLease::Acquire(const fs::path& root,
+    std::string_view owner,std::string& error){
+    fs::path dir;bool missing=false;
+    if(!Queue(root,owner,true,dir,missing,error))return {};
+    auto impl=std::make_unique<Impl>();
+    if(!impl->lock.Open(dir/"attempt.lock")){
+        error="Attempt journal is busy or inaccessible.";return {};
+    }
+    impl->root=root;impl->owner=owner;
+    error.clear();return std::unique_ptr<AttemptIntentLease>(new AttemptIntentLease(std::move(impl)));
+}
 bool ListPendingReplays(const fs::path& root,std::string_view owner,OutboxIndex& index,std::string& error){
     fs::path dir;bool missing=false;
     if(!Queue(root,owner,false,dir,missing,error))return false;
@@ -191,9 +213,12 @@ bool SaveAttemptIntent(const fs::path& root,std::string_view owner,
     if(!Queue(root,owner,true,dir,missing,error))return false;
     const auto path=dir/"attempt.json";
     const auto expected=IntentJson(root,owner,request);
-    const auto saved=AtomicCreateTextFile(path,expected.dump(),error);
-    if(saved==AtomicTextWriteStatus::Published)return true;
-    if(saved!=AtomicTextWriteStatus::AlreadyExists)return false;
+    std::error_code ec;
+    if(fs::symlink_status(path,ec).type()==fs::file_type::not_found){
+        const auto saved=AtomicCreateTextFile(path,expected.dump(),error);
+        if(saved==AtomicTextWriteStatus::Published)return true;
+        if(saved!=AtomicTextWriteStatus::AlreadyExists)return false;
+    }
     AttemptRequest previous;
     if(!ReadIntent(root,path,owner,previous,error))return false;
     if(IntentJson(root,owner,previous)!=expected)return Fail(error,"Previous attempt requires reconciliation.");

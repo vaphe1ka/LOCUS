@@ -1,6 +1,7 @@
 #include "app/publication_outbox.h"
 #include "app/atomic_move.h"
 #include "app/atomic_text_file.h"
+#include "app/exclusive_file_lock.h"
 #include "app/path_containment.h"
 #include "core/strict_json.h"
 #include "core/utf8.h"
@@ -33,41 +34,8 @@ bool Directory(const fs::path& path){
     std::error_code ec;fs::create_directory(path,ec);
     return !ec&&Plain(path,fs::file_type::directory);
 }
-// Independent of the login credential lease: an export may finish after
-// logout. Serialize disk mutations even across desktop processes.
-class QueueLock {
-public:
-    QueueLock()=default;
-    QueueLock(const QueueLock&)=delete;
-    ~QueueLock(){
-#ifdef _WIN32
-        if(handle_!=INVALID_HANDLE_VALUE)CloseHandle(handle_);
-#else
-        if(fd_>=0)::close(fd_);
-#endif
-    }
-    bool Open(const fs::path& path){
-#ifdef _WIN32
-        handle_=CreateFileW(path.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,
-            FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
-        BY_HANDLE_FILE_INFORMATION info{};
-        return handle_!=INVALID_HANDLE_VALUE&&GetFileInformationByHandle(handle_,&info)&&
-            !(info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY));
-#else
-        fd_=::open(path.c_str(),O_CREAT|O_RDWR|O_NOFOLLOW|O_CLOEXEC,0600);
-        struct stat info{};
-        return fd_>=0&&::fstat(fd_,&info)==0&&S_ISREG(info.st_mode)&&::flock(fd_,LOCK_EX|LOCK_NB)==0;
-#endif
-    }
-private:
-#ifdef _WIN32
-    HANDLE handle_=INVALID_HANDLE_VALUE;
-#else
-    int fd_=-1;
-#endif
-};
 bool Scope(const fs::path& data,std::string_view origin,std::string_view owner,
-    fs::path& queue,std::string& originKey,QueueLock& lock,std::string& error){
+    fs::path& queue,std::string& originKey,ExclusiveFileLock& lock,std::string& error){
     if(!PackagePath(owner))return Fail(error,"Invalid publication owner.");
     const auto root=StoreForOrigin(data,origin);
     if(!root)return Fail(error,"Publication origin store unavailable.");
@@ -187,7 +155,7 @@ bool FlushArchive(const fs::path& path){
 }
 bool LoadPublication(const fs::path& data,std::string_view origin,std::string_view owner,
     std::optional<PendingPublication>& result,std::string& error){
-    fs::path queue;std::string key;QueueLock lock;
+    fs::path queue;std::string key;ExclusiveFileLock lock;
     if(!Scope(data,origin,owner,queue,key,lock,error)||!Cleanup(queue,error))return false;
     if(Missing(queue/"pending")){result.reset();error.clear();return true;}
     PendingPublication p;
@@ -198,7 +166,7 @@ bool StagePublication(const fs::path& data,std::string_view origin,const Publica
     std::string_view requestId,const PublicationExporter& exportArchive,PendingPublication& result,std::string& error){
     if(!ValidDraft(draft)||!PublicationPath(requestId)||!exportArchive)
         return Fail(error,"Invalid publication draft.");
-    fs::path queue;std::string key;QueueLock lock;
+    fs::path queue;std::string key;ExclusiveFileLock lock;
     if(!Scope(data,origin,draft.playerId,queue,key,lock,error)||!Cleanup(queue,error))return false;
     if(!Missing(queue/"pending"))return Fail(error,"A publication is already pending for this account.");
     const auto stage=queue/"staging";
@@ -222,7 +190,7 @@ bool StagePublication(const fs::path& data,std::string_view origin,const Publica
 }
 bool SetPublicationPaused(const fs::path& data,std::string_view origin,const PendingPublication& expected,
     bool paused,std::string& error){
-    fs::path queue;std::string key;QueueLock lock;PendingPublication found;
+    fs::path queue;std::string key;ExclusiveFileLock lock;PendingPublication found;
     if(!Scope(data,origin,expected.draft.playerId,queue,key,lock,error)||
         !Read(queue/"pending",key,expected.draft.playerId,found,false,error))return false;
     if(!Same(found,expected))return Fail(error,"Pending publication changed.");
@@ -239,7 +207,7 @@ bool RetirePublication(const fs::path& data,std::string_view origin,const Pendin
     const PublicationReceipt& receipt,std::string& error){
     if(!ValidPublicationReceipt(receipt,expected.request)||!PublicationTerminal(receipt.state))
         return Fail(error,"Publication is not terminal.");
-    fs::path queue;std::string key;QueueLock lock;PendingPublication found;
+    fs::path queue;std::string key;ExclusiveFileLock lock;PendingPublication found;
     if(!Scope(data,origin,expected.draft.playerId,queue,key,lock,error)||
         !Cleanup(queue,error)||!Read(queue/"pending",key,expected.draft.playerId,found,false,error))return false;
     if(!Same(found,expected))return Fail(error,"Pending publication changed.");
