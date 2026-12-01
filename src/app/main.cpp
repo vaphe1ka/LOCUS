@@ -413,6 +413,9 @@ int main(int argc, char** argv) try {
         locus::app::ChooseLocalMusicFile, MonotonicSeconds
     };
 
+#ifdef _WIN32
+    double directionQueueThrough=locus::app::NativeDirectionQueueTime();
+#endif
     while (state.running) {
         if (auto outcome=resultWriter.Poll()) {
             if (outcome->saved) {
@@ -546,6 +549,7 @@ int main(int argc, char** argv) try {
             !state.levelExitConfirmation) {
             nativeDirectionInput.DrainInto(input.directionEvents);
             input.exactDirectionEvents = true;
+            input.directionEventsThrough=directionQueueThrough;
         } else {
             nativeDirectionInput.DiscardPending();
         }
@@ -1218,6 +1222,11 @@ int main(int argc, char** argv) try {
             if (hidePointer) HideCursor();
             else ShowCursor();
         }
+#ifdef _WIN32
+        // RenderFrame ends in raylib's native message pump. Sample BEFORE
+        // it, never after: input arriving after the pump remains queued.
+        directionQueueThrough=locus::app::NativeDirectionQueueTime();
+#endif
         RenderFrame(state, debugScreens, uiFont.value,
                     gameplay, ribbonWorkspace, localSong, editor, editorUi, editorClock,
                     editorSetView,comparisonFrame,musicError,renderNow,

@@ -186,6 +186,12 @@ void GameSession::Update(bool customChart, double now, const ArrowInput& arrows)
     // *current* cursor; projecting from this sample preserves inter-key
     // spacing even if a decoder only exposes buffer-stepped positions.
     const double playbackRate = customChart ? local_.Speed() : demo_.Speed();
+    // Only expire notes through the time for which the native queue has
+    // actually been drained. UI work and render stalls after that boundary
+    // must not commit a Miss before a queued physical press can be delivered.
+    const double expiryAt=arrows.precise && arrows.completeThrough &&
+        std::isfinite(*arrows.completeThrough)
+        ? std::min(now,*arrows.completeThrough) : now;
     const SampledSongTime inputSongTime{
         now, customChart ? local_.AudioSeconds(now) : demo_.SongSeconds(now),
         playbackRate
@@ -234,7 +240,7 @@ void GameSession::Update(bool customChart, double now, const ArrowInput& arrows)
             if (judge_.Failed()) return;
             const double timestamp = audioEndedAt_ >= 0.0
                 ? audioEndSongSeconds_ +
-                    std::max(0.0, capturedAt - audioEndedAt_) * playbackRate
+                    (capturedAt - audioEndedAt_) * playbackRate
                 : inputSongTime.At(capturedAt);
             const auto judgement = judge_.PressHeading(
                 direction, CalibratedTime(timestamp, playbackRate));
@@ -267,17 +273,20 @@ void GameSession::Update(bool customChart, double now, const ArrowInput& arrows)
         const bool finished = customChart ? local_.Finished() : demo_.Finished();
         if (finished) {
             if (audioEndedAt_ < 0.0) {
-                audioEndedAt_ = now;
-                audioEndSongSeconds_ = songTime;
+                // A long frame can cross EOF by an appreciable amount.
+                // Where the source clock exposes overshoot, retain it rather
+                // than pretending audio ended at the frame boundary.
+                const double overshoot=playing && !paused
+                    ? std::max(0.0,inputSongTime.songSeconds-songTime) : 0.0;
+                audioEndedAt_=now-overshoot/playbackRate;
+                audioEndSongSeconds_=songTime;
             }
             judge_.Advance(CalibratedTime(
-                audioEndSongSeconds_ +
-                std::max(0.0, now - audioEndedAt_) *
-                    (customChart ? local_.Speed() : demo_.Speed()),
-                customChart ? local_.Speed() : demo_.Speed()));
+                audioEndSongSeconds_+(expiryAt-audioEndedAt_)*playbackRate,
+                playbackRate));
         } else {
-            judge_.Advance(CalibratedTime(
-                songTime, customChart ? local_.Speed() : demo_.Speed()));
+            const SampledSongTime expiryClock{now,songTime,playbackRate};
+            judge_.Advance(CalibratedTime(expiryClock.At(expiryAt),playbackRate));
         }
     }
 }

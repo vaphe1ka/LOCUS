@@ -52,6 +52,8 @@ struct FrameInput {
     // raylib key snapshots serve as fallback on other platforms.
     DirectionKeyBatch directionEvents;
     bool exactDirectionEvents = false;
+    // Conservative native queue watermark from before the last event pump.
+    std::optional<double> directionEventsThrough;
     locus::app::EditorControls editor;
     int spectatorSeekStep=0;
     bool spectatorTimelinePressed=false, spectatorPointerDown=false;

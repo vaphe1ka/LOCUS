@@ -104,6 +104,9 @@ void BindNativeDirectionEvents(DirectionInputEvents* sink,
     monoAnchorSeconds = monotonicNow;
     if (active) active->Reset();
 }
+double NativeDirectionQueueTime() noexcept {
+    return MonotonicMessageTime(static_cast<std::uint32_t>(GetTickCount64()));
+}
 void CaptureNativeDirectionMessage(unsigned message, std::uintptr_t wparam,
                                    std::intptr_t lparam,
                                    std::uint32_t queuedMs) noexcept {
@@ -128,6 +131,7 @@ void CaptureNativeDirectionMessage(unsigned message, std::uintptr_t wparam,
 #else
 namespace locus::app {
 void BindNativeDirectionEvents(DirectionInputEvents*, double) noexcept {}
+double NativeDirectionQueueTime() noexcept { return 0.0; }
 void CaptureNativeDirectionMessage(unsigned, std::uintptr_t, std::intptr_t,
                                    std::uint32_t) noexcept {}
 } // namespace locus::app

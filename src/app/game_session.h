@@ -28,6 +28,7 @@ struct ArrowInput {
     std::array<bool, 4> held{};
     const DirectionKeyBatch* events = nullptr;
     bool precise = false;
+    std::optional<double> completeThrough;
 };
 
 // Coordinates the actual Play session, not the UI screens. Non-owning refs:

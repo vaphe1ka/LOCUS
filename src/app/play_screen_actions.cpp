@@ -70,6 +70,7 @@ void PlayScreenActions::Update(const FrameInput& input, double now) {
     ArrowInput arrows{input.arrowPressed, input.arrowCapturedAt, input.arrowHeld};
     arrows.events = &input.directionEvents;
     arrows.precise = input.exactDirectionEvents;
+    arrows.completeThrough=input.directionEventsThrough;
     // Modal, retry and pause consume all coincident keys.
     if (input.pausePressed || input.restartPressed ||
         input.leaveRequested || input.homePressed || input.requestedScreen) {

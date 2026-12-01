@@ -368,6 +368,49 @@ int main() {
                 skipJudge.Counts().Resolved() == 0,
                 "first physical input skips intro without scoring the note");
 
+    // A native press queued during a long UI/frame update must not be
+    // expired using the later update time before the next pump delivers it.
+    core::Chart queuedChart;
+    queuedChart.bpm=120.0;
+    queuedChart.turns={{2,core::Heading::Up,1000}};
+    core::TurnJudge queuedJudge(queuedChart);
+    app::GameSession queuedSession(queuedChart,queuedJudge,unusedDemo,play);
+    play.Configure(120.0,0.0,{{0,120.0}},1);
+    play.StartAtAudioSeconds(0.0,700.0);
+    app::DirectionKeyBatch queuedEdges;
+    app::ArrowInput queuedInput;
+    queuedInput.precise=true;
+    queuedInput.events=&queuedEdges;
+    queuedInput.completeThrough=701.10;
+    queuedSession.Update(true,701.25,queuedInput);
+    ok &= Check(queuedJudge.Counts().Resolved()==0,
+                "expiry cannot run ahead of drained native events");
+    queuedEdges.size=1;
+    queuedEdges.events[0]={core::Heading::Up,true,701.15,0};
+    queuedInput.completeThrough=701.25;
+    queuedSession.Update(true,701.30,queuedInput);
+    ok &= Check(queuedJudge.Counts().bad==1 && queuedJudge.Counts().miss==0,
+                "queued late press survives a frame beyond its judgement window");
+
+    // EOF can be crossed between event pumps too. Preserve the observed
+    // clock overshoot and score queued inputs on either side of audio end.
+    core::TurnJudge queuedTailJudge(tailChart);
+    app::GameSession queuedTail(tailChart,queuedTailJudge,unusedDemo,play);
+    play.Configure(120.0,0.0,{{0,120.0}},1);
+    play.StartAtAudioSeconds(3.5,800.0);
+    queuedEdges.Clear();
+    queuedInput.completeThrough=800.45;
+    queuedTail.Update(true,800.75,queuedInput);
+    ok &= Check(play.Finished() && queuedTailJudge.Counts().Resolved()==0,
+                "long EOF frame preserves late input window through queue watermark");
+    queuedEdges.size=1;
+    queuedEdges.events[0]={core::Heading::Up,true,800.55,0};
+    queuedInput.completeThrough=800.75;
+    queuedTail.Update(true,800.80,queuedInput);
+    ok &= Check(queuedTailJudge.Counts().good==1 &&
+                Close(queuedTailJudge.Statistics().meanErrorMs,100.0,1e-4),
+                "queued EOF hit preserves its true signed timing error");
+
     MissingOutput missingDevice;
     app::LocalMusic missing(missingDevice);
     ok &= Check(!missing.LoadFromFile(file.wav.wstring()) &&
