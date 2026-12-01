@@ -246,16 +246,24 @@ bool TestNativeEditorVirtualLists() {
         } else ok &= Check(false,"song time is editable input");
         ui.tab=EditorTab::Route;
         sync();
-        auto* playLabel=document->GetElementById("editor-play-label");
+        auto* play=document->GetElementById("editor-preview-play");
+        auto* triangle=document->GetElementById("editor-play-symbol");
+        auto* pause=document->GetElementById("editor-pause-symbol");
         auto* metronome=document->GetElementById("editor-metronome");
-        ok &= Check(playLabel && playLabel->GetInnerRML()==u8"\u25B6" &&
+        ok &= Check(play && triangle && pause && !play->IsClassSet("preview-running") &&
+                    triangle->GetDisplay()!=Rml::Style::Display::None &&
+                    pause->GetDisplay()==Rml::Style::Display::None &&
                     metronome && metronome->GetChild(0) &&
                     metronome->GetChild(0)->GetInnerRML()==u8"\u2669",
-                    "transport uses text symbols rather than image assets");
+                    "transport uses geometric play symbol and metronome text");
         presenter.Sync(ui,"Draft",false,1,true,0,nullptr,nullptr,&view);
         context->Update();
-        ok &= Check(playLabel && playLabel->GetInnerRML()==u8"\u2016",
-                    "running transport uses supported pause glyph");
+        ok &= Check(play && triangle && pause && play->IsClassSet("preview-running") &&
+                    triangle->GetDisplay()==Rml::Style::Display::None &&
+                    pause->GetDisplay()!=Rml::Style::Display::None &&
+                    document->GetElementById("editor-pause-left") &&
+                    document->GetElementById("editor-pause-right"),
+                    "running transport shows geometric pause bars");
         sync();
         auto* wave=document->GetElementById("editor-waveform");
         auto* waveLabel=document->GetElementById("editor-waveform-label");
