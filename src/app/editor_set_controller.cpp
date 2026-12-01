@@ -314,11 +314,126 @@ bool EditorSetController::StartMutation(int index,SetWrite write,std::string suc
     return false;
 }
 
+bool EditorSetController::StartStructuralMutation(const EditorSetRequest& request,int songIndex) {
+    if (MutationBusy() || ImportBusy() || ctx_.files.Busy() || pending_) return false;
+    try {
+        auto snapshot=ctx_.library.SnapshotSet(songIndex);
+        if (request.action!=EditorSetAction::Restore &&
+            (snapshot.Songs().size()!=1 || !snapshot.Songs().front().managed)) {
+            Notice("SONG SET NO LONGER EXISTS",true);
+            return false;
+        }
+        ctx_.library.MarkDiskMutation();
+        mutationRevision_=ctx_.library.Revision();
+        mutationEpoch_=ctx_.library.DiskMutationEpoch();
+        mutationReadOnly_=false;
+        mutationTempo_.reset();
+        mutationHistory_.reset();
+        mutation_=std::async(std::launch::async,[snapshot=std::move(snapshot),request]() mutable {
+            MutationOutcome result{std::move(snapshot)};
+            result.structural=request;
+            auto& library=result.snapshot;
+            try {
+                switch (request.action) {
+                    case EditorSetAction::Duplicate:
+                        result.committed=library.DuplicateDifficultyOnDisk(request.chart,result.created,result.error);
+                        break;
+                    case EditorSetAction::DeleteDifficulty:
+                        result.committed=library.TrashDifficultyOnDisk(request.chart,result.error);
+                        break;
+                    case EditorSetAction::DeleteSongSet:
+                        result.committed=library.TrashSongSetOnDisk(request.folder,result.error);
+                        break;
+                    case EditorSetAction::Restore:
+                        result.committed=library.RestoreLastDeletedOnDisk(result.error);
+                        break;
+                    default: result.error="Invalid structural operation.";return result;
+                }
+                if (!result.committed) return result;
+                // Start with the derived persistent cache, not a full copy
+                // of the UI catalog or a one-set index missing other sets.
+                SongLibrary scanned(library.Root());
+                std::string notice;
+                if (!scanned.Refresh(notice,nullptr,true)) {
+                    result.error="OPERATION COMMITTED; LIBRARY RESCAN FAILED: "+notice;
+                    return result;
+                }
+                result.catalogReady=true;
+                if (request.action==EditorSetAction::Duplicate) {
+                    int s=-1,c=-1;
+                    if (!scanned.FindChart(result.created.file,s,c) ||
+                        scanned.Songs()[s].charts[c].metadata.difficultyId!=result.created.difficultyId ||
+                        scanned.Songs()[s].charts[c].indexedContentFingerprint!=result.created.fingerprint)
+                        result.error="COPY CREATED; ITS GENERATION CHANGED BEFORE INDEXING";
+                }
+                result.snapshot=std::move(scanned);
+            } catch (const std::exception& e) { result.error=e.what(); }
+            catch (...) { result.error="Unexpected library operation failure."; }
+            return result;
+        });
+        Notice("UPDATING SONG LIBRARY...");
+        return true;
+    } catch (const std::exception& e) { Notice(e.what(),true); }
+    return false;
+}
+
+bool EditorSetController::FinishStructuralMutation(MutationOutcome result) {
+    const auto request=std::move(*result.structural);
+    const bool current=ctx_.library.Revision()==mutationRevision_ &&
+        ctx_.library.DiskMutationEpoch()==mutationEpoch_;
+    const auto bookmark=CaptureLibrarySelection(ctx_.library,ctx_.libraryUi);
+    ctx_.library.MarkDiskMutation();
+    if (!result.committed) {
+        Notice(result.error.empty()?"LIBRARY OPERATION FAILED":result.error,true);
+        return false;
+    }
+    const bool adopted=current && result.catalogReady &&
+        ctx_.library.PublishScannedIndex(std::move(result.snapshot));
+    if (adopted)
+        RestoreLibrarySelection(ctx_.library,ctx_.libraryUi,bookmark,ctx_.libraryUi.notice,ctx_.menuStatus);
+    std::string error;
+    if (request.action==EditorSetAction::DeleteSongSet) {
+        ctx_.files.NewDraft();
+    } else if (request.action==EditorSetAction::DeleteDifficulty) {
+        const bool active=request.chart==fs::path(ctx_.chartPath);
+        ctx_.files.ForgetChart(request.chart);
+        ctx_.ui.setSelectedId.clear();
+        if (active) {
+            // The deleted document must not be offered as a writable
+            // draft, even if the post-commit scan/open fails or is cancelled.
+            ctx_.files.NewDraft();
+            if (adopted) {
+                const auto* set=FindSet(ctx_.library,request.folder);
+                if (set && !set->charts.empty() &&
+                    !ctx_.files.RequestOpenFromLibrary(set->charts.front().file.wstring(),EditorTab::Set,error))
+                    result.error="DELETED; OPEN FAILED: "+error;
+            }
+        }
+    } else if (request.action==EditorSetAction::Duplicate && adopted && result.error.empty()) {
+        if (!ctx_.files.RequestOpenFromLibrary(result.created.file.wstring(),EditorTab::Set,error))
+            result.error="COPY CREATED; OPEN FAILED: "+error;
+    }
+    if (!adopted) {
+        Notice(result.error.empty()?"OPERATION COMMITTED; RESCANNING LIBRARY":result.error,true);
+        return true;
+    }
+    if (!result.error.empty()) { Notice(result.error,true);return false; }
+    switch (request.action) {
+        case EditorSetAction::Duplicate: Notice("DIFFICULTY COPIED");break;
+        case EditorSetAction::DeleteDifficulty: Notice("DIFFICULTY MOVED TO TRASH - RESTORE LAST TO UNDO");break;
+        case EditorSetAction::DeleteSongSet: Notice("SONG SET MOVED TO TRASH - RESTORE LAST TO UNDO");break;
+        case EditorSetAction::Restore: Notice("LAST DELETED ITEM RESTORED");break;
+        default: break;
+    }
+    return false;
+}
+
 bool EditorSetController::PollMutation() {
     if (!MutationBusy() ||
         mutation_.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return false;
     try {
         auto result=mutation_.get();
+        if (result.structural) return FinishStructuralMutation(std::move(result));
         if (mutationReadOnly_) {
             Notice(result.committed?mutationSuccess_:result.error.empty()?"EXPORT FAILED":result.error,
                 !result.committed);
@@ -681,55 +796,12 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
             Notice("PREPARING NEW DIFFICULTY");
             return true;
         }
-        case EditorSetAction::Duplicate: {
-            fs::path copied;
-            if (!ctx_.library.DuplicateDifficulty(request.chart, copied, error)) break;
-            if (!ctx_.files.OpenFromLibrary(copied.wstring(), error)) {
-                Notice("COPY CREATED; OPEN FAILED: " + error, true);
-                return false;
-            }
-            ctx_.ui.tab=EditorTab::Set;
-            ctx_.ui.setSelectedId.clear();
-            ctx_.ui.setupDraftSelected=false;
-            Notice("DIFFICULTY COPIED AND OPENED");
-            return true;
-        }
-        case EditorSetAction::DeleteDifficulty: {
-            const bool active = request.chart == fs::path(ctx_.chartPath);
-            if (!ctx_.library.TrashDifficulty(request.chart, error)) break;
-            ctx_.files.ForgetChart(request.chart);
-            if (active) {
-                const auto* updated = FindSet(ctx_.library, folder);
-                if (updated && !updated->charts.empty()) {
-                    const auto candidate = updated->charts.front().file;
-                    if (!ctx_.files.OpenFromLibrary(candidate.wstring(), error)) {
-                        // The deleted file cannot remain the active draft.
-                        ctx_.files.NewDraft();
-                        ctx_.ui.tab = EditorTab::Set;
-                        Notice("DELETED; REOPEN NEXT DIFFICULTY: " + error, true);
-                        return false;
-                    }
-                    ctx_.ui.tab = EditorTab::Set;
-                } else {
-                    ctx_.files.NewDraft();
-                    ctx_.ui.tab = EditorTab::Set;
-                }
-            }
-            ctx_.ui.setSelectedId.clear();
-            Notice("DIFFICULTY MOVED TO TRASH - RESTORE LAST TO UNDO");
-            return true;
-        }
-        case EditorSetAction::DeleteSongSet: {
-            if (!ctx_.library.TrashSongSet(folder, error)) break;
-            ctx_.files.NewDraft();
-            ctx_.ui.tab = EditorTab::Set;
-            Notice("SONG SET MOVED TO TRASH - RESTORE LAST TO UNDO");
-            return true;
-        }
+        case EditorSetAction::Duplicate:
+        case EditorSetAction::DeleteDifficulty:
+        case EditorSetAction::DeleteSongSet:
         case EditorSetAction::Restore: {
-            if (!ctx_.library.RestoreLastDeleted(error)) break;
-            Notice("LAST DELETED ITEM RESTORED");
-            return true;
+            const auto& all=ctx_.library.Songs();
+            return StartStructuralMutation(request,song?static_cast<int>(song-all.data()):-1);
         }
         case EditorSetAction::Publish: {
             if (!song || !publishAction_) {error="Online publication unavailable.";break;}

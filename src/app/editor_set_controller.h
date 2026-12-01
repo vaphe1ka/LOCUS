@@ -104,7 +104,12 @@ private:
         SongLibrary snapshot;
         std::string error;
         bool committed=false;
+        std::optional<EditorSetRequest> structural;
+        CreatedDifficulty created;
+        bool catalogReady=false;
     };
+    bool StartStructuralMutation(const EditorSetRequest& request,int songIndex);
+    bool FinishStructuralMutation(MutationOutcome result);
     using SetWrite=std::function<bool(SongLibrary&,std::string&)>;
     bool StartMutation(int index,SetWrite write,std::string success,bool readOnly=false);
     bool mutationReadOnly_=false;

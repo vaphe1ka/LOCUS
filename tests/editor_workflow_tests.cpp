@@ -1009,5 +1009,46 @@ int main() {
     editorNavigation.Handle(closeImport,app::ConfirmationChoice::None);
     ok &= Check(closeImport.closeRequested && !editorNavigation.HasPrompt(),
                 "OS close retires unstarted import before global quit");
+    // Structural SET commands use a single disk job and only publish
+    // through the owner. Delete/restore must preserve independent IDs.
+    {
+        const auto awaitStructural=[&] {
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(15);
+            while ((sets.MutationBusy() || files.Busy()) &&
+                    std::chrono::steady_clock::now()<deadline) {
+                sets.PollMutation();
+                files.PollOpen();
+                files.PollSave();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return !sets.MutationBusy() && !files.Busy();
+        };
+        editorUi.tab=app::EditorTab::Set;
+        const auto originalPath=chartPath;
+        const auto originalId=editor.Data().difficultyId;
+        const auto initialCount=library.ChartCount();
+        editorUi.setSelectedId=originalId;
+        sets.Request(app::EditorSetAction::Duplicate);
+        if (sets.HasPending()) sets.Confirm(true,false);
+        ok &= Check(sets.MutationBusy() && library.ChartCount()==initialCount &&
+            chartPath==originalPath,"copy does not publish on requesting frame");
+        ok &= Check(awaitStructural() && library.ChartCount()==initialCount+1 &&
+            editor.Data().difficultyId!=originalId && chartPath!=originalPath,
+            "copy publishes independent difficulty and asynchronously opens it");
+        const auto copiedPath=fs::path(chartPath);
+        const auto copiedId=editor.Data().difficultyId;
+        editorUi.setSelectedId=copiedId;
+        sets.Request(app::EditorSetAction::DeleteDifficulty);
+        sets.Confirm(true,false);
+        ok &= Check(sets.MutationBusy() && library.ChartCount()==initialCount+1 &&
+            chartPath==copiedPath.wstring(),"delete starts without discarding live document");
+        ok &= Check(awaitStructural() && !fs::exists(copiedPath) &&
+            library.ChartCount()==initialCount && chartPath!=copiedPath.wstring(),
+            "committed deletion retires deleted draft");
+        sets.Request(app::EditorSetAction::Restore);
+        ok &= Check(sets.MutationBusy() && awaitStructural() &&
+            fs::exists(copiedPath) && library.ChartCount()==initialCount+1,
+            "restore publishes on worker completion");
+    }
     return ok ? 0 : 1;
 }
