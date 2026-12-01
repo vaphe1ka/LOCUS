@@ -83,7 +83,7 @@ enum class EditorTab { Route, Set };
 enum class EditorSetAction {
     None, Open, NewDifficulty, Duplicate, Import, Export,
     DeleteDifficulty, DeleteSongSet, Restore,
-    AttachBackground, RemoveBackground, SetPreviewExact, OpenFolder, Publish, ImportTaiko
+    AttachBackground, RemoveBackground, SetPreviewExact, OpenFolder, Publish, ImportTaiko, WithdrawOnline, RestoreOnline
 };
 struct EditorComparisonOption {
     std::filesystem::path file;
@@ -121,7 +121,8 @@ struct EditorSetView {
     // even if the difficulty's content fingerprint is unchanged.
     std::uint64_t catalogRevision = 0;
     std::string publicationStatus,publicationButton="PUBLISH",publicationIdentity;
-    bool publicationEnabled=false,publicationQueueAction=false;
+    bool publicationEnabled=false,publicationQueueAction=false,visibilityEnabled=false;
+    std::string visibilityButton="WITHDRAW ONLINE";
 };
 enum class EditorSetField { None, Title, Artist, Mapper, Tags };
 

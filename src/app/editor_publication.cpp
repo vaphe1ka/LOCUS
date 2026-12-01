@@ -95,7 +95,10 @@ void EditorPublication::Click(account::SessionManager* account,const fs::path& r
     const auto id=net::GenerateRequestId();
     if(!id){status_="CANNOT CREATE PUBLICATION ID";return;}
     online::PublicationDraft draft{owner_,setId,title,{},{}};
-    if(current.entry){draft.setId=current.entry->setId;draft.basePublicationId=current.entry->publicationId;}
+    if(current.entry){
+        if(current.entry->visibility!="published"){status_="RESTORE ONLINE SET BEFORE UPDATING";return;}
+        draft.setId=current.entry->setId;draft.basePublicationId=current.entry->publicationId;
+    }
     try{
         work_=std::async(std::launch::async,[data=data_,origin=origin_,root,folder,draft,id=*id]{
             Outcome out;out.owner=draft.playerId;out.kind=Work::Stage;
@@ -114,35 +117,45 @@ void EditorPublication::Click(account::SessionManager* account,const fs::path& r
     (void)root;(void)folder;(void)setId;(void)title;
 #endif
 }
+bool EditorPublication::ChangeVisibility(account::SessionManager* account,std::uint64_t revision,bool withdraw){
+    if(!account||pending_||work_.valid()||!loaded_||!visibilityEnabled_||revision!=visibilityRevision_)return false;
+    if(!account->BeginSetVisibility(revision,withdraw))return false;
+    identityPending_=true;visibilityChanging_=true;visibilityEnabled_=false;enabled_=false;
+    identityStatus_=withdraw?"WITHDRAWING ONLINE SET":"RESTORING ONLINE SET";
+    return true;
+}
 void EditorPublication::ObserveSet(account::SessionManager* account,std::string_view id) {
+    visibilityEnabled_=false;visibilityRevision_=0;
     if(!account||id.empty()){
         if(account&&!identityTarget_.empty())account->CancelOwnerSet();
         identityOwner_.clear();identityTarget_.clear();identityStatus_.clear();
-        identityPending_=false;identityNext_={};return;
+        identityPending_=false;visibilityChanging_=false;identityNext_={};return;
     }
     const auto session=account->Snapshot();
     const auto owner=session.player?session.player->id:std::string{};
     if(owner!=identityOwner_||id!=identityTarget_){
-        account->CancelOwnerSet();
-        identityOwner_=owner;identityTarget_=std::string(id);
-        identityPending_=false;identityNext_={};identityStatus_.clear();
+        account->CancelOwnerSet();identityOwner_=owner;identityTarget_=std::string(id);
+        identityPending_=false;visibilityChanging_=false;identityNext_={};identityStatus_.clear();
     }
     if(!SignedIn(session))return;
     if(identityPending_){
         const auto view=account->OwnerSetSnapshot();
         if(view.playerId!=owner||view.authoringId!=id){
-            identityPending_=false;identityNext_={};return;
+            identityPending_=false;visibilityChanging_=false;identityNext_={};return;
         }
         if(view.phase==Phase::Queued||view.phase==Phase::Running)return;
         identityPending_=false;
         if(view.phase==Phase::Succeeded){
-            identityStatus_=view.entry?"ONLINE SET "+view.entry->setId.substr(0,8)+" / PUB "+view.entry->publicationId.substr(0,8):
+            identityStatus_=view.entry?(view.entry->visibility=="published"?"ONLINE SET ":
+                view.entry->visibility=="withdrawn"?"WITHDRAWN SET ":"HELD SET ")+view.entry->setId.substr(0,8)+" / PUB "+view.entry->publicationId.substr(0,8):
                 "NO CURRENT ONLINE PUBLICATION";
             identityNext_=Clock::now()+30s;
         }else{
-            identityStatus_="ONLINE PUBLICATION IDENTITY UNAVAILABLE";
-            identityNext_=Clock::now()+15s;
+            identityStatus_=visibilityChanging_?"VISIBILITY CHANGE UNCONFIRMED - CHECKING SERVER":
+                "ONLINE PUBLICATION IDENTITY UNAVAILABLE";
+            identityNext_=Clock::now()+(visibilityChanging_?1s:15s);
         }
+        visibilityChanging_=false;
     }
     if(!identityPending_&&Clock::now()>=identityNext_){
         identityNext_=Clock::now()+1s;
@@ -150,6 +163,13 @@ void EditorPublication::ObserveSet(account::SessionManager* account,std::string_
             identityPending_=true;
             if(identityStatus_.empty())identityStatus_="CHECKING ONLINE PUBLICATION";
         }
+    }
+    const auto view=account->OwnerSetSnapshot();
+    if(!identityPending_&&view.phase==Phase::Succeeded&&view.playerId==owner&&view.authoringId==id&&view.entry){
+        visibilityButton_=view.entry->visibility=="withdrawn"?"RESTORE ONLINE":"WITHDRAW ONLINE";
+        visibilityRevision_=view.revision;
+        visibilityEnabled_=loaded_&&!pending_&&!work_.valid()&&
+            (view.entry->visibility=="published"||view.entry->visibility=="withdrawn");
     }
 }
 void EditorPublication::Tick(account::SessionManager* account) {
@@ -194,8 +214,9 @@ void EditorPublication::Tick(account::SessionManager* account) {
     if(!pending_){
         const auto identity=account->OwnerSetSnapshot();
         enabled_=!identityTarget_.empty()&&identity.phase==Phase::Succeeded&&
-            identity.authoringId==identityTarget_&&identity.playerId==owner_;
-        button_="PUBLISH";return;
+            identity.authoringId==identityTarget_&&identity.playerId==owner_&&
+            (!identity.entry||identity.entry->visibility=="published");
+        button_=identity.entry&&identity.entry->visibility=="published"?"UPDATE ONLINE":"PUBLISH";return;
     }
     const auto title=pending_->draft.title+" / ";
     const auto view=account->PublicationSnapshot();

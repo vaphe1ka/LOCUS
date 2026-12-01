@@ -59,6 +59,7 @@
         <button id="editor-publish" data-action="set-publish" disabled="disabled"><span id="editor-publish-label" class="button-label">PUBLISH</span></button>
         <button data-action="set-folder"><span class="button-label">OPEN FOLDER</span></button>
         <button data-action="set-restore"><span class="button-label">RESTORE</span></button></div>
+      <div class="editor-actions"><button id="editor-visibility" data-action="set-withdraw-online" disabled="disabled"><span id="editor-visibility-label" class="button-label">WITHDRAW ONLINE</span></button></div>
       <div id="editor-publication-status" class="editor-setup-caption"></div>
       <div id="editor-publication-identity" class="editor-setup-caption"></div>
     </div>

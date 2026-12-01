@@ -60,7 +60,15 @@ inline ConfirmationView EditorConfirmationView(const EditorSetRequest* set,
     }
     view.canSave = !set || set->discardsDraft;
     view.approveLabel = view.canSave ? "Y / DISCARD" : "Y / CONFIRM";
-    if (set && set->action == EditorSetAction::DeleteSongSet) {
+    if(set && set->action==EditorSetAction::WithdrawOnline){
+        view.heading="WITHDRAW ONLINE SET?";
+        view.message="All published versions become unavailable. Current ranked status is removed; local files and historical scores are kept.";
+        view.approveLabel="Y / WITHDRAW";
+    }else if(set && set->action==EditorSetAction::RestoreOnline){
+        view.heading="RESTORE ONLINE SET?";
+        view.message="Restore online access without restoring ranked status. Local files are unchanged.";
+        view.approveLabel="Y / RESTORE";
+    }else if (set && set->action == EditorSetAction::DeleteSongSet) {
         view.heading = "DELETE ENTIRE SONG SET?";
         view.message = "Song, audio and all charts go to recoverable trash.";
         if (view.canSave) view.message += " Unsaved edits will be lost unless saved first.";

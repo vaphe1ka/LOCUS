@@ -395,6 +395,9 @@ int main(int argc, char** argv) try {
     editorSet.SetPublishAction([&](const auto& folder,const auto& id,const auto& title){
         editorPublication.Click(onlineAccount.get(),library.Root(),folder,id,title);
     });
+    editorSet.SetVisibilityAction([&](std::uint64_t revision,bool withdraw){
+        return editorPublication.ChangeVisibility(onlineAccount.get(),revision,withdraw);
+    });
     locus::app::RunKey playedRunKey;
     std::string playedGameplayRevision;
     std::string playedSongTitle = "BUILT-IN DEMO";
@@ -510,7 +513,8 @@ int main(int argc, char** argv) try {
             editorPublication.ObserveSet(onlineAccount.get(),set.managed?std::string_view(set.id):std::string_view{});
         }else editorPublication.ObserveSet(onlineAccount.get(),{});
         editorPublication.Tick(onlineAccount.get());
-        if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled(),editorPublication.IdentityStatus(),editorPublication.QueueAction());
+        if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled(),editorPublication.IdentityStatus(),editorPublication.QueueAction(),
+            editorPublication.VisibilityButton(),editorPublication.VisibilityEnabled(),editorPublication.VisibilityRevision());
         if (state.screen==Screen::Home || state.screen==Screen::Profile || state.screen==Screen::SongSelect)
             playerSummary.Update(homeUi.profile);
         if (libraryUi.bestRanks!=homeUi.profile.snapshot.bestRanks)

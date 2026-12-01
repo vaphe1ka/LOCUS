@@ -67,7 +67,9 @@ bool ParseSongPreviewMs(std::string_view input, int& value) noexcept {
 bool EditorSetNeedsConfirmation(const EditorSetRequest& request) noexcept {
     return request.discardsDraft ||
            request.action == EditorSetAction::DeleteDifficulty ||
-           request.action == EditorSetAction::DeleteSongSet;
+           request.action == EditorSetAction::DeleteSongSet ||
+           request.action == EditorSetAction::WithdrawOnline ||
+           request.action == EditorSetAction::RestoreOnline;
 }
 
 const EditorSetView& EditorSetController::FrameView() const {
@@ -98,6 +100,8 @@ const EditorSetView& EditorSetController::FrameView() const {
     cache.view.publicationButton=publicationButton_;
     cache.view.publicationEnabled=publicationEnabled_;
     cache.view.publicationQueueAction=publicationQueueAction_;
+    cache.view.visibilityEnabled=visibilityEnabled_;
+    cache.view.visibilityButton=visibilityButton_;
     return cache.view;
 }
 
@@ -659,6 +663,12 @@ void EditorSetController::Request(EditorSetAction action) {
     EditorSetRequest request;
     request.action = action;
     request.folder = folder;
+    if(action==EditorSetAction::WithdrawOnline||action==EditorSetAction::RestoreOnline){
+        if(!song||!visibilityEnabled_||!visibilityAction_||
+            (action==EditorSetAction::RestoreOnline)!=(visibilityButton_=="RESTORE ONLINE"))return;
+        request.visibilityRevision=visibilityRevision_;request.setId=song->id;
+        pending_=std::move(request);return;
+    }
     if (action != EditorSetAction::Import &&
         action != EditorSetAction::Restore && !song) {
         Notice("SAVE YOUR SONG FIRST (CTRL+S) OR IMPORT A SONG SET", true);
@@ -810,6 +820,14 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
         case EditorSetAction::Restore: {
             const auto& all=ctx_.library.Songs();
             return StartStructuralMutation(request,song?static_cast<int>(song-all.data()):-1);
+        }
+        case EditorSetAction::WithdrawOnline:
+        case EditorSetAction::RestoreOnline: {
+            if(!song||song->id!=request.setId||!visibilityAction_||
+                !visibilityAction_(request.visibilityRevision,request.action==EditorSetAction::WithdrawOnline)){
+                error="Online set changed or worker busy; check status and try again.";break;
+            }
+            return true;
         }
         case EditorSetAction::Publish: {
             if (!song || !publishAction_) {error="Online publication unavailable.";break;}

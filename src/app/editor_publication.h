@@ -15,6 +15,10 @@ public:
         const std::filesystem::path& folder,const std::string& setId,const std::string& title);
     void Tick(account::SessionManager* account);
     void ObserveSet(account::SessionManager* account,std::string_view authoringId);
+    bool ChangeVisibility(account::SessionManager* account,std::uint64_t revision,bool withdraw);
+    std::uint64_t VisibilityRevision() const noexcept {return visibilityRevision_;}
+    const std::string& VisibilityButton() const noexcept {return visibilityButton_;}
+    bool VisibilityEnabled() const noexcept {return visibilityEnabled_;}
     const std::string& IdentityStatus() const noexcept {return identityStatus_;}
     const std::string& Status() const noexcept {return status_;}
     const std::string& Button() const noexcept {return button_;}
@@ -40,6 +44,8 @@ private:
     bool loaded_=false,submitted_=false,enabled_=false,manualRetry_=false;
     std::chrono::steady_clock::time_point next_{},identityNext_{};
     std::string identityOwner_,identityTarget_,identityStatus_;
-    bool identityPending_=false;
+    bool identityPending_=false,visibilityChanging_=false,visibilityEnabled_=false;
+    std::uint64_t visibilityRevision_=0;
+    std::string visibilityButton_="WITHDRAW ONLINE";
 };
 }

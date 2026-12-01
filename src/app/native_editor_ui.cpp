@@ -208,6 +208,12 @@ void NativeEditorUi::Sync(const EditorUiState& ui, const std::string& title,
         SetText("editor-publication-status",setView->publicationStatus);
         SetText("editor-publication-identity",setView->publicationIdentity);
         SetText("editor-publish-label",setView->publicationButton);
+        SetText("editor-visibility-label",setView->visibilityButton);
+        if(auto* button=document_->GetElementById("editor-visibility")){
+            button->SetAttribute("data-action",setView->visibilityButton=="RESTORE ONLINE"?"set-restore-online":"set-withdraw-online");
+            if(setView->managed&&setView->visibilityEnabled)button->RemoveAttribute("disabled");
+            else button->SetAttribute("disabled","");
+        }
         if(auto* button=document_->GetElementById("editor-publish")){
             if((setView->managed||setView->publicationQueueAction)&&setView->publicationEnabled)button->RemoveAttribute("disabled");
             else button->SetAttribute("disabled","");
@@ -543,6 +549,8 @@ void NativeEditorUi::ProcessEvent(Rml::Event& event) {
     else if (action == "set-import") input_->editor.setRequest = EditorSetAction::Import;
     else if (action == "set-export") input_->editor.setRequest = EditorSetAction::Export;
     else if (action == "set-publish") input_->editor.setRequest = EditorSetAction::Publish;
+    else if (action == "set-withdraw-online") input_->editor.setRequest = EditorSetAction::WithdrawOnline;
+    else if (action == "set-restore-online") input_->editor.setRequest = EditorSetAction::RestoreOnline;
     else if (action == "set-delete-chart") input_->editor.setRequest = EditorSetAction::DeleteDifficulty;
     else if (action == "set-delete-set") input_->editor.setRequest = EditorSetAction::DeleteSongSet;
     else if (action == "set-restore") input_->editor.setRequest = EditorSetAction::Restore;

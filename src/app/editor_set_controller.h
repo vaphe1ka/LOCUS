@@ -31,6 +31,7 @@ struct EditorSetRequest {
     TaikoTuningView tuning;
     bool importRunning=false;
     std::string importStatus;
+    std::uint64_t visibilityRevision=0;
     std::string setId,difficultyId; // stable target across save-before-confirm renames
 };
 bool EditorSetNeedsConfirmation(const EditorSetRequest& request) noexcept;
@@ -67,10 +68,14 @@ public:
     void Request(EditorSetAction action);
     using PublishAction=std::function<void(const std::filesystem::path&,const std::string&,const std::string&)>;
     void SetPublishAction(PublishAction action){publishAction_=std::move(action);}
+    using VisibilityAction=std::function<bool(std::uint64_t,bool)>;
+    void SetVisibilityAction(VisibilityAction action){visibilityAction_=std::move(action);}
     void SetPublicationPresentation(const std::string& status,const std::string& button,bool enabled,
-        const std::string& identity={},bool queueAction=false){
+        const std::string& identity={},bool queueAction=false,
+        const std::string& visibilityButton="WITHDRAW ONLINE",bool visibilityEnabled=false,std::uint64_t visibilityRevision=0){
         publicationStatus_=status;publicationButton_=button;publicationEnabled_=enabled;publicationIdentity_=identity;
         publicationQueueAction_=queueAction;
+        visibilityButton_=visibilityButton;visibilityEnabled_=visibilityEnabled;visibilityRevision_=visibilityRevision;
     }
     // The native SET panel and legacy authoring handler share one validated
     // metadata publication path. The identity prevents stale-focus writes.
@@ -141,6 +146,10 @@ private:
     EditorImportJob import_;
     std::uint64_t importCatalogRevision_=0,importDiskEpoch_=0;
     PublishAction publishAction_;
+    VisibilityAction visibilityAction_;
+    std::string visibilityButton_="WITHDRAW ONLINE";
+    bool visibilityEnabled_=false;
+    std::uint64_t visibilityRevision_=0;
     std::string publicationStatus_,publicationButton_="PUBLISH",publicationIdentity_;
     bool publicationEnabled_=false,publicationQueueAction_=false;
 };
