@@ -3,6 +3,8 @@
 #include "core/chart_difficulty.h"
 #include "core/utf8.h"
 #include <algorithm>
+#include <charconv>
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
 #include <iomanip>
 #include <sstream>
 
@@ -75,10 +77,45 @@ std::string Stars(double stars) {
     return out.str();
 }
 }
+void NativeCatalogUi::ResetSearch(){
+    searchStatus_=online::CatalogStatus::All;searchSort_=online::CatalogSort::Identity;
+    searchError_.clear();
+    if(document_)for(const char* id:{"online-search-text","online-search-min","online-search-max"})
+        if(auto* field=dynamic_cast<Rml::ElementFormControlInput*>(document_->GetElementById(id)))field->SetValue("");
+}
+void NativeCatalogUi::Search(){
+    if(!document_||!searchEditable_||pending_.action!=CatalogAction::None)return;
+    const auto value=[&](const char* id){
+        auto* field=dynamic_cast<Rml::ElementFormControlInput*>(document_->GetElementById(id));
+        return field?field->GetValue():std::string{};
+    };
+    online::CatalogQuery query;
+    query.text=value("online-search-text");
+    const auto begin=query.text.find_first_not_of(' ');
+    if(begin==std::string::npos)query.text.clear();
+    else query.text=query.text.substr(begin,query.text.find_last_not_of(' ')-begin+1);
+    query.status=searchStatus_;query.sort=searchSort_;
+    const auto parse=[&](const char* id,std::optional<double>& target){
+        const auto text=value(id);
+        if(text.empty())return true;
+        double number=0;
+        const auto parsed=std::from_chars(text.data(),text.data()+text.size(),number,std::chars_format::general);
+        if(parsed.ec!=std::errc{}||parsed.ptr!=text.data()+text.size())return false;
+        target=number;return true;
+    };
+    if(!parse("online-search-min",query.minStars)||!parse("online-search-max",query.maxStars)||
+        !online::CatalogPath({},query)){
+        searchError_="Invalid search or star range (0–100000; use decimal point).";Details();return;
+    }
+    searchError_.clear();
+    pending_.action=CatalogAction::Search;pending_.query=std::move(query);
+    Details();
+}
 void NativeCatalogUi::Attach(Rml::ElementDocument* document) {
     document_=document; page_.reset(); selected_.clear(); owner_.clear();
     catalog_={};fetch_={};launch_={};playbackError_.clear();signedIn_=false;modsEditable_=false;pending_={};
     if(!document_){mods_={};modsOwner_.clear();}
+    searchEditable_=false;ResetSearch();
     queue_={};queueRows_.reset();queueSelected_.clear();confirmDiscard_.clear();
     queueOpen_=queueEditable_=historyOpen_=false;queueRevision_=~std::uint64_t(0);
     history_={};historyRows_.reset();historyRevision_=~std::uint64_t(0);
@@ -129,7 +166,7 @@ bool NativeCatalogUi::Sync(const account::SessionView& session,const account::Ca
     fetch_=(!owner.empty()&&owner==fetch.playerId)?fetch:account::MapFetchView{};
     launch_=(!owner.empty()&&owner==launch.playerId)?launch:account::LaunchView{};
     auto page=sameOwner?catalog.page:nullptr;
-    if(owner!=owner_){selected_.clear();queueSelected_.clear();confirmDiscard_.clear();queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=profileFromBoard_=rankingOpen_=profileFromRanking_=false;profileTarget_.clear();owner_=owner;}
+    if(owner!=owner_){selected_.clear();queueSelected_.clear();confirmDiscard_.clear();queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=profileFromBoard_=rankingOpen_=profileFromRanking_=false;profileTarget_.clear();owner_=owner;ResetSearch();}
     queue_=(!owner.empty()&&queue.playerId==owner)?queue:account::ReplayQueueView{};
     rankingRevision_=ranking.revision;
     ranking_=(!owner.empty()&&ranking.playerId==owner)?ranking:account::RankingView{};
@@ -151,7 +188,8 @@ bool NativeCatalogUi::Sync(const account::SessionView& session,const account::Ca
         if(page_) for(const auto& e:page_->items) {
             // Every externally provided string is escaped; UUID is an
             // identity, not a URL or a filesystem path.
-            const auto caption=core::utf8::Truncate(e.title+" / "+e.artist+" / "+e.difficulty,100);
+            const auto caption=core::utf8::Truncate(e.title+" / "+e.artist+" / "+e.difficulty+
+                (e.mapper.empty()?"":" / "+e.mapper),100);
             markup+="<button class='online-row' data-action='online-select' data-revision='"+
                 EscapeRml(e.revisionId)+"'><span class='button-label'>"+EscapeRml(Stars(e.stars)+" ★  "+caption)+
                 "</span></button>";
@@ -180,6 +218,8 @@ void NativeCatalogUi::Details() {
     if(launchBusy)queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=rankingOpen_=false;
     const bool historyBusy=Busy(history_.phase)||Busy(leaderboard_.phase)||Busy(profile_.phase)||Busy(ranking_.phase);
     const bool allowed=signedIn_&&!catalogBusy&&!mapBusy&&!launchBusy&&!manualBusy&&!queueOpen_&&!historyOpen_&&!profileOpen_&&!rankingOpen_&&!historyBusy;
+    searchEditable_=signedIn_&&!mapBusy&&!launchBusy&&!manualBusy&&!historyBusy&&
+        !queueOpen_&&!historyOpen_&&!leaderboardOpen_&&!profileOpen_&&!rankingOpen_;
     queueEditable_=signedIn_&&!catalogBusy&&!mapBusy&&!launchBusy&&!manualBusy&&!historyBusy&&!queue_.scanning&&!queue_.submitting;
     disable("online-show-maps",manualBusy||historyBusy);
     disable("online-show-queue",!signedIn_||catalogBusy||mapBusy||launchBusy||manualBusy||historyBusy);
@@ -195,9 +235,28 @@ void NativeCatalogUi::Details() {
     if(!signedIn_) catalogStatus="Account unavailable or refreshing";
     else if(catalogBusy) catalogStatus="Loading catalog...";
     else if(catalog_.phase==Phase::Failed||catalog_.phase==Phase::Cancelled) catalogStatus=Status(catalog_.status);
-    else if(page_) catalogStatus=std::to_string(page_->items.size())+" difficulties"+(page_->next.empty()?" / end":" / more available");
+    else if(page_) catalogStatus=page_->items.empty()?"No matching difficulties":
+        (page_->publicationId.empty()?"": "SONG SET / ")+std::to_string(page_->items.size())+
+        " difficulties"+(page_->next.empty()?" / end":" / more available");
     else catalogStatus="Refresh to load catalog";
+    if(!searchError_.empty())catalogStatus=searchError_;
     text("online-catalog-status",catalogStatus);
+    text("online-filter-status-label",searchStatus_==online::CatalogStatus::All?"ALL STATUS":
+        searchStatus_==online::CatalogStatus::Ranked?"RANKED":"UNRANKED");
+    text("online-sort-label",searchSort_==online::CatalogSort::Identity?"DEFAULT ORDER":
+        searchSort_==online::CatalogSort::StarsAscending?"STARS ↑":"STARS ↓");
+    for(const char* id:{"online-search-text","online-search-min","online-search-max","online-search",
+        "online-filter-status","online-sort","online-search-reset"})disable(id,!searchEditable_);
+    text("online-mapper",row?(row->mapper.empty()?"Mapper not specified":"Mapper: "+row->mapper)+
+        " / Publisher: "+row->ownerName:"");
+    std::string setMeta;
+    if(page_&&!page_->publicationId.empty()){
+        setMeta=std::to_string(page_->archiveBytes/1024)+" KiB";
+        for(const auto& tag:page_->tags)setMeta+=" / "+tag;
+        setMeta=core::utf8::Truncate(setMeta,320);
+    }
+    text("online-set-meta",setMeta);
+    disable("online-view-set",!allowed||!row||(page_&&!page_->publicationId.empty()));
     text("online-title",row?row->title:"Select a difficulty");
     text("online-artist",row?row->artist:"");
     text("online-difficulty",row?row->difficulty:"");
@@ -226,7 +285,7 @@ void NativeCatalogUi::Details() {
     text("online-play-label",launch_.phase==LP::Retryable?"RETRY":"PLAY");
     disable("online-play",!(allowed&&supported)&&!(signedIn_&&launch_.phase==LP::Retryable));
     disable("online-cancel-launch",!launchBusy||launch_.phase==LP::Taken);
-    disable("online-first",!allowed);
+    disable("online-first",!searchEditable_);
     disable("online-next",!allowed||!page_||page_->next.empty());
     disable("online-cancel-page",!catalogBusy);
     disable("online-download",!allowed||!supported);
@@ -599,6 +658,34 @@ void NativeCatalogUi::Click(Rml::Element* target) {
         return;
     }
     if(ClickQueue(target,action)||ClickMod(target,action))return;
+    if(action=="online-search"||action=="online-first"){Search();return;}
+    if(action=="online-search-reset"){if(searchEditable_){ResetSearch();Search();}return;}
+    if(action=="online-filter-status"){
+        if(searchEditable_){
+            searchStatus_=searchStatus_==online::CatalogStatus::All?online::CatalogStatus::Ranked:
+                searchStatus_==online::CatalogStatus::Ranked?online::CatalogStatus::Unranked:online::CatalogStatus::All;
+            Search();
+        }
+        return;
+    }
+    if(action=="online-sort"){
+        if(searchEditable_){
+            searchSort_=searchSort_==online::CatalogSort::Identity?online::CatalogSort::StarsAscending:
+                searchSort_==online::CatalogSort::StarsAscending?online::CatalogSort::StarsDescending:online::CatalogSort::Identity;
+            Search();
+        }
+        return;
+    }
+    if(action=="online-view-set"){
+        if(page_){
+            const auto row=std::find_if(page_->items.begin(),page_->items.end(),[&](const auto& e){return e.revisionId==selected_;});
+            if(row!=page_->items.end()){
+                pending_.action=CatalogAction::SetDetail;pending_.pageRevision=catalog_.revision;
+                pending_.query.detailSet=row->setId;searchError_.clear();
+            }
+        }
+        return;
+    }
     if(action=="online-select"){
         const auto id=target->GetAttribute<Rml::String>("data-revision","");
         if(page_&&std::any_of(page_->items.begin(),page_->items.end(),[&](const auto& e){return e.revisionId==id;})){
@@ -607,8 +694,7 @@ void NativeCatalogUi::Click(Rml::Element* target) {
         return;
     }
     CatalogAction type=CatalogAction::None;
-    if(action=="online-first")type=CatalogAction::First;
-    else if(action=="online-next")type=CatalogAction::Next;
+    if(action=="online-next")type=CatalogAction::Next;
     else if(action=="online-cancel-page")type=CatalogAction::CancelPage;
     else if(action=="online-download"&&!selected_.empty())type=CatalogAction::Download;
     else if(action=="online-cancel-map")type=CatalogAction::CancelMap;

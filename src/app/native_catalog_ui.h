@@ -13,8 +13,10 @@ public:
               std::string_view playbackError={},const account::ReplayQueueView& queue={},const account::HistoryView& history={},const account::LeaderboardView& leaderboard={},const account::PublicProfileView& profile={},const account::RankingView& ranking={});
     void Click(Rml::Element* target);
     CatalogCommand TakeCommand();
+    void Search();
 private:
     void Details();
+    void ResetSearch();
     void QueueDetails();
     void HistoryDetails();
     void LeaderboardDetails(bool allowed,bool ranked);
@@ -57,5 +59,9 @@ private:
     std::uint64_t sessionRevision_=~std::uint64_t(0), catalogRevision_=~std::uint64_t(0),
         fetchRevision_=~std::uint64_t(0), launchRevision_=~std::uint64_t(0);
     CatalogCommand pending_;
+    bool searchEditable_=false;
+    online::CatalogStatus searchStatus_=online::CatalogStatus::All;
+    online::CatalogSort searchSort_=online::CatalogSort::Identity;
+    std::string searchError_;
 };
 }

@@ -11,6 +11,9 @@
       <div class="eyebrow">SERVER REVISION</div>
       <div id="online-title">Select a difficulty</div>
       <div id="online-artist" class="subline"></div>
+      <div id="online-mapper" class="meta"></div>
+      <div id="online-set-meta" class="meta"></div>
+      <button id="online-view-set" data-action="online-view-set" class="secondary" disabled="disabled"><span class="button-label">VIEW SONG SET</span></button>
       <div id="online-difficulty"></div>
       <div id="online-meta" class="meta"></div>
       <div id="online-ranked" class="meta"></div>
@@ -55,6 +58,19 @@
       <button id="online-show-queue" data-action="online-show-queue" class="quiet"><span id="online-queue-tab-label" class="button-label">QUEUE (0)</span></button>
     </div>
     <div id="online-map-panel">
+    <div id="online-search-controls">
+      <div class="online-search-row">
+        <input id="online-search-text" class="online-search-input" type="text" maxlength="128" placeholder="Title, artist, mapper, tags" />
+        <button id="online-search" data-action="online-search" class="primary"><span class="button-label">SEARCH</span></button>
+        <button id="online-search-reset" data-action="online-search-reset" class="quiet"><span class="button-label">RESET</span></button>
+      </div>
+      <div class="online-search-row">
+        <input id="online-search-min" class="online-search-input online-star-filter" type="text" maxlength="12" placeholder="Min ★" />
+        <input id="online-search-max" class="online-search-input online-star-filter" type="text" maxlength="12" placeholder="Max ★" />
+        <button id="online-filter-status" data-action="online-filter-status" class="secondary"><span id="online-filter-status-label" class="button-label">ALL STATUS</span></button>
+        <button id="online-sort" data-action="online-sort" class="secondary"><span id="online-sort-label" class="button-label">DEFAULT ORDER</span></button>
+      </div>
+    </div>
     <div id="online-catalog-status" class="meta">Loading catalog...</div>
     <div id="online-scroll"><div id="online-rows"></div></div>
     <div id="online-page-actions">

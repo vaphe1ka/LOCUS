@@ -788,10 +788,15 @@ CatalogCommand NativeMenuUi::UpdateOnline(FrameInput& input,const account::Onlin
     const bool changed=onlinePresenter_.Sync(view.session,view.catalog,view.fetch,view.launch,playbackError,
         view.queue,view.history,view.leaderboard,view.profile,view.ranking);
     PumpInput(true,changed,false);
-    if(auto* focus=context_->GetFocusElement();focus&&focus->GetTagName()=="button"&&
-        !focus->HasAttribute("disabled")&&(IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER)))
+    auto* focus=context_->GetFocusElement();
+    const bool typing=focus&&focus->GetTagName()=="input";
+    const bool enter=IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER);
+    if(typing){
+        if(enter)onlinePresenter_.Search();
+        if(IsKeyPressed(KEY_ESCAPE))focus->Blur();
+    }else if(focus&&focus->GetTagName()=="button"&&!focus->HasAttribute("disabled")&&enter)
         focus->Click();
-    SuppressGlobalMenuShortcuts(input,true);
+    SuppressGlobalMenuShortcuts(input,!typing);
     context_->Update();
     if(input.backPressed) { onlinePresenter_.TakeCommand(); return {}; }
     return onlinePresenter_.TakeCommand();
