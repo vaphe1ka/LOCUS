@@ -146,6 +146,7 @@ private:
     struct SaveRequest {
         core::LoadedChart chart;
         std::filesystem::path current,sourceAudio,targetSet;
+        std::string expectedTargetSetId;
         std::optional<LibraryChart> installed;
         std::optional<std::uint64_t> fingerprint;
         double duration=0;
@@ -180,6 +181,7 @@ private:
     std::uint64_t workspaceViewRevision_=0;
     void MarkWorkspaceViewChanged() noexcept { ++workspaceViewRevision_; }
     std::wstring newDifficultySet_; // Empty means create/find a set from attached audio.
+    std::string newDifficultySetId_; // Captured at draft creation, never from a later rescan.
     // Exact bytes that THIS editing session opened/saved. A later catalog
     // refresh must never silently advance an unsaved draft's baseline.
     std::optional<std::uint64_t> documentFingerprint_;
@@ -187,6 +189,7 @@ private:
         core::ChartEditor editor;
         EditorUiState ui;
         std::wstring chartPath, audioPath, loadedAudioPath, newDifficultySet;
+        std::string newDifficultySetId;
         int previewBeat = 0;
         std::optional<std::uint64_t> documentFingerprint;
     };

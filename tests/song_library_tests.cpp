@@ -438,6 +438,18 @@ int main(int argc,char** argv) {
                 receiptLibrary.Songs().front().charts.front().indexedContentFingerprint==receipt.fingerprint &&
                 receiptLibrary.Songs().front().charts.front().metadata.difficultyId==receipt.difficultyId,
                 "explicit scan publishes exact receipt generation");
+            const auto& set=receiptLibrary.Songs().front();
+            const auto target=set.folder;
+            const auto setId=set.id;
+            CreatedDifficulty denied;
+            ok &= Check(!receiptLibrary.CreateDifficultyOnDisk(audio,loaded,denied,error,target,"wrong-id") &&
+                denied.file.empty(),"stale target identity cannot publish new difficulty");
+            auto retimed=loaded;
+            retimed.route.tempoMap={{0,180.0}};
+            retimed.route.bpm=180.0;
+            ok &= Check(!receiptLibrary.CreateDifficultyOnDisk(audio,retimed,denied,error,target,setId) &&
+                denied.file.empty() && receiptLibrary.Refresh(note) && receiptLibrary.ChartCount()==1,
+                "stale target tempo cannot silently reproject a new draft");
         }
     }
 

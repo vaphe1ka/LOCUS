@@ -141,9 +141,13 @@ bool SongLibrary::CreateDifficulty(const fs::path& sourceAudio,
 
 bool SongLibrary::CreateDifficultyOnDisk(const fs::path& sourceAudio,
         const core::LoadedChart& chart,CreatedDifficulty& receipt,
-        std::string& error,const fs::path& targetSet) {
+        std::string& error,const fs::path& targetSet,const std::string& expectedSetId) {
     MarkDiskMutation();
     receipt={};
+    if (!expectedSetId.empty() && targetSet.empty()) {
+        error="Expected Song Set identity requires an explicit target.";
+        return false;
+    }
     std::error_code ec;
     const fs::path source = fs::canonical(sourceAudio, ec);
     if (ec || !fs::is_regular_file(source, ec)) {
@@ -195,6 +199,14 @@ bool SongLibrary::CreateDifficultyOnDisk(const fs::path& sourceAudio,
             metadata.tempoMap = chart.route.tempoMap.empty()
                 ? std::vector<core::TempoMarker>{{*metadata.offsetMs, *metadata.bpm}}
                 : chart.route.tempoMap;
+        }
+        // Editor drafts and Save As target the exact Song Set that was
+        // opened, not any replacement manifest occupying the same folder.
+        // Never silently reproject a stale authored draft onto new timing.
+        if (!expectedSetId.empty() && (!exists || metadata.id!=expectedSetId ||
+            metadata.tempoMap!=core::EffectiveTempoMap(chart.route,chart.offsetSeconds))) {
+            error="Song Set identity or timing changed; reopen before saving a new difficulty.";
+            return false;
         }
         core::LoadedChart installed = chart;
         // Each newly authored/duplicated difficulty gets its own identity,

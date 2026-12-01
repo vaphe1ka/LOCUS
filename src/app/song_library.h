@@ -163,9 +163,11 @@ public:
                           const std::filesystem::path& targetSet = {});
     // Disk transaction only. Caller owns the eventual index refresh;
     // a receipt is issued only after the chart and its manifest commit.
+    // An expectedSetId additionally guards the opened identity and timing.
     bool CreateDifficultyOnDisk(const std::filesystem::path& sourceAudio,
                           const core::LoadedChart& chart,CreatedDifficulty& receipt,
-                          std::string& error,const std::filesystem::path& targetSet = {});
+                          std::string& error,const std::filesystem::path& targetSet = {},
+                          const std::string& expectedSetId = {});
     bool DuplicateDifficulty(const std::filesystem::path& original,
                              std::filesystem::path& copied,
                              std::string& error);

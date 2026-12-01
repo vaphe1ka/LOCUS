@@ -44,6 +44,7 @@ void ResetDocumentUi(EditorUiState& ui) {
 void EditorFileActions::NewDraft() {
     if (!newDifficultySet_.empty()) MarkWorkspaceViewChanged();
     newDifficultySet_.clear();
+    newDifficultySetId_.clear();
     context_.preview.Stop();
     context_.music.Shutdown();
     context_.loadedAudioPath.clear();
@@ -199,6 +200,7 @@ bool EditorFileActions::AdoptOpen(OpenOutcome out,std::string& error) {
     else documentFingerprint_=out.fingerprint;
     DiscardParked();
     newDifficultySet_=newDifficulty?out.request.folder.wstring():std::wstring{};
+    newDifficultySetId_=newDifficulty?std::move(out.request.setId):std::string{};
     MarkWorkspaceViewChanged();
     ResetDocumentUi(context_.ui);
     context_.previewStartBeat=context_.editor.SelectedBeat();
@@ -355,6 +357,7 @@ std::optional<EditorFileActions::SaveRequest> EditorFileActions::CaptureSave(boo
     request.current=context_.chartPath;
     request.sourceAudio=context_.audioPath;
     request.targetSet=newDifficultySet_;
+    request.expectedTargetSetId=newDifficultySetId_;
     request.fingerprint=documentFingerprint_;
     request.saveAs=saveAs;
     int song=-1,chart=-1;
@@ -474,7 +477,9 @@ EditorFileActions::SaveOutcome EditorFileActions::WriteSave(SaveRequest request,
         const auto target=!request.targetSet.empty()?request.targetSet:
             installed?current.parent_path():fs::path{};
         CreatedDifficulty receipt;
-        if (!index.CreateDifficultyOnDisk(request.sourceAudio,checked,receipt,error,target)) {
+        const auto expectedId=!request.expectedTargetSetId.empty()?request.expectedTargetSetId:
+            installed?installed->songSetId:std::string{};
+        if (!index.CreateDifficultyOnDisk(request.sourceAudio,checked,receipt,error,target,expectedId)) {
             out.status="SAVE FAILED: "+error;
             return out;
         }
@@ -520,6 +525,7 @@ bool EditorFileActions::ApplySave(SaveOutcome out) {
         context_.loadedAudioPath=out.audio;
         if (!newDifficultySet_.empty()) MarkWorkspaceViewChanged();
         newDifficultySet_.clear();
+        newDifficultySetId_.clear();
     }
     if (!out.status.empty()) {
         context_.status=std::move(out.status);
@@ -885,6 +891,7 @@ bool EditorFileActions::FocusChart(const std::filesystem::path& file,
     old.previewBeat = context_.previewStartBeat;
     old.documentFingerprint=documentFingerprint_;
     old.newDifficultySet = std::move(newDifficultySet_);
+    old.newDifficultySetId=std::move(newDifficultySetId_);
 
     // Clipboard and comparison membership are workspace-level values.
     auto clipboard = std::move(old.ui.clipboard);
@@ -904,6 +911,7 @@ bool EditorFileActions::FocusChart(const std::filesystem::path& file,
     context_.previewStartBeat = target.previewBeat;
     documentFingerprint_=target.documentFingerprint;
     newDifficultySet_ = std::move(target.newDifficultySet);
+    newDifficultySetId_=std::move(target.newDifficultySetId);
     context_.ui.clipboard = std::move(clipboard);
     context_.ui.comparisonFiles = std::move(order.references);
     context_.ui.comparisonFocusedSlot = order.focusedSlot;
