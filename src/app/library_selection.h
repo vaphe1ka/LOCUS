@@ -160,6 +160,9 @@ struct SongSelectUi {
 // survives catalog publication.
 const LibrarySong* SelectedMenuSong(const SongLibrary& library,
     const SongSelectUi& ui,bool requireVisible);
+// Initial random selection is uniform over installed Song Sets, never
+// over individual difficulties; preserve a preexisting user selection.
+bool SelectStartupSong(const SongLibrary& library,SongSelectUi& ui,std::uint32_t seed);
 
 // Immutable, unmodified built-in chart rating shared by summary and rows.
 const core::ChartDifficulty& DemoChartDifficulty();

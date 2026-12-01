@@ -75,7 +75,6 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
-#include <random>
 #include <cstring>
 #include <cstdlib>
 #include <memory>
@@ -535,25 +534,19 @@ int main(int argc, char** argv) try {
             if (scanned == locus::app::AsyncLibraryRefresh::PollState::Published) {
                 locus::app::RestoreLibrarySelection(
                     library, libraryUi, bookmark, std::move(scanNotice), menuStatus);
-                if (initialMenuSelectionPending) {
-                    initialMenuSelectionPending=false;
-                    // Uniform over songs, not difficulties. Do not select
-                    // the demo if a real Song Set is installed.
-                    if (libraryUi.selectedSong==0 && libraryUi.search.empty() &&
-                        !library.Songs().empty() &&
-                        locus::app::UsesMenuMedia(state.screen)) {
-                        std::mt19937 random(static_cast<std::uint32_t>(
-                            std::chrono::steady_clock::now().time_since_epoch().count()));
-                        const auto index=std::uniform_int_distribution<int>(
-                            1,static_cast<int>(library.Songs().size()))(random);
-                        libraryUi.SelectSong(index,library);
-                    }
-                }
             } else if (scanned == locus::app::AsyncLibraryRefresh::PollState::Failed) {
                 libraryUi.notice = "LIBRARY SCAN FAILED: " + scanNotice;
                 menuStatus = libraryUi.notice;
                 std::cerr << "LIBRARY_SCAN_FAIL " << scanNotice << '\n';
             }
+        }
+        // A fast navigation away from HOME must not consume the initial
+        // random choice before the first actual menu is shown.
+        if (initialMenuSelectionPending && library.Revision()!=0 &&
+                locus::app::UsesMenuMedia(state.screen)) {
+            initialMenuSelectionPending=false;
+            locus::app::SelectStartupSong(library,libraryUi,static_cast<std::uint32_t>(
+                std::chrono::steady_clock::now().time_since_epoch().count()));
         }
         const bool wasQuitConfirmation = state.quitConfirmation;
         const bool wasLevelExitConfirmation = state.levelExitConfirmation;
@@ -987,8 +980,10 @@ int main(int argc, char** argv) try {
                 menuMusic.Resume(now);
                 const auto* selected=locus::app::SelectedMenuSong(library,libraryUi,
                     state.screen==Screen::SongSelect);
-                if (selected || (state.screen==Screen::SongSelect &&
-                        libraryUi.HasFilteredSelection(library) && libraryUi.selectedSong==0)) {
+                const bool demoSelected=libraryUi.selectedSong==0 &&
+                    (state.screen==Screen::SongSelect?libraryUi.HasFilteredSelection(library):
+                        menuMusic.HasActiveMusic());
+                if (selected || demoSelected) {
                     std::string error;
                     if (!menuMusic.Select(selected,selected?libraryUi.Selected(library):nullptr,now,error)) {
                         libraryUi.notice="MENU MUSIC FAILED: "+error;
@@ -1170,7 +1165,7 @@ int main(int argc, char** argv) try {
                 gameSession.Stop(customChart);
                 gameSession.ClearReplay();
             } else if (!alreadyCompleted && sessionCompleted && gameSession.InputIntegrityLost()) {
-                libraryUi.replayNotice="INPUT OVERFLOW / RESULT NOT SAVED";
+                libraryUi.replayNotice="INPUT OR AUDIO INTERRUPTED / RESULT NOT SAVED";
                 libraryUi.notice=libraryUi.replayNotice;
                 if (onlineRun) onlineRun.Complete({},false,false,judge.ScorableCount());
             } else if(!alreadyCompleted&&sessionCompleted&&onlineRun) {

@@ -119,3 +119,5 @@ T02 и T15 уже приняты по автоматическим критер�
 отмечаются только после выполнения всех соответствующих критериев
 [REFACTORING_PLAN](REFACTORING_PLAN.md); непроверенный сценарий не считается
 прошедшим.
+
+Owner report on `1de3572`: Bluetooth reconnect restored twice, then disconnect crashed with access violation immediately after audio streams were unloaded. Backported raylib teardown order and disabled overlapping WASAPI auto-routing. Retest with 5+ connect/disconnect cycles while HOME/Song Select music plays. Verify random startup song and artwork (fallback when absent), Home ↔ Song Select preserves the track, gameplay/Results suspend/resume menu playback, Editor/Settings/Skins do not inherit menu music or artwork. On any crash, attach the launcher diagnostics archive; new logs distinguish device close/open stages.

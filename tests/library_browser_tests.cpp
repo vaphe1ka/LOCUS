@@ -529,6 +529,20 @@ int main() {
         ok &= Check(identity.HistoryMatchesSelection(library),
                     "current revision history matches without copying its key");
     }
+    {
+        SongSelectUi startup;
+        SongLibrary empty(library.Root()/"empty-startup");
+        ok &= Check(!SelectStartupSong(empty,startup,42) && startup.selectedSong==0,
+                    "empty startup library retains demo selection");
+        ok &= Check(SelectStartupSong(library,startup,42) && startup.selectedSong>0 &&
+                    SelectedMenuSong(library,startup,false)!=nullptr &&
+                    !SelectStartupSong(library,startup,43),
+                    "startup chooses a real song and never replaces an existing selection");
+        SongSelectUi queried;
+        queried.search="Hard";
+        ok &= Check(!SelectStartupSong(library,queried,42),
+                    "late startup scan respects an active user query");
+    }
     ui.search = "ZZ-SONG";
     const auto songFiltered = LibraryTreeRows(library, ui);
     ok &= Check(songFiltered.size() == 3 &&

@@ -1,7 +1,9 @@
 # Narrow lifecycle backport/configuration for the pinned raylib 6.0.
 set(_raudio "${raylib_SOURCE_DIR}/src/raudio.c")
 file(READ "${_raudio}" _original)
-set(_source "${_original}")
+# Git for Windows may check out CRLF source. Match the pinned source
+# independently of the user's line-ending settings.
+string(REPLACE "\r\n" "\n" _source "${_original}")
 function(_locus_raudio_replace old new)
     string(FIND "${_source}" "${new}" _patched)
     if(_patched EQUAL -1)

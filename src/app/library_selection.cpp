@@ -6,6 +6,7 @@
 #include <chrono>
 #include <string_view>
 #include <utility>
+#include <random>
 
 namespace locus::app {
 namespace {
@@ -386,6 +387,15 @@ core::ResultRank SongSelectUi::BestRank(const SongLibrary& library,int song,int 
     const auto identity=ChartIdentity(library,song,chart);
     return identity.Empty()?core::ResultRank::None:
         bestRanks->Find(identity.set,identity.chart,identity.revision);
+}
+
+bool SelectStartupSong(const SongLibrary& library,SongSelectUi& ui,std::uint32_t seed) {
+    if (ui.selectedSong!=0 || !ui.search.empty() || library.Songs().empty()) return false;
+    std::mt19937 random(seed);
+    const int index=std::uniform_int_distribution<int>(1,
+        static_cast<int>(library.Songs().size()))(random);
+    ui.SelectSong(index,library);
+    return true;
 }
 
 const LibrarySong* SelectedMenuSong(const SongLibrary& library,
