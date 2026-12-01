@@ -1,5 +1,6 @@
 #include "app/online_publication.h"
 #include "core/strict_json.h"
+#include "core/utf8.h"
 
 namespace locus::app::online {
 namespace {
@@ -14,6 +15,41 @@ std::optional<PublicationState> State(std::string_view value) {
     if(value=="failed")return PublicationState::Failed;
     return {};
 }
+}
+std::optional<std::string> OwnerSetPath(std::string_view id) {
+    if(!core::utf8::ValidName(id,128,128))return {};
+    return "/api/v1/me/sets?limit=1&authoringId="+net::FormEncode(id);
+}
+OwnerSetResult ReadOwnerSet(const net::HttpResult& response,std::string_view id) {
+    using F=FetchStatus;
+    if(!OwnerSetPath(id))return {F::InvalidDescriptor,{}};
+    if(response.error==net::HttpError::Cancelled)return {F::Cancelled,{}};
+    if(response.error!=net::HttpError::None)return {F::TransportFailed,{}};
+    if(response.status==401||response.status==403)return {F::Unauthorized,{}};
+    if(response.status==429)return {F::RateLimited,{}};
+    if(response.status!=200)return {F::Unavailable,{}};
+    if(response.body.empty()||response.body.size()>OwnerSetResponseLimit||
+        (response.contentType!="application/json"&&response.contentType!="application/json; charset=utf-8"))
+        return {F::InvalidDescriptor,{}};
+    std::string error;
+    if(!core::detail::ValidateJsonStructure(response.body,error))return {F::InvalidDescriptor,{}};
+    const auto j=Json::parse(response.body,nullptr,false);
+    try {
+        if(!j.is_object()||j.size()!=2||!j.at("next").is_null())return {F::InvalidDescriptor,{}};
+        const auto& items=j.at("items");
+        if(!items.is_array()||items.size()>1)return {F::InvalidDescriptor,{}};
+        if(items.empty())return {F::Success,{}};
+        const auto& v=items[0];
+        if(!v.is_object()||v.size()!=5)return {F::InvalidDescriptor,{}};
+        OwnerSet row{v.at("setId").get<std::string>(),v.at("authoringId").get<std::string>(),
+            v.at("publicationId").get<std::string>(),v.at("title").get<std::string>(),v.at("artist").get<std::string>()};
+        const auto text=[](const std::string& value){
+            return value.empty()||core::utf8::ValidName(value,1024,1024);
+        };
+        if(!PackagePath(row.setId)||!PackagePath(row.publicationId)||row.authoringId!=id||
+            !text(row.title)||!text(row.artist))return {F::InvalidDescriptor,{}};
+        return {F::Success,std::move(row)};
+    }catch(const Json::exception&){return {F::InvalidDescriptor,{}};}
 }
 std::optional<std::string> PublicationPath(std::string_view id) {
     if(!PackagePath(id))return {};

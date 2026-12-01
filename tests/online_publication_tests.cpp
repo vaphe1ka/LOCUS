@@ -10,6 +10,25 @@ int main(){
     const std::string id="10000000-0000-0000-0000-000000000001";
     const std::string job="20000000-0000-0000-0000-000000000001";
     const std::string publication="30000000-0000-0000-0000-000000000001";
+    const std::string local="set & name";
+    Check(OwnerSetPath(local)=="/api/v1/me/sets?limit=1&authoringId=set+%26+name","encoded authoring identity");
+    Check(!OwnerSetPath("")&&!OwnerSetPath(std::string(129,'x')),"bounded authoring identity");
+    Json entry={{"setId",id},{"publicationId",publication},{"authoringId",local},{"title","Title"},{"artist","Artist"}};
+    Json page={{"items",Json::array({entry})},{"next",nullptr}};
+    auto own=[&](const Json& value,unsigned status=200){
+        return ReadOwnerSet({net::HttpError::None,status,value.dump(),"application/json"},local);
+    };
+    auto found=own(page);
+    Check(found.status==FetchStatus::Success&&found.entry&&found.entry->publicationId==publication,"current publication identity");
+    auto empty=page;empty["items"]=Json::array();
+    Check(own(empty).status==FetchStatus::Success&&!own(empty).entry,"no current publication");
+    auto foreign=page;foreign["items"][0]["authoringId"]="other";
+    Check(own(foreign).status==FetchStatus::InvalidDescriptor,"wrong authoring identity");
+    foreign=page;foreign["items"].push_back(entry);
+    Check(own(foreign).status==FetchStatus::InvalidDescriptor,"unexpected multiple sets");
+    foreign=page;foreign["next"]=id;
+    Check(own(foreign).status==FetchStatus::InvalidDescriptor,"unexpected cursor");
+    Check(own(empty,404).status!=FetchStatus::Success&&own(empty,403).status==FetchStatus::Unauthorized,"errors are not absence");
     const PublicationRequest req{id,{320ULL*1024*1024,std::string(64,'a')}};
     Check(ValidPublicationRequest(req)&&PublicationPath(id)=="/api/v1/map-publications/"+id,"request");
     Check(!PublicationPath("../evil")&&!ValidPublicationRequest({id,{req.archive.bytes+1,req.archive.sha256}}),"invalid request");

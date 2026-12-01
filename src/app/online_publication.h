@@ -3,6 +3,18 @@
 
 namespace locus::app::online {
 inline constexpr std::size_t PublicationResponseLimit=8192;
+inline constexpr std::size_t OwnerSetResponseLimit=16384;
+struct OwnerSet {
+    std::string setId,authoringId,publicationId,title,artist;
+};
+struct OwnerSetResult {
+    FetchStatus status=FetchStatus::TransportFailed;
+    // Success with no entry means this authoring identity has no current
+    // package publication for this owner. An HTTP error is not absence.
+    std::optional<OwnerSet> entry;
+};
+std::optional<std::string> OwnerSetPath(std::string_view authoringId);
+OwnerSetResult ReadOwnerSet(const net::HttpResult& response,std::string_view authoringId);
 struct PublicationRequest {
     std::string requestId;
     net::DownloadIdentity archive;
