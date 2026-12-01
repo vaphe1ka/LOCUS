@@ -1,4 +1,4 @@
-# Chart difficulty — V5
+# Chart difficulty — V6
 
 Uncapped, chart-only physical execution difficulty. Each event represents a
 simultaneous mask of one or two of four keys. No geometry, BPM notation,
@@ -11,7 +11,9 @@ Use exact elapsed song timestamps divided by clock rate. Every state decays
 by exp(-dt/tau) before its new impulse. Absent previous timestamps mean
 infinite gap. Define P(t,a,p)=(a/(t+0.04))^p.
 
-- Speed (tau=.45): .20+.65*P(dt,.25,.8), once per event, not per key.
+- Execution density (tau=.45): (.20+.65*P(dt,.25,.8))*(1+.5*(keys-1)).
+  Singles have weight 1; simultaneous two-key notes have weight 1.5, not 2.
+  The timing impulse is unchanged for single-key streams.
 - Fingers (tau=.48): four independent states. For each pressed key add
   .10+.75*P(gapSinceLastPress,.20,1.25). The latter term is J_f. Combine as
   .8*max(f)+.2*sqrt(sum(f^2)).
@@ -48,9 +50,9 @@ diagnostics only.
 
 Initial heuristic, not a measured model of human motor skill. Synthetic
 120-event patterns at 125ms: roll about 4.5, trill 4.7, jack 5.7,
-chordjack 7.4 stars. Slow 1000ms patterns are below one star.
-The two calibration charts supplied for development target about 1.5
-and 2.6 stars; no chart-specific adjustment or authored labels enter the
+chordjack 8.3 stars. Slow 1000ms patterns are below one star.
+The two calibration charts supplied for development evaluate to about 1.73
+and 2.61 stars; no chart-specific adjustment or authored labels enter the
 formula. Broader real-player calibration remains necessary.
 
 HT/DT recompute exact time; NC/DC do not change strain independently.
@@ -61,5 +63,5 @@ changing inputs preserve rating. EZ/HR only change judgement windows.
 Ratings are derived, not stored in chart JSON. The editor cache and
 library index use this core. Closing MODS schedules a background catalog
 batch and publishes the whole matching rating snapshot atomically.
-[Performance V2](PERFORMANCE.md) uses V5 stars and a coefficient of 1.2 instead of 12.
-Historical V4/PP V1 results remain history, not current PP.
+[Performance V3](PERFORMANCE.md) uses V6 stars and retains the coefficient of 1.2.
+Earlier difficulty/PP versions remain history, not current PP.

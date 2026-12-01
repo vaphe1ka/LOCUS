@@ -207,7 +207,7 @@ int main() {
     const auto diagonal = CalculateChartDifficulty(
         Sequence(45, {100}, {Heading::UpRight}));
     ok &= Check(diagonal.keyPresses == 90 &&
-                std::abs(diagonal.speed-fast.speed)<1e-9 &&
+                std::abs(diagonal.speed-1.5*fast.speed)<1e-9 &&
                 diagonal.coordination > fast.coordination &&
                 diagonal.keysPerSecondPeak > fast.keysPerSecondPeak &&
                 diagonal.overall > fast.overall,
@@ -369,10 +369,10 @@ int main() {
         const auto jack=CalculateChartDifficulty(Sequence(120,{gap},{Heading::Up}));
         const auto chord=CalculateChartDifficulty(Sequence(120,{gap},{Heading::UpRight}));
         ok &= Check(roll.overall<trill.overall && trill.overall<jack.overall && jack.overall<chord.overall,
-                    "V5 calibrated pattern ordering at equal event speed");
+                    "V6 calibrated pattern ordering at equal event speed");
         if (gap==1000) ok &= Check(roll.overall<0.8 && chord.overall<1.0,"slow actions remain beginner level");
         if (gap==125) ok &= Check(roll.overall>4.3 && roll.overall<4.8 &&
-            chord.overall>7.1 && chord.overall<7.8,"125ms reference pattern calibration");
+            chord.overall>8.0 && chord.overall<8.6,"125ms reference pattern calibration");
     }
     const auto slowRhythm=CalculateChartDifficulty(Sequence(100,{500,1000},{Heading::Right,Heading::Up}));
     const auto fastRhythm=CalculateChartDifficulty(Sequence(100,{100,200},{Heading::Right,Heading::Up}));
@@ -396,15 +396,15 @@ int main() {
         ok &= Check(Finite(sparse) && Finite(stream) && sparse.notes==409 && stream.notes==478 &&
                     sparse.keyPresses==455 && stream.keyPresses==497 &&
                     sparse.overall>priorSparse && stream.overall>priorStream &&
-                    stream.overall>sparse.overall*1.6,"reference patterns separate consistently across rates");
+                    stream.overall>sparse.overall*1.35,"reference patterns separate consistently across rates");
         const auto sparseFast=CalculateChartDifficulty(sparseReference,0,nullptr,0,rate,DifficultyDetail::StarsOnly);
         const auto streamFast=CalculateChartDifficulty(streamReference,0,nullptr,0,rate,DifficultyDetail::StarsOnly);
         ok &= Check(sparseFast.overall==sparse.overall && streamFast.overall==stream.overall &&
                     sparseFast.keyPresses==sparse.keyPresses && streamFast.notes==stream.notes &&
                     streamFast.reading==0 && streamFast.speed==0,
                     "stars-only PP path is identical without unused diagnostics");
-        if (rate==1.0) ok &= Check(std::abs(sparse.overall-1.4955)<0.035 &&
-            std::abs(stream.overall-2.6037)<0.035,"V5 supplied chart calibration anchors");
+        if (rate==1.0) ok &= Check(std::abs(sparse.overall-1.7286)<0.035 &&
+            std::abs(stream.overall-2.6050)<0.035,"V6 supplied chart calibration anchors");
         priorSparse=sparse.overall; priorStream=stream.overall;
     }
     Chart invalid = transformed;
@@ -429,6 +429,6 @@ int main() {
                 "new blank editor does not reuse previous cached score");
 
     if (!ok) return 1;
-    std::cout << "DIFFICULTY_V5_PASS physical key strain and recovery\n";
+    std::cout << "DIFFICULTY_V6_PASS physical key strain and recovery\n";
     return 0;
 }

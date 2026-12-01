@@ -214,9 +214,10 @@ public:
     Skills Add(const Note& note,const Note* prev) {
         const double dt=prev?(note.timeMs-prev->timeMs)/1000.0:
             std::numeric_limits<double>::infinity();
-        // One timing action per event, independent of chord size.
-        speed_=speed_*Decay(dt,kSpeedTau)+0.20+
-            0.65*input_strain::Pressure(dt,0.25,0.8);
+        // One timing action plus half an action for the second simultaneous key.
+        const double executionWeight=1.0+0.5*(note.keys-1);
+        speed_=speed_*Decay(dt,kSpeedTau)+executionWeight*(0.20+
+            0.65*input_strain::Pressure(dt,0.25,0.8));
         double hardest=0.0,squares=0.0,retrigger=0.0;
         for (std::size_t f=0;f<fingers_.size();++f) {
             auto& finger=fingers_[f];

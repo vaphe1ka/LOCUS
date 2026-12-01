@@ -321,7 +321,7 @@ void NativeCatalogUi::LeaderboardDetails(bool allowed,bool ranked){
     else if(leaderboard_.revisionId==selected_){
         if(leaderboard_.phase==Phase::Failed||leaderboard_.phase==Phase::Cancelled)status=Status(leaderboard_.status);
         else if(leaderboardRows_)status=leaderboardRows_->items.empty()?"No rank-approved scores yet":
-            "Top "+std::to_string(leaderboardRows_->items.size())+" / best PP per player / PP V2";
+            "Top "+std::to_string(leaderboardRows_->items.size())+" / best PP per player / PP V3";
     }
     UpdateRmlText(document_->GetElementById("online-leaderboard-status"),status);
 }
@@ -360,7 +360,7 @@ void NativeCatalogUi::RankingDetails(bool available){
     if(busy)status="Loading global ranking...";
     else if(ranking_.phase==Phase::Failed||ranking_.phase==Phase::Cancelled)status=Status(ranking_.status);
     else if(rankingRows_)status=(rankingRows_->items.empty()?std::string("No ranked players yet"):
-        "Top "+std::to_string(rankingRows_->items.size())+" / weighted PP V2")+
+        "Top "+std::to_string(rankingRows_->items.size())+" / weighted PP V3")+
         " / Snapshot "+rankingRows_->refreshedAt.substr(0,10)+" "+rankingRows_->refreshedAt.substr(11,8)+" UTC";
     UpdateRmlText(document_->GetElementById("online-ranking-status"),status);
 }
@@ -401,7 +401,7 @@ void NativeCatalogUi::ProfileDetails(bool available){
     if(busy)status="Loading player profile...";
     else if(profile_.targetId==profileTarget_){
         if(profile_.phase==Phase::Failed||profile_.phase==Phase::Cancelled)status=Status(profile_.status);
-        else if(profileRows_)status=profileRows_->items.empty()?"No rank-approved scores yet":"Best ranked results / PP V2";
+        else if(profileRows_)status=profileRows_->items.empty()?"No rank-approved scores yet":"Best ranked results / PP V3";
     }
     text("online-profile-status",status);
 }

@@ -131,7 +131,7 @@ Optional skin hitsounds: one user WAV, MP3 or OGG Vorbis in SKINS → AUDIO; vol
 
 ## 7. Difficulty
 
-Difficulty V5 is an uncapped estimate of physical execution: speed,
+Difficulty V6 is an uncapped estimate of physical execution: weighted execution density,
 individual finger retriggers, chord coordination, rhythm and stamina.
 It aggregates decaying strain in 400 ms sections. Reading is diagnostic
 only and never contributes to the overall rating. Ratings are computed in
@@ -145,7 +145,7 @@ screens support sign-in, downloadable catalog, server-issued attempts, replay
 outbox, verified scores, editor publication, score history, revision leaderboards,
 profiles and global ranking. Public hosting and competitive anti-cheat are not
 implemented. See [online architecture](ONLINE_ARCHITECTURE.md) and
-[Performance V2](PERFORMANCE.md).
+[Performance V3](PERFORMANCE.md).
 
 Upcoming product work and release gates are in [ROADMAP](ROADMAP.md).
 Hardware evidence and release acceptance are separate in [WINDOWS_ACCEPTANCE](WINDOWS_ACCEPTANCE.md).

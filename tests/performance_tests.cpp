@@ -27,9 +27,9 @@ int main() {
     const auto missed=CalculatePerformance(*nm,miss,100,0);
     if (!perfect || !faster || !slower || !imperfect || !missed) return 1;
     bool ok=Check(std::abs(*perfect-1.2*std::pow(nm->stars,2.2))<1e-9,
-        "PP V2 uses one tenth of the former coefficient");
+        "PP V3 preserves the 1.2 coefficient");
     auto historical=*nm;
-    historical.difficultyVersion=4;
+    historical.difficultyVersion=5;
     ok &= Check(!CalculatePerformance(historical,ss,100,0),"old difficulty snapshot cannot award current PP");
     ok &= Check(*faster>*perfect && *perfect>*slower &&
         *perfect>*imperfect && *imperfect>*missed,"physical strain, accuracy and misses");
