@@ -14,6 +14,9 @@ public:
     void Click(account::SessionManager* account,const std::filesystem::path& root,
         const std::filesystem::path& folder,const std::string& setId,const std::string& title);
     void Tick(account::SessionManager* account);
+    // Refresh only the visible saved set; no network or disk work on the UI thread.
+    void ObserveSet(account::SessionManager* account,std::string_view authoringId);
+    const std::string& IdentityStatus() const noexcept {return identityStatus_;}
     const std::string& Status() const noexcept {return status_;}
     const std::string& Button() const noexcept {return button_;}
     bool Enabled() const noexcept {return enabled_;}
@@ -32,6 +35,8 @@ private:
     std::optional<online::PublicationRequest> request_;
     std::string owner_,title_,status_,button_="PUBLISH";
     bool submitted_=false,enabled_=false,abandoned_=false;
-    std::chrono::steady_clock::time_point next_{};
+    std::chrono::steady_clock::time_point next_{},identityNext_{};
+    std::string identityOwner_,identityTarget_,identityStatus_;
+    bool identityPending_=false;
 };
 }

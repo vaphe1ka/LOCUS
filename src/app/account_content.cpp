@@ -18,6 +18,7 @@ bool SessionManager::ContentBusyLocked() const noexcept {
         Busy(content_.leaderboard.phase) ||
         Busy(content_.profile.phase) ||
         Busy(content_.ranking.phase) ||
+        Busy(content_.ownerSet.phase) ||
         Busy(content_.publication.phase);
 }
 bool SessionManager::ContentQueuedLocked() const noexcept {
@@ -27,6 +28,7 @@ bool SessionManager::ContentQueuedLocked() const noexcept {
         content_.leaderboard.phase==MapFetchPhase::Queued ||
         content_.profile.phase==MapFetchPhase::Queued ||
         content_.ranking.phase==MapFetchPhase::Queued ||
+        content_.ownerSet.phase==MapFetchPhase::Queued ||
         content_.publication.phase==MapFetchPhase::Queued;
 }
 bool SessionManager::CanBeginUserOperationLocked() const {
@@ -40,6 +42,7 @@ void SessionManager::CancelContentLocked() noexcept {
     content_.leaderboardCancel.store(true);
     content_.profileCancel.store(true);
     content_.rankingCancel.store(true);
+    content_.ownerSetCancel.store(true);
     content_.publicationCancel.store(true);
 }
 
@@ -51,6 +54,8 @@ void SessionManager::ClearContentLocked() {
     content_.leaderboard={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},content_.leaderboard.revision+1};
     content_.profile={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},content_.profile.revision+1};
     content_.ranking={MapFetchPhase::Idle,{},online::FetchStatus::Success,{},content_.ranking.revision+1};
+    const auto ownerSetRevision=content_.ownerSet.revision+1;
+    content_.ownerSet={};content_.ownerSet.revision=ownerSetRevision;
     const auto publicationRevision=content_.publication.revision+1;
     content_.publication={};content_.publication.revision=publicationRevision;content_.publicationArchive.clear();
     content_.publicationRetry=false;
@@ -109,6 +114,28 @@ void SessionManager::CancelCatalog() {
 CatalogView SessionManager::CatalogSnapshot() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return content_.catalog;
+}
+bool SessionManager::BeginOwnerSet(std::string_view id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!CanBeginUserOperationLocked()||!online::OwnerSetPath(id))return false;
+    content_.ownerSetCancel.store(false);
+    content_.ownerSet={MapFetchPhase::Queued,view_.player->id,std::string(id),
+        online::FetchStatus::Success,{},content_.ownerSet.revision+1};
+    wake_.notify_one();return true;
+}
+void SessionManager::CancelOwnerSet() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!Busy(content_.ownerSet.phase))return;
+    content_.ownerSetCancel.store(true);
+    if(content_.ownerSet.phase==MapFetchPhase::Queued){
+        content_.ownerSet.phase=MapFetchPhase::Cancelled;
+        content_.ownerSet.status=online::FetchStatus::Cancelled;
+        ++content_.ownerSet.revision;
+    }
+    wake_.notify_one();
+}
+OwnerSetView SessionManager::OwnerSetSnapshot() const {
+    std::lock_guard<std::mutex> lock(mutex_);return content_.ownerSet;
 }
 bool SessionManager::BeginPublication(const online::PublicationRequest& request,const std::filesystem::path& archive) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -261,6 +288,27 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
         content_.publication.phase=result.status==online::PublicationStatus::Success?MapFetchPhase::Succeeded:
             result.status==online::PublicationStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
         ++content_.publication.revision;
+        return;
+    }
+    if (content_.ownerSet.phase==MapFetchPhase::Queued){
+        const auto owner=content_.ownerSet.playerId,id=content_.ownerSet.authoringId;
+        content_.ownerSet.phase=MapFetchPhase::Running;++content_.ownerSet.revision;
+        const auto generation=content_.ownerSet.revision;
+        lock.unlock();
+        online::OwnerSetResult result;
+        try{result=backend_->FetchOwnerSet(session,id,content_.ownerSetCancel);}catch(...){}
+        lock.lock();
+        if(shutdown_||!desired_||content_.ownerSet.phase!=MapFetchPhase::Running||
+            content_.ownerSet.revision!=generation||content_.ownerSet.playerId!=owner||
+            content_.ownerSet.authoringId!=id)return;
+        if(content_.ownerSetCancel.load())result.status=online::FetchStatus::Cancelled;
+        if(result.entry&&(result.entry->authoringId!=id||!online::PackagePath(result.entry->setId)||
+            !online::PackagePath(result.entry->publicationId)))result.status=online::FetchStatus::InvalidDescriptor;
+        content_.ownerSet.status=result.status;
+        if(result.status==online::FetchStatus::Success)content_.ownerSet.entry=std::move(result.entry);
+        content_.ownerSet.phase=result.status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
+            result.status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
+        ++content_.ownerSet.revision;
         return;
     }
     if (content_.ranking.phase==MapFetchPhase::Queued){

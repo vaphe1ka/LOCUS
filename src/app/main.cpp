@@ -505,8 +505,12 @@ int main(int argc, char** argv) try {
         editorFiles.PollOpen();
         if (editorSet.PollMutation()) libraryRefresh.Request(library,menuStatus);
         if (editorSet.PollImport()) libraryRefresh.Request(library,menuStatus);
+        if(state.screen==Screen::Editor){
+            const auto& set=editorSet.FrameView();
+            editorPublication.ObserveSet(onlineAccount.get(),set.managed?std::string_view(set.id):std::string_view{});
+        }else editorPublication.ObserveSet(onlineAccount.get(),{});
         if(state.screen==Screen::Editor||editorPublication.Active())editorPublication.Tick(onlineAccount.get());
-        if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled());
+        if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled(),editorPublication.IdentityStatus());
         if (state.screen==Screen::Home || state.screen==Screen::Profile || state.screen==Screen::SongSelect)
             playerSummary.Update(homeUi.profile);
         if (libraryUi.bestRanks!=homeUi.profile.snapshot.bestRanks)

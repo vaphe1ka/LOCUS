@@ -206,6 +206,7 @@ void NativeEditorUi::Sync(const EditorUiState& ui, const std::string& title,
         SetText("editor-set-hint", setView->managed ? "" :
                 "ATTACH AUDIO, THEN OPEN THE DRAFT TO CREATE THE SET");
         SetText("editor-publication-status",setView->publicationStatus);
+        SetText("editor-publication-identity",setView->publicationIdentity);
         SetText("editor-publish-label",setView->publicationButton);
         if(auto* button=document_->GetElementById("editor-publish")){
             if(setView->managed&&setView->publicationEnabled)button->RemoveAttribute("disabled");

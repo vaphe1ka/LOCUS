@@ -120,7 +120,7 @@ struct EditorSetView {
     // A published catalog refresh permits a retry of failed lazy loads
     // even if the difficulty's content fingerprint is unchanged.
     std::uint64_t catalogRevision = 0;
-    std::string publicationStatus,publicationButton="PUBLISH";
+    std::string publicationStatus,publicationButton="PUBLISH",publicationIdentity;
     bool publicationEnabled=false;
 };
 enum class EditorSetField { None, Title, Artist, Mapper, Tags };

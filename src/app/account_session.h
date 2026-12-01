@@ -51,6 +51,9 @@ public:
         std::size_t,const std::atomic_bool&) {
         return {online::ScoreStatus::Unavailable,{}};
     }
+    virtual online::OwnerSetResult FetchOwnerSet(const Session&,std::string_view,const std::atomic_bool&) {
+        return {online::FetchStatus::Unavailable,{}};
+    }
     virtual online::PublicationResult PublishMap(const Session&,const online::PublicationRequest&,
         const std::filesystem::path&,bool,const std::atomic_bool&) {
         return {online::PublicationStatus::Unavailable,{}};
@@ -104,6 +107,13 @@ struct CatalogView {
     std::uint64_t revision = 0;
 };
 
+struct OwnerSetView {
+    MapFetchPhase phase=MapFetchPhase::Idle;
+    std::string playerId,authoringId;
+    online::FetchStatus status=online::FetchStatus::Success;
+    std::optional<online::OwnerSet> entry;
+    std::uint64_t revision=0;
+};
 struct PublicationView {
     MapFetchPhase phase=MapFetchPhase::Idle;
     std::string playerId;
@@ -253,6 +263,9 @@ public:
     bool BeginPublication(const online::PublicationRequest& request,const std::filesystem::path& archive);
     bool RefreshPublication(std::uint64_t revision,bool retryUpload=false);
     PublicationView PublicationSnapshot() const;
+    bool BeginOwnerSet(std::string_view authoringId);
+    void CancelOwnerSet();
+    OwnerSetView OwnerSetSnapshot() const;
     bool BeginRanking();
     void CancelRanking();
     RankingView RankingSnapshot() const;
@@ -336,6 +349,8 @@ private:
         std::atomic_bool rankingCancel{false};
         std::atomic_bool profileCancel{false};
         std::atomic_bool leaderboardCancel{false};
+        OwnerSetView ownerSet;
+        std::atomic_bool ownerSetCancel{false};
         PublicationView publication;
         std::filesystem::path publicationArchive;
         bool publicationRetry=false;

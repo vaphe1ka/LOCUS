@@ -99,6 +99,44 @@ void EditorPublication::Click(account::SessionManager* account,const fs::path& r
     (void)root;(void)folder;(void)setId;(void)title;
 #endif
 }
+void EditorPublication::ObserveSet(account::SessionManager* account,std::string_view id) {
+    if(!account||id.empty()){
+        if(account&&!identityTarget_.empty())account->CancelOwnerSet();
+        identityOwner_.clear();identityTarget_.clear();identityStatus_.clear();
+        identityPending_=false;identityNext_={};return;
+    }
+    const auto session=account->Snapshot();
+    const auto owner=session.player?session.player->id:std::string{};
+    if(owner!=identityOwner_||id!=identityTarget_){
+        account->CancelOwnerSet();
+        identityOwner_=owner;identityTarget_=std::string(id);
+        identityPending_=false;identityNext_={};identityStatus_.clear();
+    }
+    if(!SignedIn(session))return;
+    if(identityPending_){
+        const auto view=account->OwnerSetSnapshot();
+        if(view.playerId!=owner||view.authoringId!=id){
+            identityPending_=false;identityNext_={};return;
+        }
+        if(view.phase==Phase::Queued||view.phase==Phase::Running)return;
+        identityPending_=false;
+        if(view.phase==Phase::Succeeded){
+            identityStatus_=view.entry?"ONLINE SET "+view.entry->setId.substr(0,8)+" / PUB "+view.entry->publicationId.substr(0,8):
+                "NO CURRENT ONLINE PUBLICATION";
+            identityNext_=Clock::now()+30s;
+        }else{
+            identityStatus_="ONLINE PUBLICATION IDENTITY UNAVAILABLE";
+            identityNext_=Clock::now()+15s;
+        }
+    }
+    if(!identityPending_&&Clock::now()>=identityNext_){
+        identityNext_=Clock::now()+1s;
+        if(account->BeginOwnerSet(id)){
+            identityPending_=true;
+            if(identityStatus_.empty())identityStatus_="CHECKING ONLINE PUBLICATION";
+        }
+    }
+}
 void EditorPublication::Tick(account::SessionManager* account) {
     if(!account){enabled_=false;status_="ONLINE DISABLED";return;}
     const auto session=account->Snapshot();
@@ -155,6 +193,7 @@ void EditorPublication::Tick(account::SessionManager* account) {
     }
     button_="PUBLISH";
     if(online::PublicationTerminal(state)){
+        if(state==State::Succeeded)identityNext_={};
         Clean();enabled_=true;return;
     }
     if(Clock::now()>=next_){

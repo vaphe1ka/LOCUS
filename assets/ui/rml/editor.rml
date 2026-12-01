@@ -60,6 +60,7 @@
         <button data-action="set-folder"><span class="button-label">OPEN FOLDER</span></button>
         <button data-action="set-restore"><span class="button-label">RESTORE</span></button></div>
       <div id="editor-publication-status" class="editor-setup-caption"></div>
+      <div id="editor-publication-identity" class="editor-setup-caption"></div>
     </div>
     <div id="editor-set-audio" class="editor-set-panel">
       <div class="editor-set-title">AUDIO &amp; TIMING</div>

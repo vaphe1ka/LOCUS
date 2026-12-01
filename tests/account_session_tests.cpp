@@ -68,6 +68,8 @@ struct Control {
     std::atomic_int publicationCalls{0};
     std::atomic_bool publicationEntered{false},publicationRelease{false};
     bool blockPublication=false;
+    std::atomic_bool ownerSetEntered{false},ownerSetRelease{false};
+    bool blockOwnerSet=false;
     std::vector<online::PublicationRequest> publicationRequests;
     std::vector<bool> publicationUploads;
     bool blockMap = false;
@@ -122,6 +124,13 @@ public:
         if (c.failRefresh) return {SignInStatus::ExchangeFailed, {}};
         return {SignInStatus::Success, Session{{c.wrongOwner ? "player-b" : "player-a", "Alpha"},
             {"access.b", "refresh.b", 120}, Clock::now() + 120s}};
+    }
+    online::OwnerSetResult FetchOwnerSet(const Session&,std::string_view id,const std::atomic_bool&) override {
+        c.ownerSetEntered=true;
+        while(c.blockOwnerSet&&!c.ownerSetRelease.load())std::this_thread::sleep_for(1ms);
+        return {online::FetchStatus::Success,online::OwnerSet{
+            "10000000-0000-0000-0000-000000000001",std::string(id),
+            "20000000-0000-0000-0000-000000000001","Title","Artist"}};
     }
     online::PublicationResult PublishMap(const Session& current,const online::PublicationRequest& request,
         const fs::path&,bool upload,const std::atomic_bool&) override {
@@ -389,6 +398,24 @@ int main() {
         Check(c.revoked == "refresh.b", "old refresh credential revoked instead of rotated one");
     }
     constexpr auto id="10000000-0000-0000-0000-000000000001";
+    for(bool late:{false,true}){
+        Control c;c.blockOwnerSet=late;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(!manager.BeginOwnerSet("local"),"anonymous owner library");
+        Check(manager.BeginSignIn(),"owner library login");Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginOwnerSet("local"),"queue owner lookup");
+        Until([&]{return c.ownerSetEntered.load();},"owner lookup started");
+        if(late){
+            manager.SignOut();
+            Check(manager.OwnerSetSnapshot().phase==MapFetchPhase::Idle,"clear owner identity on signout");
+            c.ownerSetRelease=true;Wait(manager,SessionPhase::SignedOut);
+            Check(!manager.OwnerSetSnapshot().entry&&manager.OwnerSetSnapshot().playerId.empty(),"late owner identity discarded");
+        }else{
+            Until([&]{return manager.OwnerSetSnapshot().phase==MapFetchPhase::Succeeded;},"owner lookup succeeded");
+            auto snapshot=manager.OwnerSetSnapshot();
+            Check(snapshot.entry&&snapshot.entry->authoringId=="local"&&snapshot.playerId=="player-a","owner identity bound");
+        }
+    }
     for(bool late:{false,true}){
         Control c;c.blockPublication=late;
         const online::PublicationRequest request{id,{123,std::string(64,'a')}};

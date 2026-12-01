@@ -94,6 +94,7 @@ const EditorSetView& EditorSetController::FrameView() const {
         cache.selectedId=ui.setSelectedId;
     }
     cache.view.publicationStatus=publicationStatus_;
+    cache.view.publicationIdentity=publicationIdentity_;
     cache.view.publicationButton=publicationButton_;
     cache.view.publicationEnabled=publicationEnabled_;
     return cache.view;

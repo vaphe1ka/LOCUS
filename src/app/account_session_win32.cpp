@@ -100,6 +100,16 @@ private:
         return {SignInStatus::Success, std::move(next)};
     }
 public:
+    online::OwnerSetResult FetchOwnerSet(const Session& current,std::string_view id,
+        const std::atomic_bool& cancel) override {
+        if(cancel.load())return {online::FetchStatus::Cancelled,{}};
+        if(!leased_)return {online::FetchStatus::Unauthorized,{}};
+        const auto path=online::OwnerSetPath(id);
+        if(!path)return {online::FetchStatus::InvalidDescriptor,{}};
+        if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if(!api_)return {online::FetchStatus::TransportFailed,{}};
+        return online::ReadOwnerSet(api_->Get(*path,current.tokens.access,online::OwnerSetResponseLimit,cancel),id);
+    }
     online::PublicationResult PublishMap(const Session& current,const online::PublicationRequest& request,
         const std::filesystem::path& archive,bool upload,const std::atomic_bool& cancel) override {
         using S=online::PublicationStatus;

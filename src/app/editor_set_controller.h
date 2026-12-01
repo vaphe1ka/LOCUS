@@ -67,8 +67,9 @@ public:
     void Request(EditorSetAction action);
     using PublishAction=std::function<void(const std::filesystem::path&,const std::string&,const std::string&)>;
     void SetPublishAction(PublishAction action){publishAction_=std::move(action);}
-    void SetPublicationPresentation(const std::string& status,const std::string& button,bool enabled){
-        publicationStatus_=status;publicationButton_=button;publicationEnabled_=enabled;
+    void SetPublicationPresentation(const std::string& status,const std::string& button,bool enabled,
+        const std::string& identity={}){
+        publicationStatus_=status;publicationButton_=button;publicationEnabled_=enabled;publicationIdentity_=identity;
     }
     // The native SET panel and legacy authoring handler share one validated
     // metadata publication path. The identity prevents stale-focus writes.
@@ -139,7 +140,7 @@ private:
     EditorImportJob import_;
     std::uint64_t importCatalogRevision_=0,importDiskEpoch_=0;
     PublishAction publishAction_;
-    std::string publicationStatus_,publicationButton_="PUBLISH";
+    std::string publicationStatus_,publicationButton_="PUBLISH",publicationIdentity_;
     bool publicationEnabled_=false;
 };
 
