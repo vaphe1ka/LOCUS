@@ -64,15 +64,6 @@ bool ParseSongPreviewMs(std::string_view input, int& value) noexcept {
     return true;
 }
 
-bool EditorSetNeedsConfirmation(const EditorSetRequest& request) noexcept {
-    return request.discardsDraft ||
-           request.action == EditorSetAction::DeleteDifficulty ||
-           request.action == EditorSetAction::DeleteSongSet ||
-           request.action == EditorSetAction::WithdrawOnline ||
-           request.action == EditorSetAction::RestoreOnline ||
-           request.action == EditorSetAction::Publish;
-}
-
 const EditorSetView& EditorSetController::FrameView() const {
     auto& cache=viewCache_;
     const auto catalog=ctx_.library.Revision();

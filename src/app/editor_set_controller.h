@@ -34,7 +34,14 @@ struct EditorSetRequest {
     std::uint64_t visibilityRevision=0;
     std::string setId,difficultyId; // stable target across save-before-confirm renames
 };
-bool EditorSetNeedsConfirmation(const EditorSetRequest& request) noexcept;
+inline bool EditorSetNeedsConfirmation(const EditorSetRequest& request) noexcept {
+    return request.discardsDraft ||
+           request.action == EditorSetAction::DeleteDifficulty ||
+           request.action == EditorSetAction::DeleteSongSet ||
+           request.action == EditorSetAction::WithdrawOnline ||
+           request.action == EditorSetAction::RestoreOnline ||
+           request.action == EditorSetAction::Publish;
+}
 // Parse a whole-millisecond Song Set preview position without touching the chart.
 bool ParseSongPreviewMs(std::string_view input, int& value) noexcept;
 
