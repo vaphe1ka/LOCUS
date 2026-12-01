@@ -86,7 +86,8 @@ core::PlayMods AttemptReceipt::Mods() const noexcept {
     mods.SetRatePercent(request.ratePercent);
     return mods;
 }
-std::optional<AttemptReceipt> ParseAttemptReceipt(const net::HttpResult& response,const AttemptRequest& expected) {
+std::optional<AttemptReceipt> ParseAttemptReceipt(const net::HttpResult& response,const AttemptRequest& expected,
+    bool requireCurrentRules) {
     if(!ValidRequest(expected)||response.error!=net::HttpError::None||
         (response.status!=200&&response.status!=201&&response.status!=202)||
         (response.contentType!="application/json"&&response.contentType!="application/json; charset=utf-8")||
@@ -104,17 +105,20 @@ std::optional<AttemptReceipt> ParseAttemptReceipt(const net::HttpResult& respons
             j.at("gameplaySha256").get<std::string>()!=expected.gameplaySha256||
             j.at("audioDurationMs").get<std::uint64_t>()!=expected.audioDurationMs||
             j.at("ratePercent").get<std::uint64_t>()!=static_cast<std::uint64_t>(expected.ratePercent)||
-            j.at("modFlags").get<std::uint64_t>()!=expected.modFlags||
+            j.at("modFlags").get<std::uint64_t>()!=expected.modFlags) return {};
+        for(const char* key:{"judgementVersion","difficultyVersion","performanceVersion"})
+            if(!Unsigned(j,key,std::numeric_limits<int>::max())||j.at(key)==0)return {};
+        if(requireCurrentRules&&(
             j.at("judgementVersion").get<std::uint64_t>()!=core::kJudgementRulesVersion||
             j.at("difficultyVersion").get<std::uint64_t>()!=core::kChartDifficultyVersion||
-            j.at("performanceVersion").get<std::uint64_t>()!=core::kPerformanceVersion) return {};
+            j.at("performanceVersion").get<std::uint64_t>()!=core::kPerformanceVersion))return {};
         AttemptReceipt receipt;
         receipt.request=expected;
         receipt.id=j.at("id").get<std::string>();
         receipt.modSeed=j.at("modSeed").get<std::uint32_t>();
-        receipt.judgementVersion=core::kJudgementRulesVersion;
-        receipt.difficultyVersion=core::kChartDifficultyVersion;
-        receipt.performanceVersion=core::kPerformanceVersion;
+        receipt.judgementVersion=j.at("judgementVersion").get<int>();
+        receipt.difficultyVersion=j.at("difficultyVersion").get<int>();
+        receipt.performanceVersion=j.at("performanceVersion").get<int>();
         if(!AttemptPath(receipt.id)||(!core::HasMod(expected.modFlags,core::PlayMod::Random)&&receipt.modSeed!=0))return {};
         receipt.issuedAt=j.at("issuedAt").get<std::string>();
         receipt.expiresAt=j.at("expiresAt").get<std::string>();

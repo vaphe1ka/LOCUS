@@ -43,6 +43,7 @@ const char* AttemptStatus(online::AttemptStatus status) {
     case S::InvalidResponse:return "Invalid attempt receipt";
     case S::NotIssued:return "Attempt no longer usable";
     case S::InvalidRequest:return "Invalid attempt request";
+    case S::LocalFailure:return "Attempt journal unavailable";
     }
     return "Attempt failed";
 }
@@ -62,6 +63,8 @@ const char* QueueStatus(const account::ReplayQueueEntry& entry){
     case S::Terminal:
         if(entry.state==A::Expired)return "EXPIRED";
         if(entry.state==A::Rejected)return "REJECTED";
+        if(entry.state==A::Revoked)return "MAP WITHDRAWN";
+        if(entry.state==A::Abandoned)return "ABANDONED";
         return "FAILED";
     case S::LocalFailure:return "LOCAL ERROR";
     }
@@ -272,6 +275,19 @@ void NativeCatalogUi::QueueDetails(){
     else if(queue_.submitting)status="Processing pending replay...";
     else if(!queue_.available)status="Queue unavailable / refresh";
     else status=std::to_string(queue_.pending)+" pending replays";
+    using R=online::AttemptRecoveryStatus;
+    switch(queue_.attemptRecovery){
+    case R::Clean:break;
+    case R::Reconciled:status+=" / ATTEMPT RECOVERED";break;
+    case R::Cancelled:status+=" / RECOVERY CANCELLED";break;
+    case R::Unauthorized:status+=" / RECOVERY AUTH REQUIRED";break;
+    case R::RateLimited:status+=" / RECOVERY SERVER BUSY";break;
+    case R::TransportFailed:status+=" / RECOVERY NETWORK ERROR";break;
+    case R::InvalidResponse:status+=" / RECOVERY INVALID RESPONSE";break;
+    case R::Conflict:status+=" / RECOVERY CONFLICT";break;
+    case R::LocalFailure:status+=" / JOURNAL LOCAL ERROR";break;
+    case R::Busy:status+=" / JOURNAL IN USE";break;
+    }
     if(queue_.commandStatus==Q::Failed)status+=" / LAST ACTION FAILED";
     text("online-queue-status",status);
     text("online-queue-selection",present?queueSelected_:"Select a pending replay");

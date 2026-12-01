@@ -190,8 +190,35 @@ public:
         double offset,const core::ReplayTrace& trace,std::string& error) override {
         const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);
         if(!root){error="Online store unavailable.";return online::OutboxStatus::LocalFailure;}
-        return online::SavePendingReplay(*root,owner,attempt,offset,trace,error);
+        const auto result=online::SavePendingReplay(*root,owner,attempt,offset,trace,error);
+        if((result==online::OutboxStatus::Saved||result==online::OutboxStatus::AlreadySaved)&&
+            intentLease_&&intentLease_->Matches(*root,owner)){
+            // Replay is already durable. A failed journal cleanup is safe:
+            // recovery will find the exact outbox record before abandoning.
+            std::string ignored;
+            online::ClearAttemptIntent(*root,owner,attempt.request,ignored);
+            intentLease_.reset();
+        }
+        return result;
     }
+    online::AttemptRecoveryStatus RecoverAttempt(const Session& current,const std::atomic_bool& cancel) override {
+        using R=online::AttemptRecoveryStatus;
+        if(cancel.load())return R::Cancelled;
+        if(!leased_)return R::Unauthorized;
+        const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);
+        if(!root)return R::LocalFailure;
+        if(intentLease_)return R::Busy;
+        std::string error;
+        std::optional<online::AttemptRequest> previous;
+        if(!online::LoadAttemptIntent(*root,current.player.id,previous,error))return R::LocalFailure;
+        if(!previous)return R::Clean;
+        auto lease=online::AttemptIntentLease::Acquire(*root,current.player.id,error);
+        if(!lease)return R::Busy;
+        if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if(!api_)return R::TransportFailed;
+        return online::RecoverAttemptIntent(*api_,current.tokens.access,*root,current.player.id,cancel);
+    }
+    void ReleaseAttemptIntent() noexcept override {intentLease_.reset();}
     bool PendingReplays(const Session& current,online::OutboxIndex& index,std::string& error) override {
         if(!leased_){error="Account unavailable.";return false;}
         const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);
@@ -227,10 +254,31 @@ public:
     std::optional<std::string> NewAttemptRequestId() override {return net::GenerateRequestId();}
     online::AttemptResult Issue(const Session& current,const online::AttemptRequest& request,
                                 const std::atomic_bool& cancel) override {
-        if(cancel.load())return {online::AttemptStatus::Cancelled,{}};
-        if(!leased_)return {online::AttemptStatus::Unauthorized,{}};
+        using A=online::AttemptStatus;using R=online::AttemptRecoveryStatus;
+        if(cancel.load())return {A::Cancelled,{}};
+        if(!leased_)return {A::Unauthorized,{}};
+        const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);
+        if(!root)return {A::LocalFailure,{}};
+        std::string error;
+        if(!intentLease_)intentLease_=online::AttemptIntentLease::Acquire(*root,current.player.id,error);
+        if(!intentLease_||!intentLease_->Matches(*root,current.player.id))return {A::LocalFailure,{}};
+        std::optional<online::AttemptRequest> previous;
+        if(!online::LoadAttemptIntent(*root,current.player.id,previous,error))return {A::LocalFailure,{}};
         if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
-        if(!api_)return {online::AttemptStatus::TransportFailed,{}};
+        if(!api_)return {A::TransportFailed,{}};
+        if(previous&&previous->requestId!=request.requestId){
+            const auto recovered=online::RecoverAttemptIntent(*api_,current.tokens.access,*root,current.player.id,cancel);
+            switch(recovered){
+            case R::Clean:case R::Reconciled:break;
+            case R::Cancelled:return {A::Cancelled,{}};
+            case R::Unauthorized:return {A::Unauthorized,{}};
+            case R::RateLimited:return {A::RateLimited,{}};
+            case R::TransportFailed:return {A::TransportFailed,{}};
+            default:return {A::LocalFailure,{}};
+            }
+        }
+        if(!online::SaveAttemptIntent(*root,current.player.id,request,error))return {A::LocalFailure,{}};
+        // The atomic journal is durable before the first network PUT.
         return online::IssueAttempt(*api_,current.tokens.access,request,cancel);
     }
 private:
@@ -290,6 +338,7 @@ private:
     CredentialStore store_;
     std::filesystem::path directory_;
     bool leased_ = false;
+    std::unique_ptr<online::AttemptIntentLease> intentLease_;
     std::optional<Provider> provider_;
     std::unique_ptr<net::HttpsTransport> issuer_, api_;
 };

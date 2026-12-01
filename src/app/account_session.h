@@ -32,6 +32,11 @@ public:
         return {online::AttemptStatus::Unavailable,{}};
     }
     virtual bool SupportsReplayOutbox() const noexcept { return false; }
+    virtual online::AttemptRecoveryStatus RecoverAttempt(const Session&,const std::atomic_bool&) {
+        return online::AttemptRecoveryStatus::Clean;
+    }
+    // Called only when no live playback or unsaved trace owns the intent.
+    virtual void ReleaseAttemptIntent() noexcept {}
     // Local persistence is independent of live tokens: a completed taken
     // lease retains its original owner even if authentication has failed.
     virtual online::OutboxStatus SaveReplay(std::string_view,const online::AttemptReceipt&,
@@ -210,6 +215,7 @@ struct ReplayQueueView {
     std::shared_ptr<const std::vector<ReplayQueueEntry>> entries;
     QueueCommandStatus commandStatus=QueueCommandStatus::Idle;
     std::string commandId;
+    online::AttemptRecoveryStatus attemptRecovery=online::AttemptRecoveryStatus::Clean;
 };
 
 // One live result only; account history will use its own paged API.

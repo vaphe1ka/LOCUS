@@ -31,9 +31,10 @@ struct AttemptReceipt {
     core::PlayMods Mods() const noexcept;
 };
 std::optional<AttemptReceipt> ParseAttemptReceipt(const net::HttpResult& response,
-                                                  const AttemptRequest& expected);
+                                                  const AttemptRequest& expected,
+                                                  bool requireCurrentRules=true);
 enum class AttemptStatus { Success, Cancelled, Unauthorized, Unavailable, Conflict,
-    RateLimited, TransportFailed, InvalidResponse, NotIssued, InvalidRequest };
+    RateLimited, TransportFailed, InvalidResponse, NotIssued, InvalidRequest, LocalFailure };
 struct AttemptResult {
     AttemptStatus status=AttemptStatus::TransportFailed;
     std::optional<AttemptReceipt> receipt;

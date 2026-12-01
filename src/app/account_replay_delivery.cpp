@@ -109,15 +109,22 @@ void SessionManager::ServiceQueueLocked(std::unique_lock<std::mutex>& lock,const
     const auto manual=replay_.queueAction;
     const auto manualId=replay_.queueView.commandId;
     if(manual)replay_.queueView.commandStatus=QueueCommandStatus::Running;
+    const bool recover=!launch_.outstanding&&!replay_.saveJob;
+    auto recovery=replay_.queueView.attemptRecovery;
     replay_.queueView.scanning=true;++replay_.queueView.revision;
     lock.unlock();
+    if(recover){
+        try{recovery=backend_->RecoverAttempt(session,cancel_);}
+        catch(...){recovery=online::AttemptRecoveryStatus::LocalFailure;}
+    }
     online::OutboxIndex index;
     std::string error;
     bool listed=false;
     try{listed=backend_->PendingReplays(session,index,error);}catch(...){}
     lock.lock();
     if(shutdown_||!desired_||!view_.player||view_.player->id!=owner)return;
-    replay_.queueView.scanning=false;replay_.queueView.available=listed;++replay_.queueView.revision;
+    replay_.queueView.scanning=false;replay_.queueView.available=listed;
+    replay_.queueView.attemptRecovery=recovery;++replay_.queueView.revision;
     replay_.queueView.pending=listed?index.requestIds.size():0;
     auto rows=std::make_shared<std::vector<ReplayQueueEntry>>();
     if(listed){
@@ -199,7 +206,8 @@ void SessionManager::ServiceQueueLocked(std::unique_lock<std::mutex>& lock,const
             replay_.scoreAfter=Clock::now();++replay_.scoreView.revision;
         }else if(result.status==online::SubmissionStatus::Terminal&&result.state){
             using A=online::AttemptState;using S=online::ScoreStatus;
-            replay_.scoreView.status=*result.state==A::Expired?S::Expired:*result.state==A::Rejected?S::Rejected:S::Failed;
+            replay_.scoreView.status=*result.state==A::Expired?S::Expired:
+                (*result.state==A::Rejected||*result.state==A::Revoked||*result.state==A::Abandoned)?S::Rejected:S::Failed;
             ++replay_.scoreView.revision;
         }
     }

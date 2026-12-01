@@ -110,10 +110,15 @@ void SessionManager::ReleaseLaunchResourcesLocked(std::unique_lock<std::mutex>& 
         unused=std::move(launch_.ready);
         launch_.request.reset();
     }
+    const bool releaseIntent=!launch_.outstanding&&!replay_.saveJob&&
+        (shutdown||launch_.view.phase==LaunchPhase::Idle||launch_.view.phase==LaunchPhase::Cancelled||
+         launch_.view.phase==LaunchPhase::Failed);
+    if(releaseIntent)replay_.queueAfter=Clock::now();
     // Prepared map cleanup may touch the disk. Never destroy its lease
     // under the account mutex, including during normal process shutdown.
     lock.unlock();
     retired.reset();abandoned.reset();unused.reset();
+    if(releaseIntent)backend_->ReleaseAttemptIntent();
     lock.lock();
 }
 
@@ -198,7 +203,8 @@ bool SessionManager::ServiceLaunchLocked(std::unique_lock<std::mutex>& lock,cons
         } else if(result.status==online::AttemptStatus::TransportFailed||
             result.status==online::AttemptStatus::InvalidResponse||
             result.status==online::AttemptStatus::Unauthorized||
-            result.status==online::AttemptStatus::RateLimited) {
+            result.status==online::AttemptStatus::RateLimited||
+            result.status==online::AttemptStatus::LocalFailure) {
             // Explicit retry uses the exact same request and lease.
             launch_.view.phase=LaunchPhase::Retryable;
         } else launch_.view.phase=result.status==online::AttemptStatus::Cancelled?LaunchPhase::Cancelled:LaunchPhase::Failed;

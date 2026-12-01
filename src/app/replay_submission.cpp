@@ -69,7 +69,7 @@ AttemptRecoveryStatus RecoverAttemptIntent(AttemptRecoverySource& source,
     if(response.status==429)return R::RateLimited;
     if(response.status==204)return response.body.empty()?retire():R::InvalidResponse;
     if(response.status==200){
-        const auto receipt=ParseAttemptReceipt(response,*request);
+        const auto receipt=ParseAttemptReceipt(response,*request,false);
         return receipt&&receipt->state==AttemptState::Abandoned?retire():R::InvalidResponse;
     }
     if(response.status!=409)return response.status>=500?R::TransportFailed:R::InvalidResponse;
@@ -79,7 +79,7 @@ AttemptRecoveryStatus RecoverAttemptIntent(AttemptRecoverySource& source,
     if(cancel.load()||response.error==net::HttpError::Cancelled)return R::Cancelled;
     if(response.error!=net::HttpError::None)return R::TransportFailed;
     if(response.status==401||response.status==403)return R::Unauthorized;
-    const auto receipt=ParseAttemptReceipt(response,*request);
+    const auto receipt=ParseAttemptReceipt(response,*request,false);
     return receipt&&receipt->replay?retire():R::Conflict;
 }
 
