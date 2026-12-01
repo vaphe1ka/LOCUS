@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/song_library.h"
+#include "app/run_results.h"
 
 #include <string>
 #include <future>
@@ -62,27 +63,41 @@ public:
     bool Request(const LibraryChart& selected,std::uint64_t revision,
                  const LibraryPlaybackContext& context,std::string& error,
                  bool preservePitch=false,std::uint64_t diskEpoch=0);
+    // A replay request freezes the result identity and local audio preference.
+    // The demo has no installed chart and is represented by a null selection.
+    bool RequestReplay(const LibraryChart* selected,const core::Chart& demo,
+                       const RunResultsStore& store,const RunResult& result,
+                       std::uint64_t revision,const LibraryPlaybackContext& context,
+                       std::string& error,bool preservePitch=false,std::uint64_t diskEpoch=0);
     State Poll(const LibraryChart* selected,std::uint64_t revision,
                const LibraryPlaybackContext& context,double now,std::string& error,
-               std::uint64_t diskEpoch=0);
+               std::uint64_t diskEpoch=0,const RunResult* visibleReplay=nullptr);
     void Cancel() noexcept;
 private:
+    struct ReplayRequest {
+        RunResultsStore store;
+        RunResult result;
+        std::optional<core::Chart> demo;
+    };
     struct RequestData {
         LibraryChart chart;
         std::uint64_t revision=0,diskEpoch=0;
         std::shared_ptr<const EncodedMusicSource> audio;
         bool pitch=false, decodePitch=false;
+        std::shared_ptr<const ReplayRequest> replay;
     };
     struct Outcome {
         core::LoadedChart chart;
         std::shared_ptr<const EncodedMusicSource> audio;
         std::shared_ptr<const PreparedPitchAudio> pcm;
+        std::optional<core::ReplayTrace> replay;
         std::string error;
     };
     std::optional<RequestData> desired_;
     std::shared_ptr<std::atomic<bool>> cancel_;
     std::future<Outcome> worker_;
-    bool Matches(const LibraryChart* selected,std::uint64_t revision,std::uint64_t diskEpoch) const;
+    bool Matches(const LibraryChart* selected,std::uint64_t revision,std::uint64_t diskEpoch,
+                 const RunResult* visibleReplay=nullptr) const;
 };
 
 // Use only with an owned prepared revision lease. Caller retains the lease

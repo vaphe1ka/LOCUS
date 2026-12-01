@@ -788,26 +788,6 @@ int main(int argc, char** argv) try {
                 onlineScreen.SetPlaybackError("PLAY FAILED: "+musicError);
             }
         }
-        if (previousScreen==Screen::Results && state.screen==Screen::Results &&
-            menuEvents.watchReplay && displayedResult && !anyModal) {
-            locus::app::ReplayLaunchInfo replayInfo;
-            if (displayedResult->songSetId=="builtin-demo" && !transport.Ready()) {
-                libraryUi.replayNotice="REPLAY: DEMO AUDIO UNAVAILABLE";
-            } else if (locus::app::LaunchSavedReplay(
-                    libraryLaunch,resultsStore,*displayedResult,replayInfo,now)) {
-                replaySource=*displayedResult;
-                loadedNewChart=customChart;
-                playedChartPath=std::move(replayInfo.chart);
-                playedBackgroundPath=std::move(replayInfo.background);
-                playedRunKey={replaySource->songSetId,replaySource->difficultyId};
-                playedGameplayRevision=replaySource->gameplayRevision;
-                playedSongTitle=replaySource->songTitle;
-                playCameFromEditor=false;
-                libraryUi.replayNotice.clear();
-            } else {
-                libraryUi.replayNotice="REPLAY: "+musicError;
-            }
-        }
         if (state.screen == Screen::SongSelect) {
             if (menuEvents.refresh) {
                 std::string queued;
@@ -821,27 +801,65 @@ int main(int argc, char** argv) try {
                 editorUi.tab = locus::app::EditorTab::Set;
         }
 
-        // Poll only while the requested chart is still the visible selection.
-        // Modal/navigation/revision changes cancel the pending launch.
+        // One cancellable preparation owner for local PLAY and saved replays.
+        // Only the matching visible selection/result and disk epoch may commit.
         {
             const bool canLaunch=state.screen==Screen::SongSelect && !anyModal &&
                 !libraryUi.modsOpen && libraryUi.HasFilteredSelection(library);
+            const bool canReplay=previousScreen==Screen::Results && state.screen==Screen::Results &&
+                displayedResult && !anyModal;
+            const auto* visibleReplay=canReplay?&*displayedResult:nullptr;
+            const locus::app::LibraryChart* selected=canLaunch?libraryUi.Selected(library):nullptr;
+            int replaySong=-1,replayChart=-1;
+            const bool demoReplay=visibleReplay && visibleReplay->songSetId=="builtin-demo" &&
+                visibleReplay->difficultyId=="00000000000000000000000000000001";
+            if (visibleReplay && !demoReplay && library.FindChartById(
+                    visibleReplay->songSetId,visibleReplay->difficultyId,replaySong,replayChart))
+                selected=&library.Songs()[static_cast<std::size_t>(replaySong)]
+                    .charts[static_cast<std::size_t>(replayChart)];
             const locus::app::LibraryPlaybackContext playback{
                 localSong,loadedAudioPath,activeChart,chartTitle,chartPlayback,judge,gameSession,customChart};
-            const auto result=libraryPlay.Poll(canLaunch?libraryUi.Selected(library):nullptr,
-                library.Revision(),playback,now,musicError,library.DiskMutationEpoch());
+            if (visibleReplay && menuEvents.watchReplay) {
+                const int rate=static_cast<int>(std::lround(visibleReplay->practiceRate*100));
+                const bool stretch=rate!=100 && !libraryUi.mods.PitchFollowsRate(rate);
+                if (demoReplay && !transport.Ready()) {
+                    libraryPlay.Cancel();
+                    libraryUi.replayNotice="REPLAY: DEMO AUDIO UNAVAILABLE";
+                } else if (libraryPlay.RequestReplay(selected,demo,resultsStore,*visibleReplay,
+                        library.Revision(),playback,musicError,stretch,library.DiskMutationEpoch()))
+                    libraryUi.replayNotice="PREPARING REPLAY...";
+                else libraryUi.replayNotice="REPLAY: "+musicError;
+            }
+            const bool previousCustom=customChart;
+            const auto result=libraryPlay.Poll(selected,library.Revision(),playback,now,musicError,
+                library.DiskMutationEpoch(),visibleReplay);
             if (result==locus::app::AsyncLibraryPlay::State::Activated) {
+                if (visibleReplay) {
+                    if (previousCustom!=customChart) gameSession.Stop(previousCustom);
+                    replaySource=*visibleReplay;
+                    playedChartPath=selected?selected->file:std::filesystem::path{};
+                    playedBackgroundPath=selected?library.Songs()[static_cast<std::size_t>(replaySong)].backgroundImage:
+                        std::filesystem::path{};
+                    playedRunKey={replaySource->songSetId,replaySource->difficultyId};
+                    playedGameplayRevision=replaySource->gameplayRevision;
+                    playedSongTitle=replaySource->songTitle;
+                    playCameFromEditor=false;
+                    libraryUi.SelectSong(demoReplay?0:replaySong+1,library);
+                    if (selected) libraryUi.SelectChart(replayChart,library);
+                    libraryUi.replayNotice.clear();
+                }
                 gameSession.SetMods(libraryUi.mods);
-                loadedNewChart=true;
+                loadedNewChart=customChart;
                 state.screen=Screen::Play;
                 libraryUi.notice.clear();
                 now=MonotonicSeconds();
                 input=FrameInput{};
             } else if (result==locus::app::AsyncLibraryPlay::State::Failed) {
-                libraryUi.notice="PLAY FAILED: "+musicError;
-            } else if (result==locus::app::AsyncLibraryPlay::State::Idle &&
-                       libraryUi.notice=="PREPARING CHART...") {
-                libraryUi.notice.clear();
+                if (visibleReplay) libraryUi.replayNotice="REPLAY: "+musicError;
+                else libraryUi.notice="PLAY FAILED: "+musicError;
+            } else if (result==locus::app::AsyncLibraryPlay::State::Idle) {
+                if (libraryUi.notice=="PREPARING CHART...") libraryUi.notice.clear();
+                if (libraryUi.replayNotice=="PREPARING REPLAY...") libraryUi.replayNotice.clear();
             }
         }
 

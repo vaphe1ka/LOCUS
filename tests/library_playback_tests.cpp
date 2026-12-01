@@ -7,6 +7,7 @@
 #include "app/game_session.h"
 #include "app/local_music.h"
 #include "app/pitch_preserving_stream.h"
+#include "app/run_results.h"
 #include "song_fixture.h"
 #include "app/chart_file.h"
 #include "app/song_set_storage.h"
@@ -322,6 +323,51 @@ int main() {
             loader.Poll(&difficulty,4,ctx,0.0,error,10)==app::AsyncLibraryPlay::State::Pending &&
             loader.Poll(&difficulty,4,ctx,0.0,error,11)==app::AsyncLibraryPlay::State::Idle,
             "disk mutation cancels a launch even before catalog revision advances");
+
+        // Saved replay uses the same worker and validates against the
+        // authored chart before the owner can adopt a new decoder.
+        app::RunResultsStore results(root/"results","abcdef0123456789abcdef0123456789");
+        core::TurnJudge recorded(authored.route);
+        recorded.SetOffsetSeconds(authored.offsetSeconds);
+        recorded.BeginReplayCapture();
+        recorded.PressHeading(core::Heading::Up,1.0);
+        const auto* trace=recorded.CompletedReplay();
+        app::RunResult run;
+        run.songSetId=difficulty.songSetId;
+        run.difficultyId=authored.difficultyId;
+        run.gameplayRevision=difficulty.gameplayRevision;
+        run.songTitle=manifest.title;
+        run.chartTitle=authored.title;
+        run.grades=recorded.Counts();
+        run.notesJudged=recorded.Counts().Resolved();
+        run.statistics=recorded.Statistics();
+        if (!Check(trace && results.Save(run,error,trace) && run.hasReplay,
+                   "saved replay fixture")) return 1;
+        const auto awaitReplay=[&](const app::RunResult& visible) {
+            auto result=app::AsyncLibraryPlay::State::Pending;
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+            while (result==app::AsyncLibraryPlay::State::Pending &&
+                   std::chrono::steady_clock::now()<deadline) {
+                result=loader.Poll(&difficulty,5,ctx,0.0,error,11,&visible);
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return result;
+        };
+        auto invalid=run;
+        invalid.grades={0,1,0,0};
+        invalid.accuracyPercent=invalid.grades.AccuracyPercent();
+        invalid.statistics.reset();
+        ok &= Check(loader.RequestReplay(&difficulty,core::MakeDemoChart(),results,invalid,5,ctx,error,false,11) &&
+            awaitReplay(invalid)==app::AsyncLibraryPlay::State::Failed && !session.IsReplay(),
+            "worker rejects replay with a mismatching stored score");
+        ok &= Check(loader.RequestReplay(&difficulty,core::MakeDemoChart(),results,run,5,ctx,error,false,11) &&
+            awaitReplay(run)==app::AsyncLibraryPlay::State::Activated && session.IsReplay(),
+            "worker validates saved replay before activating its chart");
+        session.ClearReplay();
+        ok &= Check(loader.RequestReplay(&difficulty,core::MakeDemoChart(),results,run,5,ctx,error,false,11) &&
+            loader.Poll(&difficulty,5,ctx,0.0,error,11,&run)==app::AsyncLibraryPlay::State::Pending &&
+            loader.Poll(nullptr,5,ctx,0.0,error,11)==app::AsyncLibraryPlay::State::Idle &&
+            !session.IsReplay(),"leaving results cancels replay activation");
     }
     backend.duration=3.010;
     ok &= Check(!app::ActivateOnlineDifficulty(*lease,onlineContext,1.0,error)&&

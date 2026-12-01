@@ -105,9 +105,20 @@ bool ActivateLibraryDifficulty(const LibraryChart& selected,
     return true;
 }
 
-bool AsyncLibraryPlay::Matches(const LibraryChart* selected,std::uint64_t revision,std::uint64_t diskEpoch) const {
-    return desired_ && selected && desired_->revision==revision && desired_->diskEpoch==diskEpoch &&
-        selected->file==desired_->chart.file &&
+bool AsyncLibraryPlay::Matches(const LibraryChart* selected,std::uint64_t revision,
+        std::uint64_t diskEpoch,const RunResult* visibleReplay) const {
+    if (!desired_ || desired_->revision!=revision || desired_->diskEpoch!=diskEpoch)
+        return false;
+    if (desired_->replay) {
+        const auto& expected=desired_->replay->result;
+        if (!visibleReplay || expected.id!=visibleReplay->id ||
+            expected.playerId!=visibleReplay->playerId ||
+            expected.songSetId!=visibleReplay->songSetId ||
+            expected.difficultyId!=visibleReplay->difficultyId ||
+            expected.gameplayRevision!=visibleReplay->gameplayRevision) return false;
+        if (desired_->replay->demo) return !selected;
+    } else if (visibleReplay) return false;
+    return selected && selected->file==desired_->chart.file &&
         selected->gameplayRevision==desired_->chart.gameplayRevision;
 }
 
@@ -136,9 +147,47 @@ bool AsyncLibraryPlay::Request(const LibraryChart& selected,std::uint64_t revisi
     } catch (const std::exception& e) { Cancel(); error=e.what(); return false; }
 }
 
+bool AsyncLibraryPlay::RequestReplay(const LibraryChart* selected,const core::Chart& demo,
+        const RunResultsStore& store,const RunResult& result,std::uint64_t revision,
+        const LibraryPlaybackContext& context,std::string& error,bool preservePitch,std::uint64_t diskEpoch) {
+    const bool builtIn=result.songSetId=="builtin-demo" &&
+        result.difficultyId=="00000000000000000000000000000001";
+    if (!result.hasReplay || !ValidRunResult(result) ||
+        result.judgementVersion!=core::kJudgementRulesVersion) {
+        Cancel();
+        error="No compatible saved replay.";
+        return false;
+    }
+    if (!builtIn && (!selected || selected->songSetId!=result.songSetId ||
+        selected->metadata.difficultyId!=result.difficultyId ||
+        selected->gameplayRevision!=result.gameplayRevision)) {
+        Cancel();
+        error="The recorded chart revision is not installed.";
+        return false;
+    }
+    const bool pitch=!builtIn && preservePitch && context.song.Backend().SupportsPitchPreserving();
+    if (Matches(selected,revision,diskEpoch,&result) && desired_->pitch==pitch) {
+        error.clear();
+        return true;
+    }
+    Cancel();
+    try {
+        if (builtIn) {
+            desired_.emplace();
+            desired_->revision=revision;
+            desired_->diskEpoch=diskEpoch;
+        } else if (!Request(*selected,revision,context,error,preservePitch,diskEpoch)) return false;
+        desired_->replay=std::make_shared<const ReplayRequest>(ReplayRequest{
+            store,result,builtIn?std::optional<core::Chart>(demo):std::nullopt});
+        error.clear();
+        return true;
+    } catch (const std::exception& e) { Cancel(); error=e.what(); return false; }
+}
+
 AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
-        std::uint64_t revision,const LibraryPlaybackContext& context,double now,std::string& error,std::uint64_t diskEpoch) {
-    if (!Matches(selected,revision,diskEpoch)) Cancel();
+        std::uint64_t revision,const LibraryPlaybackContext& context,double now,std::string& error,
+        std::uint64_t diskEpoch,const RunResult* visibleReplay) {
+    if (!Matches(selected,revision,diskEpoch,visibleReplay)) Cancel();
     if (worker_.valid() && worker_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
         const bool current=desired_ && cancel_ && !cancel_->load(std::memory_order_relaxed);
         Outcome outcome;
@@ -149,11 +198,23 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
         if (current) {
             const auto path=desired_->chart.audioFile.wstring();
             const bool pitch=desired_->pitch;
+            const bool isReplay=static_cast<bool>(desired_->replay);
+            const bool builtIn=isReplay && desired_->replay->demo.has_value();
             desired_.reset();
             try {
-                if (!outcome.error.empty() || !outcome.audio) {
+                if (!outcome.error.empty() || (isReplay && !outcome.replay) ||
+                    (!builtIn && !outcome.audio)) {
                     error=outcome.error.empty()?"Cannot prepare song audio.":std::move(outcome.error);
                     return State::Failed;
+                }
+                if (builtIn) {
+                    context.activeChart=std::move(outcome.chart.route);
+                    context.chartTitle="BUILT-IN DEMO";
+                    context.judge.SetOffsetSeconds(0.0);
+                    context.customChart=false;
+                    context.session.SetReplay(std::move(*outcome.replay));
+                    error.clear();
+                    return State::Activated;
                 }
                 const bool reuse=context.song.Ready() && context.loadedAudioPath==path &&
                     context.song.EncodedSource()==outcome.audio;
@@ -170,6 +231,7 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
                 auto& target=reuse?context.song:replacement;
                 if (pitch && !target.AdoptPreparedPitch(std::move(outcome.pcm),error)) return State::Failed;
                 CommitDifficulty(std::move(outcome.chart),path,reuse?nullptr:&replacement,context,now);
+                if (isReplay) context.session.SetReplay(std::move(*outcome.replay));
                 error.clear();
                 return State::Activated;
             } catch (const std::exception& e) { error=e.what(); return State::Failed; }
@@ -183,8 +245,23 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
             worker_=std::async(std::launch::async,[request=*desired_,stop] {
                 Outcome outcome;
                 if (stop->load(std::memory_order_relaxed)) return outcome;
-                if (!request.chart.CopyPayload(outcome.chart,outcome.error)) return outcome;
+                const bool builtIn=request.replay && request.replay->demo.has_value();
+                if (builtIn) outcome.chart.route=*request.replay->demo;
+                else if (!request.chart.CopyPayload(outcome.chart,outcome.error)) return outcome;
                 if (stop->load(std::memory_order_relaxed)) return outcome;
+                if (request.replay) {
+                    core::ReplayTrace trace;
+                    const auto& replay=*request.replay;
+                    if (!replay.store.LoadReplay(replay.result,trace,outcome.error)) return outcome;
+                    if (stop->load(std::memory_order_relaxed)) return outcome;
+                    if (!VerifyRunReplay(replay.result,trace,outcome.chart.route,
+                        core::ChartGameplayRevision(outcome.chart),outcome.chart.offsetSeconds)) {
+                        outcome.error="Replay does not reproduce this difficulty revision.";
+                        return outcome;
+                    }
+                    outcome.replay=std::move(trace);
+                }
+                if (builtIn || stop->load(std::memory_order_relaxed)) return outcome;
                 outcome.audio=ReadEncodedMusic(request.chart.audioFile.wstring(),
                     outcome.error,stop.get(),request.audio);
                 // A changed file also invalidates previously decoded PCM.
