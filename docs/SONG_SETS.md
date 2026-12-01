@@ -316,9 +316,10 @@ local winner, modulo rotation/reflection. This includes composed candidates.
 Each can be evaluated in eight orientations, with its musical prior relative
 to the first-pass winner. Repeated motifs and any motif serving as an
 inheritance reference keep their established full gesture, as do theme-linked
-boundaries. The search evaluates transition strain, decaying per-key workload
-and total physical-key balance. The original
-solution is retained if the search cannot improve the same objective. Exact
+boundaries. The search prioritizes explicit occurrence bans, then shared orientation
+of recognized multi-phrase themes, then transition strain, decaying per-key
+workload and total physical-key balance. The original
+solution is retained if the search cannot improve the same ordered objective. Exact
 note times never change; independent motifs may change shape and articulation. **Literal repeats**
 keeps a recognised motif's orientation and bypasses the orientation search.
 Both rotation/reflection and Literal repeats preserve the same chord positions
@@ -334,7 +335,10 @@ positions inherit the complete reference gesture modulo a single square symmetry
 including diagonal positions and their directions. Only unmatched hits are newly
 articulated. Common prefixes use the same rule. Exact motifs take precedence;
 Flow also shares full exact motifs, and Classic retains its fixed cycle.
-Explicit occurrence bans take precedence over motif identity; the constrained
+Exact rhythmic/voice repetitions preserve articulation even at neutral or zero
+motif preference. Setting motif preference to zero opts out of inherited
+variation anchors and multi-phrase theme constraints. Explicit occurrence bans
+take precedence over motif identity; the constrained
 fallback can alter individual notes rather than violate a user prohibition. This index is bounded by phrase length (24 hits),
 not by all pairs of phrases.
 

@@ -16,6 +16,7 @@
 #include <map>
 #include <functional>
 #include <utility>
+#include <tuple>
 
 namespace locus::core {
 
@@ -951,13 +952,18 @@ struct BeamState {
     Hands hands;
     double cost=0;
     std::uint8_t parent=0, variant=0;
+    unsigned themeBreaks=0;
 };
 struct BeamTrace {
     std::uint8_t parent=0, variant=0;
 };
 
-SearchRank BeamRank(const BeamState& state,double balanceWeight) {
-    return Rank(state.hands,state.cost+balanceWeight*state.hands.Imbalance());
+auto BeamRank(const BeamState& state,double balanceWeight) {
+    // Explicit user bans first, recognizable musical themes second, then
+    // physical comfort and balance. A cheap local transition cannot buy a
+    // broken recurring theme. Other searches leave themeBreaks at zero.
+    return std::make_tuple(state.hands.patterns.violations,state.themeBreaks,
+        state.cost+balanceWeight*state.hands.Imbalance());
 }
 
 bool SameFuture(const Hands& a,const Hands& b) {
@@ -992,9 +998,9 @@ void OptimizePlan(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
                           const std::atomic<bool>* cancelled) {
     if (plan.size()<2) return;
     constexpr double changeCost=1.25;
-    // Musical prioritizes recognizable themes; Flow keeps its original objective.
-    const double themeCost=2.5*phrases.front().weights[W::Motifs];
-    const auto themes=style==TaikoStyle::Musical ? ThemeTransitions(phrases,plan) :
+    // Zero motif preference explicitly opts out of cross-phrase theme links.
+    const auto themes=style==TaikoStyle::Musical && phrases.front().weights.Value(W::Motifs)>0. ?
+        ThemeTransitions(phrases,plan) :
         std::vector<ThemeTransition>{};
     std::vector<BeamState> beam(1), candidates, next;
     candidates.reserve(beamWidth*8*familyWidth);
@@ -1012,7 +1018,7 @@ void OptimizePlan(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
         baseline.cost+=EvaluatePlayed(original,p,map.notes,baseline.hands,style);
         const bool incomingTheme=!themes.empty() && themes[i].active;
         const bool outgoingTheme=!themes.empty() && i+1<themes.size() && themes[i+1].active;
-        if (incomingTheme && themes[i].mismatch[0][0]) baseline.cost+=themeCost;
+        if (incomingTheme && themes[i].mismatch[0][0]) ++baseline.themeBreaks;
         candidates.clear();
         const auto& alternatives=plan[i].alternatives;
         const bool allowAlternatives=style==TaikoStyle::Musical &&
@@ -1036,7 +1042,7 @@ void OptimizePlan(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
                     state.parent=static_cast<std::uint8_t>(parent);
                     state.variant=static_cast<std::uint8_t>(family*8+s);
                     if (incomingTheme && themes[i].mismatch[beam[parent].variant%8][s])
-                        state.cost+=themeCost;
+                        ++state.themeBreaks;
                     state.cost+=EvaluatePlayed(shape,p,map.notes,state.hands,style)+priorDelta;
                     if (state.variant) state.cost+=changeCost;
                     candidates.push_back(state);
@@ -1254,7 +1260,7 @@ bool GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
             }
             if (related) {
                 related->reference=true;
-                motif.parent=related;
+                if (options.weights.Value(W::Motifs)>0.) motif.parent=related;
                 if (match) motif.aligned=match->aligned;
                 else for (std::size_t j=0;j<prefix.size();++j) motif.aligned.emplace_back(j,j);
             }

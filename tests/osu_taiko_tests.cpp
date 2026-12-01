@@ -460,6 +460,12 @@ void ThemeRecognition() {
     }
     const auto converted=Convert(map);
     Check(converted==Convert(map));
+    constexpr std::size_t themeSize=16;
+    const std::vector<H> first(converted.begin(),converted.begin()+themeSize);
+    for (std::size_t start=themeSize;start<converted.size();start+=themeSize) {
+        const std::vector<H> current(converted.begin()+start,converted.begin()+start+themeSize);
+        Check(EquivalentGesture(first,current));
+    }
     for (std::size_t i=0;i<converted.size();++i)
         if (!map.notes[i].strong && IsDiagonal(converted[i])) {
             const double beat=(map.notes[i].timeMs-map.timing[0].startMs)/map.timing[0].beatMs;
