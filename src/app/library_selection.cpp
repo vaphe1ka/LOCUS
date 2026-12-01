@@ -388,6 +388,13 @@ core::ResultRank SongSelectUi::BestRank(const SongLibrary& library,int song,int 
         bestRanks->Find(identity.set,identity.chart,identity.revision);
 }
 
+const LibrarySong* SelectedMenuSong(const SongLibrary& library,
+        const SongSelectUi& ui,bool requireVisible) {
+    if (ui.selectedSong<=0 || static_cast<std::size_t>(ui.selectedSong)>library.Songs().size() ||
+        (requireVisible && !ui.HasFilteredSelection(library))) return nullptr;
+    return &library.Songs()[static_cast<std::size_t>(ui.selectedSong-1)];
+}
+
 const std::string& DemoGameplayRevision() {
     static const auto revision=[] {
         core::LoadedChart chart;

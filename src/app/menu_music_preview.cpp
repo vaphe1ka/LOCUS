@@ -167,6 +167,15 @@ void MenuMusicPreview::FadeOut(double now) {
     wantedPath_.clear();
     error_.clear();
     CancelRead();
+    // A suspended preview (PLAY/RESULTS or a modal) must not be resumed
+    // just to fade out when entering a different screen.
+    if (paused_) {
+        pending_=Source::None;
+        pendingPath_.clear();
+        ActivatePending(now);
+        paused_=false;
+        return;
+    }
     // Repeated requests (e.g. empty filtered selection) must not restart
     // the same fade every frame and keep the old song audible forever.
     if ((switching_ && pending_==Source::None) ||

@@ -10,6 +10,12 @@ enum class Screen {
     Home, Play, Editor, Results, Listen, SongSelect, Skin, Settings, Profile, Online
 };
 
+// HOME and song selection are one menu-media domain. Gameplay and
+// Results can suspend that media; tools and settings have their own media.
+inline constexpr bool UsesMenuMedia(Screen screen) noexcept {
+    return screen==Screen::Home || screen==Screen::SongSelect;
+}
+
 // The only raylib-only screens are the gameplay canvas and Listen transport.
 inline constexpr bool UsesNativeScreen(Screen screen) noexcept {
     switch (screen) {

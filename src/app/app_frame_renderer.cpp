@@ -121,7 +121,7 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
                         ? gameplay.skin.background
                         : ApprovedUiTheme().background);
     // Static Nightbloom atmosphere belongs to menus, never gameplay.
-    if (state.screen == Screen::Home) {
+    if (state.screen == Screen::Home && (!background || !background->Ready())) {
         const float w = static_cast<float>(GetScreenWidth());
         const float h = static_cast<float>(GetScreenHeight());
         DrawRectangleGradientEx({0, 0, w, h},
@@ -136,9 +136,9 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
     // aspect ratio without distortion and crops the excess at the edges.
     if (background && background->Ready() &&
         (state.screen == Screen::Play || state.screen == Screen::Results ||
-         state.screen == Screen::SongSelect || state.screen == Screen::Editor)) {
+         UsesMenuMedia(state.screen) || state.screen == Screen::Editor)) {
         const unsigned char veil = state.screen == Screen::Play ? static_cast<unsigned char>(std::lround(settings.backgroundDim*255.0/100.0))
-            : state.screen == Screen::SongSelect ? 132
+            : UsesMenuMedia(state.screen) ? 132
             : state.screen == Screen::Editor ? 202 : 190;
         background->DrawCover(GetScreenWidth(), GetScreenHeight(), veil);
     }

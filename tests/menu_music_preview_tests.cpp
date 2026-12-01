@@ -76,6 +76,14 @@ int main() {
     }
     check(preview.HasActiveMusic() && backend.opens==1 && backend.ownerOnly,
           "only latest audio reaches owner-thread decoder");
+    preview.Pause(now);
+    preview.Update(now+2.0,1.0f);
+    check(preview.HasActiveMusic() && backend.opens==1,
+          "gameplay suspension retains the menu decoder");
+    preview.Resume(now+3.0);
+    now+=3.0;
+    check(preview.Select(&b,nullptr,now,error) && backend.opens==1,
+          "return to menu resumes selected source without reopening");
     preview.Select(&c,nullptr,now,error);
     preview.Select(&c,nullptr,now+0.07,error);
     const auto failDeadline=std::chrono::steady_clock::now()+std::chrono::seconds(3);
@@ -99,6 +107,7 @@ int main() {
     check(preview.RestoreOutput(now+4.0) && backend.opens==3 && backend.ownerOnly,
           "second device reconnection uses the same owner");
     now+=4.0;
+    preview.Pause(now);
     preview.FadeOut(now+0.1);
     preview.Update(now+0.5,1.0f);
     check(!preview.HasActiveMusic(),"leaving menu retires stream");

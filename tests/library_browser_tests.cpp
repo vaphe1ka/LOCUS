@@ -536,6 +536,9 @@ int main() {
                 songFiltered[1].chart == 0 && songFiltered[2].chart == 1,
                 "song-name search displays all difficulties case-insensitively");
     ui.search = "no-such-song";
+    ok &= Check(SelectedMenuSong(library,ui,false)!=nullptr &&
+                SelectedMenuSong(library,ui,true)==nullptr,
+                "HOME retains selected song independently of a nonmatching library query");
     ok &= Check(LibraryTreeRows(library, ui).empty(),
                 "unmatched song query yields empty scroll tree");
     {

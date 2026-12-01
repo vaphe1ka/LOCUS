@@ -155,6 +155,12 @@ struct SongSelectUi {
     std::optional<core::ChartDifficulty> SelectedDifficulty(const SongLibrary& songs) const;
 };
 
+// HOME retains the selected song even if the last library filter is
+// empty; Song Select only previews a visible result. No borrowed pointer
+// survives catalog publication.
+const LibrarySong* SelectedMenuSong(const SongLibrary& library,
+    const SongSelectUi& ui,bool requireVisible);
+
 // Immutable, unmodified built-in chart rating shared by summary and rows.
 const core::ChartDifficulty& DemoChartDifficulty();
 const std::string& DemoGameplayRevision();

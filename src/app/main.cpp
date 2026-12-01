@@ -75,6 +75,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <random>
 #include <cstring>
 #include <cstdlib>
 #include <memory>
@@ -247,6 +248,7 @@ int main(int argc, char** argv) try {
         std::cerr << "LIBRARY_SCAN_START_FAIL " << menuStatus << '\n';
     locus::app::SongSelectUi libraryUi;
     libraryUi.notice = menuStatus;
+    bool initialMenuSelectionPending=true;
     locus::app::ApplyInitialFullscreen(settings,settingsUi);
 
     AppState state;
@@ -533,6 +535,20 @@ int main(int argc, char** argv) try {
             if (scanned == locus::app::AsyncLibraryRefresh::PollState::Published) {
                 locus::app::RestoreLibrarySelection(
                     library, libraryUi, bookmark, std::move(scanNotice), menuStatus);
+                if (initialMenuSelectionPending) {
+                    initialMenuSelectionPending=false;
+                    // Uniform over songs, not difficulties. Do not select
+                    // the demo if a real Song Set is installed.
+                    if (libraryUi.selectedSong==0 && libraryUi.search.empty() &&
+                        !library.Songs().empty() &&
+                        locus::app::UsesMenuMedia(state.screen)) {
+                        std::mt19937 random(static_cast<std::uint32_t>(
+                            std::chrono::steady_clock::now().time_since_epoch().count()));
+                        const auto index=std::uniform_int_distribution<int>(
+                            1,static_cast<int>(library.Songs().size()))(random);
+                        libraryUi.SelectSong(index,library);
+                    }
+                }
             } else if (scanned == locus::app::AsyncLibraryRefresh::PollState::Failed) {
                 libraryUi.notice = "LIBRARY SCAN FAILED: " + scanNotice;
                 menuStatus = libraryUi.notice;
@@ -797,11 +813,9 @@ int main(int argc, char** argv) try {
         // Freeze visual outro and independent library preview whenever the
         // native confirmation blocks input; preserve easing progress.
         if (!wasAnyModal && anyModal) {
-            if (state.screen == Screen::SongSelect) menuMusic.Pause(now);
             if (state.screen == Screen::Play || state.screen == Screen::Results)
                 presentation.Pause(now);
         } else if (wasAnyModal && !anyModal) {
-            if (state.screen == Screen::SongSelect) menuMusic.Resume(now);
             if (state.screen == Screen::Play || state.screen == Screen::Results)
                 presentation.Resume(now);
         }
@@ -962,23 +976,30 @@ int main(int argc, char** argv) try {
             }
         }
 
-        // Menu listening never borrows the chart's scored stream. A change
-        // of selected audio or preview time fades out the old track and
-        // starts the replacement at silence, then eases it back up.
-        if (state.screen == Screen::SongSelect && !state.quitConfirmation &&
-            !libraryUi.HasFilteredSelection(library)) {
-            menuMusic.FadeOut(now);
-        } else if (state.screen == Screen::SongSelect && !state.quitConfirmation) {
-            const locus::app::LibrarySong* selected = nullptr;
-            if (libraryUi.selectedSong > 0 &&
-                libraryUi.selectedSong <= static_cast<int>(library.Songs().size()))
-                selected = &library.Songs()[static_cast<std::size_t>(
-                    libraryUi.selectedSong - 1)];
-            std::string error;
-            if (!menuMusic.Select(selected, libraryUi.Selected(library), now, error))
-                libraryUi.notice = "MENU MUSIC FAILED: " + error;
-        } else if (previousScreen == Screen::SongSelect &&
-                   state.screen != Screen::SongSelect) {
+        // HOME and Song Select share one menu transport and selection.
+        // Keep its cursor across scored play/results, never mix the menu
+        // stream into an attempt. Other screens retire menu audio normally.
+        const bool menuVisible=locus::app::UsesMenuMedia(state.screen);
+        const bool menuBlocked=state.quitConfirmation || state.levelExitConfirmation;
+        if (menuVisible) {
+            if (menuBlocked) menuMusic.Pause(now);
+            else {
+                menuMusic.Resume(now);
+                const auto* selected=locus::app::SelectedMenuSong(library,libraryUi,
+                    state.screen==Screen::SongSelect);
+                if (selected || (state.screen==Screen::SongSelect &&
+                        libraryUi.HasFilteredSelection(library) && libraryUi.selectedSong==0)) {
+                    std::string error;
+                    if (!menuMusic.Select(selected,selected?libraryUi.Selected(library):nullptr,now,error)) {
+                        libraryUi.notice="MENU MUSIC FAILED: "+error;
+                        if (state.screen==Screen::Home) menuStatus=libraryUi.notice;
+                    }
+                } else menuMusic.FadeOut(now);
+            }
+        } else if (state.screen==Screen::Play || state.screen==Screen::Results) {
+            menuMusic.Pause(now);
+        } else {
+            // FadeOut retires an already paused stream without resuming it.
             menuMusic.FadeOut(now);
         }
         if (state.screen != previousScreen) {
@@ -1281,11 +1302,10 @@ int main(int argc, char** argv) try {
         // Artwork lives at Song Set scope, independent of difficulty/BPM.
         // Cached GPU resources change only when the selected image changes.
         std::filesystem::path artPath;
-        if (state.screen == Screen::SongSelect) {
-            if (libraryUi.HasFilteredSelection(library) && libraryUi.selectedSong > 0 &&
-                libraryUi.selectedSong <= static_cast<int>(library.Songs().size()))
-                artPath = library.Songs()[static_cast<std::size_t>(
-                    libraryUi.selectedSong - 1)].backgroundImage;
+        if (locus::app::UsesMenuMedia(state.screen)) {
+            if (const auto* selected=locus::app::SelectedMenuSong(library,libraryUi,
+                    state.screen==Screen::SongSelect))
+                artPath=selected->backgroundImage;
         } else if (state.screen == Screen::Editor) {
             artPath = editorSetView.backgroundPath;
         } else if (state.screen == Screen::Results) {
