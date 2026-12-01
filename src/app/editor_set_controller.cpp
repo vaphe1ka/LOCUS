@@ -14,6 +14,7 @@
 #include "core/osu_taiko.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cctype>
 #include <filesystem>
@@ -266,10 +267,65 @@ void EditorSetController::Notice(const std::string& message, bool failed) {
     ctx_.ui.feedbackError = failed;
 }
 
+bool EditorSetController::StartMutation(int index,SetWrite write,std::string success) {
+    if (MutationBusy() || ImportBusy() || ctx_.files.Busy() || pending_) return false;
+    try {
+        auto snapshot=ctx_.library.SnapshotSet(index);
+        if (snapshot.Songs().size()!=1 || !snapshot.Songs().front().managed) {
+            Notice("SONG SET NO LONGER EXISTS",true);
+            return false;
+        }
+        ctx_.library.MarkDiskMutation();
+        mutationRevision_=ctx_.library.Revision();
+        mutationEpoch_=ctx_.library.DiskMutationEpoch();
+        mutationSuccess_=std::move(success);
+        mutation_=std::async(std::launch::async,
+            [snapshot=std::move(snapshot),write=std::move(write)]() mutable {
+                MutationOutcome result{std::move(snapshot)};
+                try { result.committed=write(result.snapshot,result.error); }
+                catch (const std::exception& e) { result.error=e.what(); }
+                catch (...) { result.error="Unexpected Song Set write failure."; }
+                return result;
+            });
+        Notice("UPDATING SONG SET...");
+        return true;
+    } catch (const std::exception& e) { Notice(e.what(),true); }
+    return false;
+}
+
+bool EditorSetController::PollMutation() {
+    if (!MutationBusy() ||
+        mutation_.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return false;
+    try {
+        auto result=mutation_.get();
+        if (!result.committed) {
+            ctx_.library.MarkDiskMutation();
+            Notice(result.error.empty()?"SONG SET WRITE FAILED":result.error,true);
+            return false;
+        }
+        const auto bookmark=CaptureLibrarySelection(ctx_.library,ctx_.libraryUi);
+        if (!ctx_.library.PublishSetUpdate(std::move(result.snapshot),mutationRevision_,mutationEpoch_)) {
+            ctx_.library.MarkDiskMutation();
+            Notice("SONG SET SAVED ON DISK; RESCANNING CHANGED LIBRARY",true);
+            return true;
+        }
+        RestoreLibrarySelection(ctx_.library,ctx_.libraryUi,bookmark,ctx_.libraryUi.notice,ctx_.menuStatus);
+        Notice(mutationSuccess_);
+        return false;
+    } catch (const std::exception& e) {
+        ctx_.library.MarkDiskMutation();
+        Notice(e.what(),true);
+    } catch (...) {
+        ctx_.library.MarkDiskMutation();
+        Notice("UNEXPECTED SONG SET WORKER FAILURE",true);
+    }
+    return true;
+}
+
 bool EditorSetController::CommitMetadata(
     EditorSetField field, const std::string& rawValue,
     const std::string& expectedSetId) {
-    if (field == EditorSetField::None) return false;
+    if (field==EditorSetField::None || MutationBusy() || ImportBusy() || ctx_.files.Busy()) return false;
     const auto& view=FrameView();
     if (!view.managed || view.id != expectedSetId) {
         Notice("SONG SET CHANGED; REFRESH THE LIBRARY BEFORE EDITING", true);
@@ -300,15 +356,11 @@ bool EditorSetController::CommitMetadata(
             break;
         case EditorSetField::None: return false;
     }
-    std::string error;
-    if (!ctx_.library.SetSongMetadata(
-            static_cast<int>(it - songs.begin()),
-            title, artist, mapper, tags, error)) {
-        Notice(error, true);
-        return false;
-    }
-    Notice("SONG SET METADATA SAVED");
-    return true;
+    return StartMutation(static_cast<int>(it-songs.begin()),
+        [title=std::move(title),artist=std::move(artist),mapper=std::move(mapper),tags=std::move(tags)]
+        (SongLibrary& snapshot,std::string& error) {
+            return snapshot.SetSongMetadata(0,title,artist,mapper,tags,error);
+        },"SONG SET METADATA SAVED");
 }
 
 bool EditorSetController::SelectDifficultyId(const std::string& id) {
@@ -381,7 +433,7 @@ bool EditorSetController::EnterChart(double& now) {
 }
 
 void EditorSetController::HandleControls(const EditorControls& input) {
-    if (pending_) return;
+    if (pending_ || MutationBusy() || ctx_.files.Busy()) return;
     auto& ui = ctx_.ui;
     if (ui.tab == EditorTab::Route) {
         if (input.compareAction == ComparePickerAction::Select &&
@@ -429,6 +481,7 @@ void EditorSetController::HandleControls(const EditorControls& input) {
         request.folder = ctx_.files.ActiveSetFolder();
         request.previewMs = parsed;
         Execute(request);
+        return;
     }
     if (input.tempoValue || input.tempoAdd || input.tempoRemove) {
         const auto& view=FrameView();
@@ -446,7 +499,7 @@ void EditorSetController::HandleControls(const EditorControls& input) {
 }
 
 void EditorSetController::Request(EditorSetAction action) {
-    if (pending_ || ctx_.files.Busy() || action==EditorSetAction::None) return;
+    if (pending_ || MutationBusy() || ctx_.files.Busy() || action==EditorSetAction::None) return;
     const fs::path folder = ctx_.files.ActiveSetFolder();
     const LibrarySong* song = FindSet(ctx_.library, folder);
     EditorSetRequest request;
@@ -548,14 +601,14 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
             const int index = static_cast<int>(std::distance(all.begin(), it));
             if (request.action == EditorSetAction::SetPreviewExact) {
                 const int next = request.previewMs;
-                if (!ctx_.library.SetPreviewStartMs(index, next, error)) break;
-                Notice("PREVIEW FROM " + std::to_string(next) + " MS");
-                return true;
+                return StartMutation(index,[next](SongLibrary& snapshot,std::string& error) {
+                    return snapshot.SetPreviewStartMs(0,next,error);
+                },"PREVIEW FROM "+std::to_string(next)+" MS");
             }
             if (request.action == EditorSetAction::RemoveBackground) {
-                if (!ctx_.library.SetBackgroundImage(index, {}, error)) break;
-                Notice("SONG BACKGROUND REMOVED");
-                return true;
+                return StartMutation(index,[](SongLibrary& snapshot,std::string& error) {
+                    return snapshot.SetBackgroundImage(0,{},error);
+                },"SONG BACKGROUND REMOVED");
             }
             if (!pickers_.chooseBackground) {
                 error = "Background file picker unavailable.";
@@ -569,14 +622,12 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
             }
             // Validate real decoded pixels BEFORE copying and publishing
             // the Song Set manifest. A valid header alone is not sufficient.
-            Image candidate{};
-            if (!DecodeImageAssetFile(fs::path(picked.path), candidate, error))
-                break;
-            UnloadImage(candidate);
-            if (!ctx_.library.SetBackgroundImage(index, fs::path(picked.path), error))
-                break;
-            Notice("SONG BACKGROUND SAVED (ALL DIFFICULTIES)");
-            return true;
+            return StartMutation(index,[path=fs::path(picked.path)](SongLibrary& snapshot,std::string& error) {
+                Image candidate{};
+                if (!DecodeImageAssetFile(path,candidate,error)) return false;
+                UnloadImage(candidate);
+                return snapshot.SetBackgroundImage(0,path,error);
+            },"SONG BACKGROUND SAVED (ALL DIFFICULTIES)");
         }
         case EditorSetAction::Open: {
             if (request.chart!=fs::path(ctx_.chartPath)) {

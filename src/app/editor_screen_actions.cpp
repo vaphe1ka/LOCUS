@@ -12,7 +12,7 @@
 namespace locus::app {
 
 void EditorScreenActions::Apply(const FrameInput& input,double& now) {
-    if (context_.sets.ImportBusy() || context_.files.Busy()) return;
+    if (context_.sets.ImportBusy() || context_.sets.MutationBusy() || context_.files.Busy()) return;
     if (input.editor.seekSongTimeMs) {
         context_.session.ApplyControls(input.editor,now);
         return;
@@ -29,6 +29,7 @@ void EditorScreenActions::Apply(const FrameInput& input,double& now) {
         context_.sets.CommitMetadata(*input.editor.metadataField,
             input.editor.metadataValue, input.editor.metadataSetId);
     }
+    if (context_.sets.MutationBusy()) return;
     if (input.editor.difficultyTitle)
         context_.sets.CommitDifficultyTitle(*input.editor.difficultyTitle,now);
     if (context_.files.Busy()) return; // no second mutation in the same frame
@@ -101,6 +102,7 @@ void EditorScreenActions::Apply(const FrameInput& input,double& now) {
         if (context_.clock) now = context_.clock();
     }
 
+    if (context_.sets.MutationBusy() || context_.files.Busy()) return;
     switch (ChooseEditorCommand(input)) {
         case EditorFileCommand::NewDraft:
             context_.files.NewDraft();
@@ -127,7 +129,7 @@ void EditorScreenActions::Apply(const FrameInput& input,double& now) {
 }
 
 bool EditorScreenActions::PollTest(bool allow,double now) {
-    return context_.session.PollTest(allow && !context_.sets.ImportBusy() && !context_.files.Busy() &&
+    return context_.session.PollTest(allow && !context_.sets.ImportBusy() && !context_.sets.MutationBusy() && !context_.files.Busy() &&
         context_.ui.tab==EditorTab::Route,context_.testTarget,now,
         context_.files.WorkspaceViewRevision(),context_.error);
 }

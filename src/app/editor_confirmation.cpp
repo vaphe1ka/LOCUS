@@ -9,16 +9,18 @@ EditorPromptOwner EditorNavigation::Owner() const noexcept {
         discard_.Pending());
 }
 bool EditorNavigation::HasPrompt() const noexcept {
-    return files_.Busy() || deferred_!=DeferredSave::None || Owner()!=EditorPromptOwner::None;
+    return files_.Busy() || sets_.MutationBusy() || deferred_!=DeferredSave::None || Owner()!=EditorPromptOwner::None;
 }
 ConfirmationView EditorNavigation::View() const {
-    if (files_.Busy() || deferred_!=DeferredSave::None) {
+    if (files_.Busy() || sets_.MutationBusy() || deferred_!=DeferredSave::None) {
         ConfirmationView view;
         view.visible=true;
         view.canApprove=false;
         view.canCancel=files_.Loading();
-        view.heading=files_.Loading()?"OPENING EDITOR DOCUMENT":"SAVING CHARTS";
-        view.message=!files_.Loading()?"Writing charts and refreshing the library index.":
+        view.heading=sets_.MutationBusy()?"UPDATING SONG SET":
+            files_.Loading()?"OPENING EDITOR DOCUMENT":"SAVING CHARTS";
+        view.message=sets_.MutationBusy()?"Validating and writing shared song data.":
+            !files_.Loading()?"Writing charts and refreshing the library index.":
             "Reading the chart and audio. Your previous document is unchanged.";
         view.cancelLabel="Cancel";
         return view;
@@ -30,7 +32,7 @@ ConfirmationView EditorNavigation::View() const {
 void EditorNavigation::Handle(FrameInput& input,ConfirmationChoice choice) {
     // A committed write cannot be cancelled. Keep the editor alive and
     // responsive while excluding concurrent workspace mutations/navigation.
-    if (files_.Busy()) {
+    if (files_.Busy() || sets_.MutationBusy()) {
         if (files_.Loading() && (choice==ConfirmationChoice::Cancel || input.closeRequested))
             files_.CancelOpen();
         input=FrameInput{};
@@ -116,7 +118,7 @@ void EditorNavigation::SaveForQuit(FrameInput& input,bool blockedByUncommittedEd
             !files_.AnyDirty() && !blockedByUncommittedEdit;
         return;
     }
-    if (files_.Busy() || blockedByUncommittedEdit || !files_.AnyDirty()) return;
+    if (files_.Busy() || sets_.MutationBusy() || blockedByUncommittedEdit || !files_.AnyDirty()) return;
     if (files_.RequestSaveAll(clock_())) deferred_=DeferredSave::Quit;
 }
 } // namespace locus::app

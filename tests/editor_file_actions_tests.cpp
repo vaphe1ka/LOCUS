@@ -270,10 +270,25 @@ int main() {
                     "SET opens a standalone difficulty only after dirty-draft confirmation");
         managedSet.Confirm(false, true);
         app::EditorControls preview;
+        const auto waitMutation=[&] {
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+            while (managedSet.MutationBusy() && std::chrono::steady_clock::now()<deadline) {
+                managedSet.PollMutation();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return !managedSet.MutationBusy();
+        };
         preview.previewMsValue="750";
+        const auto previousPreview=managedLibrary.Songs()[0].previewStartMs;
         managedSet.HandleControls(preview);
-        ok &= Check(managedLibrary.Songs()[0].previewStartMs==750,
+        ok &= Check(managedSet.MutationBusy() && managedLibrary.Songs()[0].previewStartMs==previousPreview &&
+                    waitMutation() && managedLibrary.Songs()[0].previewStartMs==750,
                     "semantic preview value updates Song Set");
+        const auto setId=managedLibrary.Songs()[0].id;
+        ok &= Check(managedSet.CommitMetadata(app::EditorSetField::Artist,"Artist probe",setId) &&
+            managedSet.MutationBusy() && waitMutation() &&
+            managedLibrary.Songs()[0].artist=="Artist probe",
+            "metadata updates only after owner adopts worker result");
         preview.previewMsValue="invalid";
         managedSet.HandleControls(preview);
         ok &= Check(managedLibrary.Songs()[0].previewStartMs==750,

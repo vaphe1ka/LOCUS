@@ -91,10 +91,23 @@ public:
     void EditTaiko(TaikoEdit edit);
     void CancelPending() noexcept;
     bool ImportBusy() const noexcept { return import_.Busy(); }
+    bool MutationBusy() const noexcept { return mutation_.valid(); }
+    // Returns true if disk state needs a recovery scan.
+    bool PollMutation();
     // Returns true if the live catalog needs a recovery scan.
     bool PollImport();
 
 private:
+    struct MutationOutcome {
+        SongLibrary snapshot;
+        std::string error;
+        bool committed=false;
+    };
+    using SetWrite=std::function<bool(SongLibrary&,std::string&)>;
+    bool StartMutation(int index,SetWrite write,std::string success);
+    std::future<MutationOutcome> mutation_;
+    std::uint64_t mutationRevision_=0,mutationEpoch_=0;
+    std::string mutationSuccess_;
     EditorSetView BuildView() const;
     void UpdateViewSelection(EditorSetView& view) const;
     struct ViewCache {
