@@ -64,7 +64,9 @@ struct Control {
     std::atomic_int logins{0}, refreshes{0}, revokes{0}, restores{0}, remembers{0}, forgets{0};
     bool hasSaved = false, failRemember = false;
     std::atomic_bool mapEntered{false}, mapRelease{false}, mapCancelled{false};
-    std::atomic_int mapCalls{0};
+    std::atomic_int mapCalls{0},mapDiscards{0};
+    bool downloadJournal=false;
+    std::atomic_bool downloadPending{false};
     std::atomic_int publicationCalls{0};
     std::atomic_bool publicationEntered{false},publicationRelease{false};
     bool blockPublication=false;
@@ -287,6 +289,19 @@ public:
         score.grades.perfect=static_cast<int>(keys);score.pp=12.5;score.accuracyPercent=100;
         return {online::ScoreStatus::Verified,std::move(score)};
     }
+    online::DownloadQueueSnapshot LoadMapDownload(const Session& current) override {
+        Check(current.player.id=="player-a","download journal owner");
+        if(!c.downloadJournal||!c.downloadPending.load())return {};
+        online::Revision r;r.revisionId="10000000-0000-0000-0000-000000000001";
+        r.archive.bytes=10;
+        return {true,online::PendingDownload{std::move(r)}};
+    }
+    bool DiscardMapDownload(const Session& current,std::string_view id) override {
+        Check(current.player.id=="player-a"&&id=="10000000-0000-0000-0000-000000000001",
+            "discard download owner/identity");
+        ++c.mapDiscards;c.downloadPending=false;
+        return true;
+    }
     online::FetchStatus FetchMap(const Session& current,std::string_view id,
                                  const std::atomic_bool& cancel,const online::MapProgress& progress) override {
         Check(current.player.id=="player-a" && (current.tokens.access=="access.a" || current.tokens.access=="access.b"),
@@ -297,6 +312,7 @@ public:
         c.mapEntered=true;
         while(c.blockMap && !c.mapRelease.load()) std::this_thread::sleep_for(1ms);
         c.mapCancelled=cancel.load();
+        if(c.downloadJournal)c.downloadPending=cancel.load()||c.mapStatus!=online::FetchStatus::Success;
         return c.mapStatus; // Deliberately return late success on cancellation.
     }
     bool Revoke(const Session& current, const std::atomic_bool&) override {
@@ -525,6 +541,35 @@ int main() {
         Until([&]{return manager.MapFetchSnapshot().phase==MapFetchPhase::Failed;},"map failure");
         Check(manager.MapFetchSnapshot().status==online::FetchStatus::Unauthorized &&
               c.mapCalls==1,"failed fetch retried silently");
+    }
+    {
+        Control c;c.downloadJournal=true;c.downloadPending=true;
+        c.mapStatus=online::FetchStatus::TransportFailed;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(manager.BeginSignIn(),"recover download login");
+        Wait(manager,SessionPhase::SignedIn);
+        auto map=manager.MapFetchSnapshot();
+        Check(map.pending&&map.phase==MapFetchPhase::Cancelled&&map.revisionId==id&&c.mapCalls==0,
+            "recovered download is paused without network transfer");
+        Check(!manager.BeginMapFetch("20000000-0000-0000-0000-000000000002")&&
+            !manager.RetryMapFetch(map.revision-1)&&!manager.DiscardMapFetch(map.revision-1),
+            "pending identity and stale commands guarded");
+        Check(manager.RetryMapFetch(map.revision),"resume recovered download");
+        Until([&]{return manager.MapFetchSnapshot().phase==MapFetchPhase::Failed;},"failed download");
+        map=manager.MapFetchSnapshot();
+        Check(map.pending&&c.downloadPending&&c.mapCalls==1,"failed transfer keeps intent");
+        manager.SignOut();Wait(manager,SessionPhase::SignedOut);
+        Check(!manager.MapFetchSnapshot().pending,"logout clears download view");
+        Check(manager.BeginSignIn(),"return to owner");Wait(manager,SessionPhase::SignedIn);
+        map=manager.MapFetchSnapshot();
+        Check(map.pending&&manager.DiscardMapFetch(map.revision),"discard exact recovered request");
+        Until([&]{return manager.MapFetchSnapshot().phase==MapFetchPhase::Idle;},"discard complete");
+        Check(!manager.MapFetchSnapshot().pending&&!c.downloadPending&&c.mapDiscards==1,
+            "discard leaves no pending request");
+        c.mapStatus=online::FetchStatus::Success;
+        Check(manager.BeginMapFetch(id),"new download after discard");
+        Until([&]{return manager.MapFetchSnapshot().phase==MapFetchPhase::Succeeded;},"new download");
+        Check(!manager.MapFetchSnapshot().pending&&c.mapCalls==2,"successful transfer retires request");
     }
     {
         Control c;
