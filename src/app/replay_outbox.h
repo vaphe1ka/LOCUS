@@ -24,6 +24,15 @@ struct OutboxIndex {
 // The owner is a canonical server UUID. Missing queue is an empty index.
 bool ListPendingReplays(const std::filesystem::path& root,std::string_view playerId,
                         OutboxIndex& index,std::string& error);
+// A single durable issuance intent per origin and owner. Persist before
+// any PUT. The authenticated worker exclusively owns the journal; an
+// unresolved or corrupt record is never overwritten by another attempt.
+bool SaveAttemptIntent(const std::filesystem::path& root,std::string_view playerId,
+                       const AttemptRequest& request,std::string& error);
+bool LoadAttemptIntent(const std::filesystem::path& root,std::string_view playerId,
+                       std::optional<AttemptRequest>& request,std::string& error);
+bool ClearAttemptIntent(const std::filesystem::path& root,std::string_view playerId,
+                        const AttemptRequest& request,std::string& error);
 // Caller passes only a completed live run from TurnJudge::CompletedReplay.
 // Actual scoring completeness is verified by the server, not the file format.
 OutboxStatus SavePendingReplay(const std::filesystem::path& root,std::string_view playerId,

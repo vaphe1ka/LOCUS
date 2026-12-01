@@ -42,6 +42,37 @@ bool Queue(const fs::path& root,std::string_view owner,bool create,fs::path& dir
         return Fail(error,"Invalid owner outbox.");
     return true;
 }
+Json IntentJson(const fs::path& root,std::string_view owner,const AttemptRequest& r){
+    return {{"version",1},{"originKey",root.filename().u8string()},{"playerId",std::string(owner)},
+        {"requestId",r.requestId},{"revisionId",r.revisionId},{"gameplaySha256",r.gameplaySha256},
+        {"audioDurationMs",r.audioDurationMs},{"ratePercent",r.ratePercent},{"modFlags",r.modFlags}};
+}
+bool ReadIntent(const fs::path& root,const fs::path& path,std::string_view owner,
+                AttemptRequest& out,std::string& error){
+    if(!Plain(path,fs::file_type::regular))return Fail(error,"Invalid attempt journal path.");
+    std::error_code ec;
+    const auto size=fs::file_size(path,ec);
+    if(ec||size==0||size>4096)return Fail(error,"Invalid attempt journal size.");
+    std::string bytes(static_cast<std::size_t>(size),'\0');
+    std::ifstream in(path,std::ios::binary);
+    if(!in.read(bytes.data(),static_cast<std::streamsize>(size))||
+        in.peek()!=std::char_traits<char>::eof()||in.bad()||
+        !core::detail::ValidateJsonStructure(bytes,error))return Fail(error,"Invalid attempt journal.");
+    const auto j=Json::parse(bytes,nullptr,false);
+    try{
+        if(!j.is_object()||j.size()!=9||!j.at("version").is_number_unsigned()||j.at("version")!=1||
+            j.at("originKey").get<std::string>()!=root.filename().u8string()||
+            j.at("playerId").get<std::string>()!=owner||
+            !j.at("audioDurationMs").is_number_unsigned()||!j.at("ratePercent").is_number_unsigned()||
+            !j.at("modFlags").is_number_unsigned()||j.at("ratePercent").get<std::uint64_t>()>150||
+            j.at("modFlags").get<std::uint64_t>()>511)return Fail(error,"Invalid attempt journal identity.");
+        AttemptRequest request{j.at("requestId").get<std::string>(),j.at("revisionId").get<std::string>(),
+            j.at("gameplaySha256").get<std::string>(),j.at("audioDurationMs").get<std::uint64_t>(),
+            j.at("ratePercent").get<int>(),j.at("modFlags").get<core::ModFlags>()};
+        if(!EncodeAttemptRequest(request))return Fail(error,"Invalid saved attempt settings.");
+        out=std::move(request);error.clear();return true;
+    }catch(const Json::exception&){return Fail(error,"Invalid attempt journal fields.");}
+}
 Json ReceiptJson(const AttemptReceipt& a){
     const auto& r=a.request;
     return {{"id",a.id},{"requestId",r.requestId},{"revisionId",r.revisionId},
@@ -139,6 +170,46 @@ bool LoadPendingReplay(const fs::path& root,std::string_view owner,std::string_v
     std::string data;
     if(!Read(dir/(std::string(id)+".pending"),data)||!Decode(data,owner,id,output))
         return Fail(error,"Outbox record failed integrity validation.");
+    error.clear();return true;
+}
+bool LoadAttemptIntent(const fs::path& root,std::string_view owner,
+                       std::optional<AttemptRequest>& request,std::string& error){
+    fs::path dir;bool missing=false;
+    if(!Queue(root,owner,false,dir,missing,error))return false;
+    std::error_code ec;
+    if(missing||fs::symlink_status(dir/"attempt.json",ec).type()==fs::file_type::not_found){
+        request.reset();error.clear();return true;
+    }
+    AttemptRequest saved;
+    if(!ReadIntent(root,dir/"attempt.json",owner,saved,error))return false;
+    request=std::move(saved);return true;
+}
+bool SaveAttemptIntent(const fs::path& root,std::string_view owner,
+                       const AttemptRequest& request,std::string& error){
+    if(!EncodeAttemptRequest(request))return Fail(error,"Invalid attempt intent.");
+    fs::path dir;bool missing=false;
+    if(!Queue(root,owner,true,dir,missing,error))return false;
+    const auto path=dir/"attempt.json";
+    const auto expected=IntentJson(root,owner,request);
+    const auto saved=AtomicCreateTextFile(path,expected.dump(),error);
+    if(saved==AtomicTextWriteStatus::Published)return true;
+    if(saved!=AtomicTextWriteStatus::AlreadyExists)return false;
+    AttemptRequest previous;
+    if(!ReadIntent(root,path,owner,previous,error))return false;
+    if(IntentJson(root,owner,previous)!=expected)return Fail(error,"Previous attempt requires reconciliation.");
+    error.clear();return true;
+}
+bool ClearAttemptIntent(const fs::path& root,std::string_view owner,
+                        const AttemptRequest& request,std::string& error){
+    std::optional<AttemptRequest> previous;
+    if(!LoadAttemptIntent(root,owner,previous,error))return false;
+    if(!previous)return true;
+    if(IntentJson(root,owner,*previous)!=IntentJson(root,owner,request))
+        return Fail(error,"Attempt journal changed.");
+    fs::path dir;bool missing=false;
+    if(!Queue(root,owner,false,dir,missing,error)||missing)return Fail(error,"Attempt journal unavailable.");
+    std::error_code ec;
+    if(!fs::remove(dir/"attempt.json",ec)||ec)return Fail(error,"Cannot retire attempt journal.");
     error.clear();return true;
 }
 OutboxStatus SavePendingReplay(const fs::path& root,std::string_view owner,const AttemptReceipt& attempt,

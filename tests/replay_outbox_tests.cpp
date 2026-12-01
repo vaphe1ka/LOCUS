@@ -68,6 +68,25 @@ int main(){
     Check(core::EncodeReplay(trace,original),"fixture replay");
     OutboxIndex index;
     Check(ListPendingReplays(*root,owner,index,error)&&index.requestIds.empty(),"empty queue");
+    std::optional<AttemptRequest> intent;
+    Check(LoadAttemptIntent(*root,owner,intent,error)&&!intent,"empty journal");
+    Check(SaveAttemptIntent(*root,owner,a.request,error)&&SaveAttemptIntent(*root,owner,a.request,error),
+        "persist exact intent before issuance");
+    Check(LoadAttemptIntent(*root,owner,intent,error)&&intent&&
+        intent->requestId==a.request.requestId&&EncodeAttemptRequest(*intent)==EncodeAttemptRequest(a.request),
+        "reopen exact intent");
+    auto different=a.request;different.ratePercent=100;
+    Check(!SaveAttemptIntent(*root,owner,different,error)&&!ClearAttemptIntent(*root,owner,different,error),
+        "journal cannot be replaced or cleared by different settings");
+    Check(LoadAttemptIntent(*root,second,intent,error)&&!intent&&
+        LoadAttemptIntent(*other,owner,intent,error)&&!intent,"journal scope isolation");
+    const auto journal=*root/"outbox"/owner/"attempt.json";
+    {std::ofstream corrupt(journal,std::ios::binary|std::ios::trunc);corrupt<<"{}";}
+    Check(!LoadAttemptIntent(*root,owner,intent,error)&&!SaveAttemptIntent(*root,owner,a.request,error)&&
+        !ClearAttemptIntent(*root,owner,a.request,error),"corrupt journal preserved");
+    fs::remove(journal);
+    Check(SaveAttemptIntent(*root,owner,a.request,error)&&ClearAttemptIntent(*root,owner,a.request,error)&&
+        LoadAttemptIntent(*root,owner,intent,error)&&!intent,"retire exact journal");
     Check(SavePendingReplay(*root,owner,a,trace.offsetSeconds,trace,error)==OutboxStatus::Saved,"save");
     Check(SavePendingReplay(*root,owner,a,trace.offsetSeconds,trace,error)==OutboxStatus::AlreadySaved,"exact retry");
     auto changed=trace;changed.events[0].songSeconds+=0.1;
