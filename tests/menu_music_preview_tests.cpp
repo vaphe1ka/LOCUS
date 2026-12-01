@@ -26,7 +26,8 @@ public:
 };
 class Backend final:public MusicOutputBackend {
 public:
-    bool Ready() const override { return true; }
+    bool available=true;
+    bool Ready() const override { return available; }
     bool SupportsPitchPreserving() const noexcept override { return false; }
     bool HasConsumedAudioCursor() const noexcept override { return false; }
     std::unique_ptr<MusicOutputStream> Open(const char*,const std::uint8_t*,int count) override {
@@ -84,6 +85,20 @@ int main() {
     }
     check(!error.empty() && preview.HasActiveMusic() && backend.opens==1,
           "failed replacement preserves active preview");
+    // A disconnected device releases the old stream, but the cached
+    // audio stays usable across multiple reconnects, including failure.
+    preview.ReleaseOutput(now+0.09);
+    backend.available=false;
+    check(!preview.RestoreOutput(now+1.0) && preview.HasActiveMusic() && backend.opens==1,
+          "failed device reopen retains active preview source");
+    backend.available=true;
+    fs::remove(b.audioFile); // recovery must not depend on reading disk
+    check(preview.RestoreOutput(now+2.0) && preview.HasActiveMusic() && backend.opens==2,
+          "reconnection resumes cached preview after source disappears");
+    preview.ReleaseOutput(now+3.0);
+    check(preview.RestoreOutput(now+4.0) && backend.opens==3 && backend.ownerOnly,
+          "second device reconnection uses the same owner");
+    now+=4.0;
     preview.FadeOut(now+0.1);
     preview.Update(now+0.5,1.0f);
     check(!preview.HasActiveMusic(),"leaving menu retires stream");

@@ -46,6 +46,10 @@ bool HasButtonLabels(Rml::Element* root) {
                 break;
             }
         }
+        // A geometric icon-only control has a descriptive title and is
+        // covered by an explicit geometry/visibility check below.
+        if (root->IsClassSet("icon-only") &&
+            !root->GetAttribute<Rml::String>("title","").empty()) wrapped=true;
         if (!wrapped) {
             std::cerr << "RML_LAYOUT_FAIL: button missing text wrapper: "
                       << root->GetId() << '\n';
@@ -89,6 +93,15 @@ bool LabelCentered(Rml::Element* button, float tolerance = 3.0f) {
     return true;
 }
 
+bool SymbolCentered(Rml::Element* button,Rml::Element* symbol,float tolerance=3.0f) {
+    return button && symbol && symbol->GetDisplay()!=Rml::Style::Display::None &&
+        symbol->GetOffsetWidth()>0 && symbol->GetOffsetHeight()>0 &&
+        std::abs(symbol->GetAbsoluteLeft()+symbol->GetOffsetWidth()*0.5f-
+            button->GetAbsoluteLeft()-button->GetOffsetWidth()*0.5f)<=tolerance &&
+        std::abs(symbol->GetAbsoluteTop()+symbol->GetOffsetHeight()*0.5f-
+            button->GetAbsoluteTop()-button->GetOffsetHeight()*0.5f)<=tolerance;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -125,6 +138,7 @@ int main(int argc, char** argv) {
         auto* results = document->GetElementById("results-scroll");
         auto* metric = document->GetElementById("metric-speed");
         ok &= Check(left && right && search && results && metric &&
+                    !document->GetElementById("search-field") &&
                     !document->GetElementById("set-button") &&
                     !document->GetElementById("heading") && left->GetAbsoluteTop() < 20.0f,
                     "PLAY has separate summary, metrics and real action controls");
@@ -386,7 +400,7 @@ int main(int argc, char** argv) {
                                "editor-tool-rotate-ccw", "editor-tool-rotate-cw",
                                "editor-tool-test", "editor-pad-7",
                                "editor-pad-0", "editor-pad-1",
-                               "editor-pad-4", "editor-preview-play"}) {
+                               "editor-pad-4"}) {
             ok &= Check(LabelCentered(editorDoc->GetElementById(id)),
                         "EDITOR label centered inside its RmlUi button");
         }
@@ -398,8 +412,27 @@ int main(int argc, char** argv) {
             const auto* icon = editorDoc->GetElementById(id);
             ok &= Check(icon != nullptr, "vector glyph button exists");
         }
+        auto* transport=editorDoc->GetElementById("editor-preview-play");
+        auto* triangle=editorDoc->GetElementById("editor-play-symbol");
+        auto* pause=editorDoc->GetElementById("editor-pause-symbol");
+        auto* pauseLeft=editorDoc->GetElementById("editor-pause-left");
+        auto* pauseRight=editorDoc->GetElementById("editor-pause-right");
+        ok &= Check(SymbolCentered(transport,triangle) && pause &&
+            pause->GetDisplay()==Rml::Style::Display::None,"PLAY triangle is centered and pause hidden");
+        if (transport && pause && pauseLeft && pauseRight && triangle) {
+            transport->SetClass("preview-running",true);
+            context->Update();
+            ok &= Check(SymbolCentered(transport,pause) &&
+                triangle->GetDisplay()==Rml::Style::Display::None &&
+                pauseLeft->GetOffsetWidth()>=4.0f && pauseRight->GetOffsetWidth()>=4.0f &&
+                pauseLeft->GetAbsoluteLeft()+pauseLeft->GetOffsetWidth()<pauseRight->GetAbsoluteLeft() &&
+                std::abs(pauseLeft->GetOffsetHeight()-pauseRight->GetOffsetHeight())<1.0f,
+                "PAUSE has two visible separated bars instead of narrow font glyph");
+            transport->SetClass("preview-running",false);
+            context->Update();
+        }
         ok &= Check(HasButtonLabels(editorDoc),
-                    "EDITOR buttons contain explicit text elements");
+                    "EDITOR controls have text labels or descriptive geometric icons");
         renderer.texturedDraws = 0;
         context->Render();
         ok &= Check(renderer.texturedDraws > 0,
@@ -502,7 +535,8 @@ int main(int argc, char** argv) {
                         setupName && setupName->GetOffsetHeight() >= 42.0f &&
                         attachAudio && attachAudio->GetOffsetHeight() >= 47.0f &&
                         transportPlay && transportPlay->GetOffsetHeight() >= 63.0f &&
-                        LabelCentered(attachAudio) && LabelCentered(transportPlay),
+                        LabelCentered(attachAudio) &&
+                        SymbolCentered(transportPlay,editorDoc->GetElementById("editor-play-symbol")),
                         "1536x960 at OS DPI 100%: setup fields and transport are readable");
             set->SetProperty("display", "none");
             route->SetProperty("display", "flex");

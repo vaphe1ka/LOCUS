@@ -11,7 +11,8 @@ AudioDevice::~AudioDevice() {
 bool AudioDevice::Initialize() {
     if (initialized_) return true;
     // Never close a device belonging to somebody else. LOCUS creates one
-    // owner in main before constructing streams and initializes it once.
+    // owner in main. Device recovery unloads every borrowed stream before
+    // Shutdown/Initialize, keeping the same sole owner.
     if (IsAudioDeviceReady()) return false;
     InitAudioDevice();
     initialized_ = IsAudioDeviceReady();

@@ -74,6 +74,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <cstring>
 #include <cstdlib>
 #include <memory>
@@ -1128,7 +1129,7 @@ int main(int argc, char** argv) try {
             const bool hadInputLoss=gameSession.InputIntegrityLost();
             playActions.Update(input, now);
             if (!hadInputLoss && gameSession.InputIntegrityLost()) {
-                presentation.ShowAdjustment("INPUT OVERFLOW / RESULT WILL NOT BE SAVED",now);
+                presentation.ShowAdjustment("INPUT OR AUDIO INTERRUPTED / RESULT WILL NOT BE SAVED",now);
                 std::cerr<<"PLAY_INPUT_OVERFLOW\n";
             }
             const auto hitCount=gameSession.TakeHitSoundCount();
