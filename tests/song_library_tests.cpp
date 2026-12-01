@@ -469,6 +469,26 @@ int main(int argc,char** argv) {
                 "two difficulties are grouped in one Song Set");
     ok &= Check(HasConsistentCatalogMetadata(library),
                 "import publishes standalone chart metadata for UI and search");
+    // A nonstructural SET transaction works on only its isolated compact
+    // snapshot. Reject stale generations; preserve all chart lookups.
+    {
+        const auto& song=library.Songs().front();
+        const int preview=song.previewStartMs;
+        const auto revision=library.Revision(),epoch=library.DiskMutationEpoch();
+        auto snapshot=library.SnapshotSet(0);
+        ok &= Check(snapshot.Songs().size()==1 && snapshot.ChartCount()==2 &&
+                    snapshot.SetPreviewStartMs(0,123,error) &&
+                    library.Songs().front().previewStartMs==preview &&
+                    library.Revision()==revision,
+                    "isolated SET mutation does not change owner catalog");
+        ok &= Check(!library.PublishSetUpdate(std::move(snapshot),revision+1,epoch),
+                    "stale SET update cannot publish");
+        ok &= Check(library.PublishSetUpdate(std::move(snapshot),revision,epoch) &&
+                    library.Songs().front().previewStartMs==123 &&
+                    library.Revision()==revision+1 && HasConsistentCatalogMetadata(library),
+                    "owner adopts only matching SET update and preserves chart lookups");
+        ok &= Check(library.SetPreviewStartMs(0,preview,error),"restore preview fixture");
+    }
     const auto easyId = library.Songs()[0].charts[0].metadata.difficultyId;
     ok &= Check(library.Songs()[0].charts[0].gameplayRevision ==
                     locus::core::ChartGameplayRevision(

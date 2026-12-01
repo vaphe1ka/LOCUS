@@ -128,6 +128,50 @@ SongLibrary::CatalogLookup SongLibrary::BuildLookup(const std::vector<LibrarySon
     return lookup;
 }
 
+SongLibrary SongLibrary::SnapshotSet(int songIndex) const {
+    SongLibrary snapshot(root_);
+    if (songIndex>=0 && static_cast<std::size_t>(songIndex)<songs_.size()) {
+        snapshot.songs_.push_back(songs_[static_cast<std::size_t>(songIndex)]);
+        snapshot.lookup_=BuildLookup(snapshot.songs_);
+    }
+    return snapshot;
+}
+
+bool SongLibrary::PublishSetUpdate(SongLibrary&& snapshot,std::uint64_t revision,
+                                   std::uint64_t diskEpoch) {
+    if (revision_!=revision || diskMutationEpoch_!=diskEpoch ||
+        snapshot.root_!=root_ || snapshot.songs_.size()!=1) return false;
+    auto& updated=snapshot.songs_.front();
+    const auto at=lookup_.sets.find(updated.id);
+    if (at==lookup_.sets.end()) return false;
+    const auto index=static_cast<std::size_t>(at->second);
+    const auto& current=songs_[index];
+    if (!current.managed || !updated.managed || current.folder!=updated.folder ||
+        current.audioFile!=updated.audioFile || current.charts.size()!=updated.charts.size())
+        return false;
+    // The operation may reorder ratings but cannot add, replace or remove
+    // file identities. Check exact original bytes before replacing records.
+    for (const auto& chart:updated.charts) {
+        const auto found=lookup_.files.find(chart.file);
+        if (found==lookup_.files.end() || found->second.first!=at->second) return false;
+        const auto& prior=current.charts[static_cast<std::size_t>(found->second.second)];
+        if (prior.metadata.difficultyId!=chart.metadata.difficultyId ||
+            prior.indexedFingerprintValid!=chart.indexedFingerprintValid ||
+            prior.indexedContentFingerprint!=chart.indexedContentFingerprint ||
+            prior.indexedFileSize!=chart.indexedFileSize ||
+            prior.indexedWriteTime!=chart.indexedWriteTime ||
+            prior.audioFile!=chart.audioFile) return false;
+    }
+    // SnapshotSet uses the same lookup constructor and the setters do not
+    // alter membership. Reject a malformed snapshot before at() updates.
+    if (snapshot.lookup_.files.size()!=updated.charts.size()) return false;
+    songs_[index]=std::move(updated);
+    UpdateSongPositions(at->second);
+    MarkDiskMutation();
+    ++revision_;
+    return true;
+}
+
 void SongLibrary::UpdateSongPositions(int songIndex) {
     // Shared timing edits may reorder only this set's existing charts.
     // Updating known keys needs no allocation or catalog-wide rebuild.

@@ -128,6 +128,12 @@ public:
     // Publish an isolated scan only on the main thread, once its original
     // catalog generation was validated by the caller.
     bool PublishScannedIndex(SongLibrary&& scanned);
+    // A worker for metadata/tempo needs only one compact set, not a copy
+    // of the entire catalog. Publish only a nonstructural update of that
+    // set and only if the owner generation still matches the request.
+    SongLibrary SnapshotSet(int songIndex) const;
+    bool PublishSetUpdate(SongLibrary&& snapshot,std::uint64_t revision,
+                          std::uint64_t diskEpoch);
     // Import stages shared Song Set audio, then atomically saves the chart JSON.
     // Repeat imports update a difficulty without modifying any other chart's
     // audio; multiple revisions still appear under one logical song.
