@@ -137,6 +137,7 @@ std::optional<std::string> GenerateRequestId() {
 struct HttpsTransport::DownloadTarget {
     const DownloadIdentity& expected;
     const std::filesystem::path& destination;
+    const TransferProgress& progress;
 };
 struct HttpsTransport::UploadSource {
     HANDLE value = INVALID_HANDLE_VALUE;
@@ -250,11 +251,11 @@ HttpResult HttpsTransport::PutFile(std::string_view path,std::string_view bearer
 HttpResult HttpsTransport::Download(std::string_view path, std::string_view bearer,
                                     const DownloadIdentity& expected,
                                     const std::filesystem::path& destination,
-                                    const std::atomic_bool& cancel) {
+                                    const std::atomic_bool& cancel,const TransferProgress& progress) {
     if (!ValidDownloadIdentity(expected) || !ValidBearer(bearer) ||
         destination.empty() || !destination.is_absolute() || !destination.has_filename())
         return Failure(HttpError::InvalidInput);
-    const DownloadTarget target{expected, destination};
+    const DownloadTarget target{expected, destination,progress};
     return Request(Method::Get, path, bearer, {}, 0, cancel, &target);
 }
 
@@ -349,6 +350,8 @@ HttpResult HttpsTransport::Request(Method method, std::string_view path, std::st
         if (!file.Open(download->destination)) return Failure(HttpError::LocalIo);
         std::array<char, 65536> buffer{};
         std::uint64_t total = 0;
+        auto reported=std::chrono::steady_clock::now();
+        if(download->progress)download->progress(0,download->expected.bytes);
         while (true) {
             if (auto error = stopped(); error != HttpError::None) return Failure(error);
             DWORD received = 0;
@@ -361,6 +364,11 @@ HttpResult HttpsTransport::Request(Method method, std::string_view path, std::st
             if (!hash.Add(buffer.data(), received)) return Failure(HttpError::IntegrityMismatch);
             if (!file.Write(buffer.data(), received)) return Failure(HttpError::LocalIo);
             total += received;
+            const auto now=std::chrono::steady_clock::now();
+            if(download->progress&&(total==download->expected.bytes||now-reported>=std::chrono::milliseconds(100))){
+                download->progress(total,download->expected.bytes);
+                reported=now;
+            }
         }
         if (total != download->expected.bytes || !hash.Finish(download->expected.sha256))
             return Failure(HttpError::IntegrityMismatch);

@@ -81,7 +81,7 @@ public:
     virtual online::CatalogResult FetchCatalog(const Session&, std::string_view,const online::CatalogQuery&, const std::atomic_bool&) {
         return {online::FetchStatus::Unavailable,{}};
     }
-    virtual online::FetchStatus FetchMap(const Session&, std::string_view, const std::atomic_bool&) {
+    virtual online::FetchStatus FetchMap(const Session&, std::string_view, const std::atomic_bool&,const online::MapProgress&) {
         return online::FetchStatus::Unavailable;
     }
 };
@@ -103,6 +103,7 @@ struct MapFetchView {
     std::string playerId;
     online::FetchStatus status = online::FetchStatus::Success;
     std::uint64_t revision = 0;
+    online::MapTransferProgress progress;
 };
 
 // Immutable page snapshots are shared rather than copied every UI frame.

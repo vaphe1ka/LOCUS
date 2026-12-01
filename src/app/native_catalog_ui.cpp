@@ -273,7 +273,14 @@ void NativeCatalogUi::Details() {
     text("online-id",row?row->revisionId:"");
     const bool supported=row&&row->difficultyVersion==core::kChartDifficultyVersion;
     std::string status="PLAY prepares the verified revision";
-    if(mapBusy)status="Downloading / validating...";
+    if(mapBusy){
+        const auto& p=fetch_.progress;
+        if(p.phase==online::TransferPhase::Verifying)status="Verifying and installing...";
+        else if(p.phase==online::TransferPhase::Downloading&&p.total)
+            status="Downloading "+std::to_string(p.received*100/p.total)+"% ("+
+                std::to_string(p.received/1024)+" / "+std::to_string(p.total/1024)+" KiB)";
+        else status="Resolving immutable revision...";
+    }
     else if(row&&row->revisionId==fetch_.revisionId&&fetch_.phase==Phase::Succeeded)status="Installed — verified archive";
     else if(row&&row->revisionId==fetch_.revisionId&&(fetch_.phase==Phase::Failed||fetch_.phase==Phase::Cancelled))status=Status(fetch_.status);
     else if(row&&!supported)status="Unsupported difficulty version";

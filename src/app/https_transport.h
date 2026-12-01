@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -38,6 +39,7 @@ struct DownloadIdentity {
     std::string sha256;
 };
 bool ValidDownloadIdentity(const DownloadIdentity& identity);
+using TransferProgress=std::function<void(std::uint64_t received,std::uint64_t total)>;
 
 #ifdef _WIN32
 // Cryptographic UUID v4 for idempotent request identities; no fallback RNG.
@@ -77,7 +79,7 @@ public:
     HttpResult Download(std::string_view path, std::string_view bearer,
                         const DownloadIdentity& expected,
                         const std::filesystem::path& destination,
-                        const std::atomic_bool& cancel);
+                        const std::atomic_bool& cancel,const TransferProgress& progress={});
 private:
     struct Impl;
     struct DownloadTarget;

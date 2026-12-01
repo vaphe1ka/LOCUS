@@ -185,8 +185,8 @@ public:
         return result;
     }
     online::FetchStatus FetchMap(const Session& current,std::string_view id,
-                                 const std::atomic_bool& cancel) override {
-        return Map(current,id,cancel,false).status;
+                                 const std::atomic_bool& cancel,const online::MapProgress& progress) override {
+        return Map(current,id,cancel,false,progress).status;
     }
     online::PrepareResult PrepareMap(const Session& current,std::string_view id,
                                      const std::atomic_bool& cancel) override {
@@ -290,7 +290,7 @@ public:
     }
 private:
     online::PrepareResult Map(const Session& current,std::string_view id,
-                               const std::atomic_bool& cancel,bool prepare) {
+                               const std::atomic_bool& cancel,bool prepare,const online::MapProgress& progress={}) {
         if (cancel.load()) return {online::FetchStatus::Cancelled,{}};
         if (!leased_) return {online::FetchStatus::Unauthorized,{}};
         const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);
@@ -306,15 +306,15 @@ private:
                 return transport_.Get(path,bearer_,online::DescriptorLimit,stop);
             }
             net::HttpResult Download(std::string_view path,const net::DownloadIdentity& expected,
-                const std::filesystem::path& target,const std::atomic_bool& stop) override {
-                return transport_.Download(path,bearer_,expected,target,stop);
+                const std::filesystem::path& target,const std::atomic_bool& stop,const net::TransferProgress& progress) override {
+                return transport_.Download(path,bearer_,expected,target,stop,progress);
             }
         private:
             net::HttpsTransport& transport_;
             const std::string& bearer_;
         } source(*api_,current.tokens.access);
         if(prepare)return online::PrepareRevision(source,*root,id,cancel);
-        return {online::FetchRevision(source,*root,id,cancel),{}};
+        return {online::FetchRevision(source,*root,id,cancel,progress),{}};
     }
 public:
     bool Revoke(const Session& current, const std::atomic_bool& cancel) override {

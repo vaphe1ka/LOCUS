@@ -500,7 +500,17 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
         ++content_.mapFetch.revision;
         lock.unlock();
         auto status=online::FetchStatus::TransportFailed;
-        try { status=backend_->FetchMap(session,id,content_.mapCancel); } catch (...) {}
+        const auto progress=[&](const online::MapTransferProgress& value){
+            std::lock_guard<std::mutex> guard(mutex_);
+            auto& view=content_.mapFetch;
+            if(shutdown_||!desired_||content_.mapCancel.load()||view.phase!=MapFetchPhase::Running||
+                view.playerId!=owner||view.revisionId!=id)return;
+            if(view.progress.phase==value.phase&&view.progress.received==value.received&&
+                view.progress.total==value.total)return;
+            view.progress=value;
+            ++view.revision;
+        };
+        try { status=backend_->FetchMap(session,id,content_.mapCancel,progress); } catch (...) {}
         lock.lock();
         if (shutdown_ || !desired_ || content_.mapFetch.phase!=MapFetchPhase::Running ||
             content_.mapFetch.playerId!=owner || content_.mapFetch.revisionId!=id) return;

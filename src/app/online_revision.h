@@ -67,12 +67,19 @@ public:
     virtual ~RevisionSource() = default;
     virtual net::HttpResult Describe(std::string_view path, const std::atomic_bool& cancel) = 0;
     virtual net::HttpResult Download(std::string_view path, const net::DownloadIdentity& expected,
-        const std::filesystem::path& target, const std::atomic_bool& cancel) = 0;
+        const std::filesystem::path& target, const std::atomic_bool& cancel,
+        const net::TransferProgress& progress) = 0;
 };
 enum class FetchStatus { Success, Cancelled, Unauthorized, Unavailable, RateLimited,
     TransportFailed, InvalidDescriptor, IntegrityFailed, LocalFailure };
+enum class TransferPhase { Resolving, Downloading, Verifying };
+struct MapTransferProgress {
+    TransferPhase phase=TransferPhase::Resolving;
+    std::uint64_t received=0,total=0;
+};
+using MapProgress=std::function<void(const MapTransferProgress&)>;
 FetchStatus FetchRevision(RevisionSource& source, const std::filesystem::path& root,
-                          std::string_view id, const std::atomic_bool& cancel);
+                          std::string_view id, const std::atomic_bool& cancel,const MapProgress& progress={});
 
 struct PrepareResult {
     FetchStatus status=FetchStatus::TransportFailed;

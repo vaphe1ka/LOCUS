@@ -40,11 +40,14 @@ public:
         return description;
     }
     net::HttpResult Download(std::string_view path,const net::DownloadIdentity& expected,
-                             const fs::path& target,const std::atomic_bool&) override {
+                             const fs::path& target,const std::atomic_bool&,const net::TransferProgress& progress) override {
         ++downloads;
         Check(path=="/api/v1/revisions/10000000-0000-0000-0000-000000000001/package/archive","archive route");
         Check(expected.bytes==fs::file_size(archive),"expected download size");
-        if(status==200) fs::copy_file(archive,target);
+        if(status==200) {
+            fs::copy_file(archive,target);
+            if(progress)progress(expected.bytes,expected.bytes);
+        }
         if(cancelAfterDownload) cancelAfterDownload->store(true);
         return {net::HttpError::None,status,{},{}};
     }
@@ -126,8 +129,12 @@ int main() {
     Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::Cancelled&&
         fs::is_empty(*scoped/"staging")&&fs::is_empty(*scoped/"revisions"),"cancel downloaded file");
     cancel=false;remote.cancelAfterDownload=nullptr;
-    Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::Success&&
+    std::vector<MapTransferProgress> phases;
+    Check(FetchRevision(remote,*scoped,r.revisionId,cancel,[&](const auto& p){phases.push_back(p);})==FetchStatus::Success&&
         remote.downloads==3,"download and install");
+    Check(phases.size()==4&&phases.front().phase==TransferPhase::Resolving&&
+        phases[1].phase==TransferPhase::Downloading&&phases[1].received==0&&
+        phases[2].received==hash.bytes&&phases.back().phase==TransferPhase::Verifying,"download progress phases");
     Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::Success&&
         remote.describes==4&&remote.downloads==3,"re-authorized cache hit");
     remote.description.status=404;

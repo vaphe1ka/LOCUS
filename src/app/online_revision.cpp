@@ -263,7 +263,8 @@ FetchStatus TransportStatus(const net::HttpResult& result) {
 }
 namespace {
 FetchStatus FetchRevisionImpl(RevisionSource& source,const fs::path& root,std::string_view id,
-                              const std::atomic_bool& cancel,std::unique_ptr<PreparedRevision>* prepared) {
+                              const std::atomic_bool& cancel,std::unique_ptr<PreparedRevision>* prepared,const MapProgress& progress) {
+    if(progress)progress({TransferPhase::Resolving,0,0});
     if (cancel.load()) return FetchStatus::Cancelled;
     const auto path=PackagePath(id);
     if (!path) return FetchStatus::InvalidDescriptor;
@@ -283,12 +284,17 @@ FetchStatus FetchRevisionImpl(RevisionSource& source,const fs::path& root,std::s
     if (!cached) {
         if (!download.Open(root/"staging")) return FetchStatus::LocalFailure;
         archive=download.path/"download.locuspack";
-        const auto result=source.Download(*path+"/archive",revision->archive,archive,cancel);
+        if(progress)progress({TransferPhase::Downloading,0,revision->archive.bytes});
+        const auto result=source.Download(*path+"/archive",revision->archive,archive,cancel,
+            [&](std::uint64_t received,std::uint64_t total){
+                if(progress)progress({TransferPhase::Downloading,received,total});
+            });
         if (cancel.load()) return FetchStatus::Cancelled;
         const auto received=TransportStatus(result);
         if (received!=FetchStatus::Success) return received;
     }
     if (cancel.load()) return FetchStatus::Cancelled;
+    if(progress)progress({TransferPhase::Verifying,revision->archive.bytes,revision->archive.bytes});
     const bool installed=InstallRevision(root,*revision,archive,error,&cancel,prepared);
     if (cancel.load()) {
         if (prepared) prepared->reset();
@@ -300,13 +306,13 @@ FetchStatus FetchRevisionImpl(RevisionSource& source,const fs::path& root,std::s
 }
 }
 FetchStatus FetchRevision(RevisionSource& source,const fs::path& root,std::string_view id,
-                          const std::atomic_bool& cancel) {
-    return FetchRevisionImpl(source,root,id,cancel,nullptr);
+                          const std::atomic_bool& cancel,const MapProgress& progress) {
+    return FetchRevisionImpl(source,root,id,cancel,nullptr,progress);
 }
 PrepareResult PrepareRevision(RevisionSource& source,const fs::path& root,std::string_view id,
                               const std::atomic_bool& cancel) {
     PrepareResult result;
-    result.status=FetchRevisionImpl(source,root,id,cancel,&result.lease);
+    result.status=FetchRevisionImpl(source,root,id,cancel,&result.lease,{});
     if (result.status!=FetchStatus::Success) result.lease.reset();
     return result;
 }

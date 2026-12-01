@@ -288,11 +288,12 @@ public:
         return {online::ScoreStatus::Verified,std::move(score)};
     }
     online::FetchStatus FetchMap(const Session& current,std::string_view id,
-                                 const std::atomic_bool& cancel) override {
+                                 const std::atomic_bool& cancel,const online::MapProgress& progress) override {
         Check(current.player.id=="player-a" && (current.tokens.access=="access.a" || current.tokens.access=="access.b"),
             "map operation not bound to active account");
         Check(id=="10000000-0000-0000-0000-000000000001","wrong map identity");
         ++c.mapCalls;
+        if(progress)progress({online::TransferPhase::Downloading,5,10});
         c.mapEntered=true;
         while(c.blockMap && !c.mapRelease.load()) std::this_thread::sleep_for(1ms);
         c.mapCancelled=cancel.load();
