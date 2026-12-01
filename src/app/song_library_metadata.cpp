@@ -31,6 +31,9 @@ bool ManifestMatchesSong(const SongSetManifest& manifest,const LibrarySong& song
         manifest.tempoMap==song.tempoMap && manifest.backgroundFile==background &&
         manifest.audioFile==song.audioFile.filename().u8string();
 }
+} // namespace
+
+namespace detail {
 bool ReadCurrentManifest(const LibrarySong& song,SongSetManifest& manifest,std::string& error) {
     if (!LoadSongSetManifest(song.folder/L"set.locus.json",manifest,error)) return false;
     if (!ManifestMatchesSong(manifest,song)) {
@@ -39,9 +42,6 @@ bool ReadCurrentManifest(const LibrarySong& song,SongSetManifest& manifest,std::
     }
     return true;
 }
-}
-
-namespace detail {
 // Recheck the authoritative on-disk difficulties under the Song Set lock
 // before publishing new shared BPM/offset. No cached validation may be
 // applied to a chart replaced by another editor since the last refresh.
@@ -100,8 +100,8 @@ bool SongLibrary::SetSongTempoMap(
     }
     if (!core::ValidTempoMap(markers, error)) return false;
     auto& song = songs_[static_cast<std::size_t>(songIndex)];
-    FolderWriteLock lock;
-    if (!lock.Acquire(song.folder,error)) return false;
+    FolderWriteLock rootLock,lock;
+    if (!rootLock.Acquire(root_,error) || !lock.Acquire(song.folder,error)) return false;
     SongSetManifest manifest;
     if (!ReadCurrentManifest(song,manifest,error)) return false;
     if (song.tempoMap == markers) {
@@ -166,8 +166,8 @@ bool SongLibrary::SetSongMetadata(
         return false;
     }
     auto& song = songs_[static_cast<std::size_t>(songIndex)];
-    FolderWriteLock lock;
-    if (!lock.Acquire(song.folder,error)) return false;
+    FolderWriteLock rootLock,lock;
+    if (!rootLock.Acquire(root_,error) || !lock.Acquire(song.folder,error)) return false;
     SongSetManifest manifest;
     if (!ReadCurrentManifest(song,manifest,error)) return false;
     if (song.title == title && song.artist == artist &&
@@ -200,8 +200,8 @@ bool SongLibrary::SetPreviewStartMs(int songIndex, int timeMs,
         return false;
     }
     auto& song = songs_[static_cast<std::size_t>(songIndex)];
-    FolderWriteLock lock;
-    if (!lock.Acquire(song.folder,error)) return false;
+    FolderWriteLock rootLock,lock;
+    if (!rootLock.Acquire(root_,error) || !lock.Acquire(song.folder,error)) return false;
     SongSetManifest manifest;
     if (!ReadCurrentManifest(song,manifest,error)) return false;
     if (timeMs == song.previewStartMs) { error.clear(); return true; }
@@ -223,8 +223,8 @@ bool SongLibrary::SetBackgroundImage(int songIndex, const fs::path& source,
     }
     if (!source.empty() && !ValidateImageAssetFile(source, error)) return false;
     auto& song = songs_[static_cast<std::size_t>(songIndex)];
-    FolderWriteLock lock;
-    if (!lock.Acquire(song.folder, error)) return false;
+    FolderWriteLock rootLock,lock;
+    if (!rootLock.Acquire(root_,error) || !lock.Acquire(song.folder,error)) return false;
     SongSetManifest manifest;
     const fs::path metadataPath = song.folder / L"set.locus.json";
     if (!ReadCurrentManifest(song,manifest,error)) return false;

@@ -1222,6 +1222,28 @@ int main(int argc,char** argv) {
                     "a concurrent writer cannot acquire the same Song Set lock");
     }
 
+    // A deletion authorized by an old index must never trash a newer
+    // chart, added difficulty, or externally changed set manifest.
+    {
+        const auto original=Read(duplicate);
+        Write(duplicate,original+" ");
+        ok &= Check(!library.TrashDifficulty(duplicate,error) && Read(duplicate)==original+" ",
+                    "stale chart delete preserves external file");
+        Write(duplicate,original);
+        ok &= Check(library.Refresh(note),"refresh restored deletion fixture");
+        SongLibrary stale(root);
+        ok &= Check(stale.Refresh(note),"second process snapshot");
+        const int before=library.Songs().front().previewStartMs;
+        ok &= Check(library.SetPreviewStartMs(0,before==777?778:777,error) &&
+            !stale.TrashSongSet(easyInstalled.parent_path(),error) &&
+            fs::exists(duplicate) && fs::exists(easyInstalled),
+            "stale set delete preserves changed manifest and charts");
+        ok &= Check(library.SetPreviewStartMs(0,before,error),"restore manifest fixture");
+        FolderWriteLock libraryLock;
+        ok &= Check(libraryLock.Acquire(root,error) &&
+            !library.SetPreviewStartMs(0,before,error),
+            "shared metadata respects root writer lock");
+    }
     ok &= Check(library.TrashDifficulty(duplicate, error) &&
                 !fs::exists(duplicate) && library.ChartCount() == 3,
                 "deleting a difficulty preserves other difficulties and audio");

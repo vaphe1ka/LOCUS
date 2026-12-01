@@ -38,7 +38,9 @@ bool SongLibrary::TrashDifficulty(const fs::path& chart,
     FolderWriteLock libraryLock, setLock;
     if (!libraryLock.Acquire(root, error) ||
         !setLock.Acquire(set.folder, error)) return false;
-    if (!TrashLibraryItem(root, chart, error)) return false;
+    SongSetManifest manifest;
+    if (!ReadCurrentManifest(set,manifest,error) || !SameSongSetFiles(set,error)) return false;
+    if (!TrashLibraryItem(root,chart,error)) return false;
     std::string notice;
     if (!Refresh(notice)) { error = notice; return false; }
     error.clear();
@@ -57,15 +59,25 @@ bool SongLibrary::TrashSongSet(const fs::path& folder,
         return false;
     }
     std::error_code ec;
-    const auto root = fs::canonical(root_, ec);
-    const auto target = fs::canonical(folder, ec);
-    if (ec || !Inside(root, target)) {
+    const auto root=fs::canonical(root_,ec);
+    if (ec) { error="Cannot resolve Songs folder."; return false; }
+    const auto target=fs::canonical(folder,ec);
+    if (ec || !Inside(root,target)) {
         error = "Song Set is outside the library.";
         return false;
     }
     FolderWriteLock libraryLock;
-    if (!libraryLock.Acquire(root, error)) return false;
-    if (!TrashLibraryItem(root, target, error)) return false;
+    if (!libraryLock.Acquire(root,error)) return false;
+    // Every managed writer acquires root before set. Do not retain a
+    // Windows file handle inside the directory while moving that directory;
+    // the root lock excludes all cooperating writers throughout the move.
+    {
+        FolderWriteLock setLock;
+        if (!setLock.Acquire(target,error)) return false;
+        SongSetManifest manifest;
+        if (!ReadCurrentManifest(*set,manifest,error) || !SameSongSetFiles(*set,error)) return false;
+    }
+    if (!TrashLibraryItem(root,target,error)) return false;
     std::string notice;
     if (!Refresh(notice)) { error = notice; return false; }
     error.clear();
