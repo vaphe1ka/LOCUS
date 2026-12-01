@@ -1,62 +1,144 @@
 #include "app/online_catalog.h"
 #include "core/strict_json.h"
 #include "core/utf8.h"
+#include <charconv>
 #include <cmath>
+#include <set>
+#include <tuple>
 
 namespace locus::app::online {
 namespace {
 using Json=nlohmann::json;
-bool Text(const std::string& value) {
-    return value.empty() || core::utf8::ValidName(value,1024,1024);
+bool Text(const std::string& value,std::size_t chars=1024,std::size_t bytes=1024) {
+    return value.empty() || core::utf8::ValidName(value,chars,bytes);
 }
 bool Number(const Json& j,const char* key,std::uint64_t min,std::uint64_t max) {
     const auto& v=j.at(key);
     return v.is_number_unsigned() && v.get<std::uint64_t>()>=min && v.get<std::uint64_t>()<=max;
 }
+bool ValidStars(const std::optional<double>& v){
+    return !v||(std::isfinite(*v)&&*v>=0&&*v<=100000);
 }
-std::optional<std::string> CatalogPath(std::string_view after) {
+std::string Decimal(double v){
+    char buffer[64];
+    auto result=std::to_chars(buffer,buffer+sizeof(buffer),v,std::chars_format::general);
+    return result.ec==std::errc{}?std::string(buffer,result.ptr):std::string{};
+}
+bool Ordered(const CatalogEntry& a,const CatalogEntry& b,CatalogSort sort){
+    switch(sort){
+    case CatalogSort::Identity:return a.revisionId<b.revisionId;
+    case CatalogSort::StarsAscending:return std::tie(a.stars,a.revisionId)<std::tie(b.stars,b.revisionId);
+    case CatalogSort::StarsDescending:return std::tie(a.stars,a.revisionId)>std::tie(b.stars,b.revisionId);
+    }
+    return false;
+}
+bool Difficulty(const Json& v,CatalogEntry& row){
+    if(!Number(v,"difficultyVersion",1,2147483647)||!Number(v,"keyPresses",1,2000000)||
+       !Number(v,"audioDurationMs",1,86400000)||!v.at("stars").is_number()||!v.at("ranked").is_boolean())return false;
+    row.revisionId=v.at("revisionId").get<std::string>();
+    row.difficultyId=v.at("difficultyId").get<std::string>();
+    row.difficulty=v.at("difficulty").get<std::string>();
+    row.stars=v.at("stars").get<double>();
+    row.difficultyVersion=v.at("difficultyVersion").get<int>();
+    row.keyPresses=v.at("keyPresses").get<int>();
+    row.audioDurationMs=v.at("audioDurationMs").get<std::uint64_t>();
+    row.ranked=v.at("ranked").get<bool>();
+    return PackagePath(row.revisionId)&&PackagePath(row.difficultyId)&&Text(row.difficulty)&&
+        !row.difficulty.empty()&&std::isfinite(row.stars)&&row.stars>=0&&row.stars<=100000;
+}
+bool Metadata(const Json& v,CatalogEntry& row){
+    row.setId=v.at("setId").get<std::string>();
+    row.title=v.at("title").get<std::string>();row.artist=v.at("artist").get<std::string>();
+    row.mapper=v.at("mapper").get<std::string>();row.ownerId=v.at("ownerId").get<std::string>();
+    row.ownerName=v.at("ownerName").get<std::string>();
+    return PackagePath(row.setId)&&PackagePath(row.ownerId)&&Text(row.title,256)&&!row.title.empty()&&
+        Text(row.artist,256)&&Text(row.mapper,256)&&Text(row.ownerName,64,256)&&!row.ownerName.empty();
+}
+}
+std::optional<std::string> CatalogPath(std::string_view after,const CatalogQuery& query) {
+    if(!query.detailSet.empty()){
+        if(!PackagePath(query.detailSet)||!after.empty()||!query.text.empty()||
+           query.status!=CatalogStatus::All||query.sort!=CatalogSort::Identity||query.minStars||query.maxStars)return {};
+        return "/api/v1/maps/sets/"+query.detailSet;
+    }
     if (!after.empty()&&!PackagePath(after)) return {};
+    if(!Text(query.text,128,512)||!ValidStars(query.minStars)||!ValidStars(query.maxStars)||
+        (query.minStars&&query.maxStars&&*query.minStars>*query.maxStars))return {};
     auto path="/api/v1/maps/downloadable?limit="+std::to_string(CatalogPageSize);
     if (!after.empty()) path+="&after="+std::string(after);
+    if(!query.text.empty())path+="&q="+net::FormEncode(query.text);
+    switch(query.status){
+    case CatalogStatus::All:break;
+    case CatalogStatus::Ranked:path+="&status=ranked";break;
+    case CatalogStatus::Unranked:path+="&status=unranked";break;
+    default:return {};
+    }
+    switch(query.sort){
+    case CatalogSort::Identity:break;
+    case CatalogSort::StarsAscending:path+="&sort=stars-asc";break;
+    case CatalogSort::StarsDescending:path+="&sort=stars-desc";break;
+    default:return {};
+    }
+    if(query.minStars)path+="&minStars="+Decimal(*query.minStars);
+    if(query.maxStars)path+="&maxStars="+Decimal(*query.maxStars);
     return path;
 }
-std::optional<CatalogPage> ParseCatalog(const net::HttpResult& response,std::string_view after) {
-    if (!CatalogPath(after)||response.error!=net::HttpError::None||response.status!=200||
+std::optional<CatalogPage> ParseCatalog(const net::HttpResult& response,std::string_view after,const CatalogQuery& query) {
+    const bool detail=!query.detailSet.empty();
+    if (!CatalogPath(after,query)||response.error!=net::HttpError::None||response.status!=200||
         (response.contentType!="application/json"&&response.contentType!="application/json; charset=utf-8")||
-        response.body.empty()||response.body.size()>CatalogResponseLimit) return {};
+        response.body.empty()||response.body.size()>(detail?SetDetailResponseLimit:CatalogResponseLimit)) return {};
     std::string error;
     if (!core::detail::ValidateJsonStructure(response.body,error)) return {};
     const auto j=Json::parse(response.body,nullptr,false);
-    if (!j.is_object()||j.size()!=2) return {};
+    if (!j.is_object()||j.size()!=(detail?10:2)) return {};
     CatalogPage result;
     try {
-        const auto& items=j.at("items");
-        if (!items.is_array()||items.size()>CatalogPageSize) return {};
-        std::string previous(after);
+        CatalogEntry shared;
+        if(detail){
+            if(!Metadata(j,shared)||shared.setId!=query.detailSet||
+                !Number(j,"archiveBytes",1,net::MaxDownloadBytes))return {};
+            result.publicationId=j.at("publicationId").get<std::string>();
+            if(!PackagePath(result.publicationId))return {};
+            result.archiveBytes=j.at("archiveBytes").get<std::uint64_t>();
+            const auto& tags=j.at("tags");
+            if(!tags.is_array()||tags.size()>64)return {};
+            std::set<std::string> unique;
+            for(const auto& tag:tags){
+                auto value=tag.get<std::string>();
+                if(value.empty()||!Text(value,64,256)||value.find(',')!=std::string::npos)return {};
+                auto key=value;for(auto& c:key)if(c>='A'&&c<='Z')c=static_cast<char>(c+32);
+                if(!unique.insert(std::move(key)).second)return {};
+                result.tags.push_back(std::move(value));
+            }
+        }
+        const auto& items=j.at(detail?"difficulties":"items");
+        if (!items.is_array()||items.size()>(detail?254:CatalogPageSize)||(detail&&items.empty())) return {};
+        std::set<std::string> revisions,difficulties;
+        const auto sort=detail?CatalogSort::StarsAscending:query.sort;
         for (const auto& v:items) {
-            if (!v.is_object()||v.size()!=11||!Number(v,"difficultyVersion",1,2147483647)||
-                !Number(v,"keyPresses",1,2000000)||!Number(v,"audioDurationMs",1,86400000)||
-                !v.at("stars").is_number()||!v.at("ranked").is_boolean()) return {};
-            CatalogEntry row{v.at("revisionId").get<std::string>(),v.at("difficultyId").get<std::string>(),
-                v.at("setId").get<std::string>(),v.at("title").get<std::string>(),v.at("artist").get<std::string>(),
-                v.at("difficulty").get<std::string>(),v.at("stars").get<double>(),
-                v.at("difficultyVersion").get<int>(),v.at("keyPresses").get<int>(),
-                v.at("audioDurationMs").get<std::uint64_t>(),v.at("ranked").get<bool>()};
-            if (!PackagePath(row.revisionId)||!PackagePath(row.difficultyId)||!PackagePath(row.setId)||
-                row.revisionId<=previous||!Text(row.title)||!Text(row.artist)||!Text(row.difficulty)||
-                !std::isfinite(row.stars)||row.stars<0) return {};
-            previous=row.revisionId;
+            if(!v.is_object()||v.size()!=(detail?8:14))return {};
+            CatalogEntry row=shared;
+            if((!detail&&!Metadata(v,row))||!Difficulty(v,row)||
+                !revisions.insert(row.revisionId).second||!difficulties.insert(row.difficultyId).second||
+                row.revisionId==after||(sort==CatalogSort::Identity&&row.revisionId<=after)||
+                (!result.items.empty()&&!Ordered(result.items.back(),row,sort))||
+                (query.status==CatalogStatus::Ranked&&!row.ranked)||
+                (query.status==CatalogStatus::Unranked&&row.ranked)||
+                (query.minStars&&row.stars<*query.minStars)||(query.maxStars&&row.stars>*query.maxStars))return {};
             result.items.push_back(std::move(row));
         }
-        const auto& next=j.at("next");
-        if (!next.is_null()) {
-            result.next=next.get<std::string>();
-            if (result.items.size()!=CatalogPageSize||result.next!=previous) return {};
+        if(!detail){
+            const auto& next=j.at("next");
+            if (!next.is_null()) {
+                result.next=next.get<std::string>();
+                if (result.items.size()!=CatalogPageSize||result.next!=result.items.back().revisionId) return {};
+            }
         }
         return result;
     } catch (const Json::exception&) { return {}; }
 }
-CatalogResult ReadCatalog(const net::HttpResult& response,std::string_view after) {
+CatalogResult ReadCatalog(const net::HttpResult& response,std::string_view after,const CatalogQuery& query) {
     if (response.error==net::HttpError::Cancelled) return {FetchStatus::Cancelled,{}};
     if (response.error!=net::HttpError::None) return {FetchStatus::TransportFailed,{}};
     switch(response.status) {
@@ -64,7 +146,7 @@ CatalogResult ReadCatalog(const net::HttpResult& response,std::string_view after
     case 404: return {FetchStatus::Unavailable,{}};
     case 429: return {FetchStatus::RateLimited,{}};
     case 200: {
-        auto page=ParseCatalog(response,after);
+        auto page=ParseCatalog(response,after,query);
         return {page?FetchStatus::Success:FetchStatus::InvalidDescriptor,std::move(page)};
     }
     default: return {FetchStatus::TransportFailed,{}};

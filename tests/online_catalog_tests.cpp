@@ -18,7 +18,8 @@ std::string Id(unsigned i) {
 Json Entry(unsigned i) {
     return {{"revisionId",Id(i)},{"difficultyId",Id(1000+i)},{"setId",Id(10000)},
         {"title","曲 — тест"},{"artist","Artist"},{"difficulty","Hard"},{"stars",3.25},
-        {"difficultyVersion",4},{"keyPresses",100},{"audioDurationMs",3000},{"ranked",false}};
+        {"difficultyVersion",4},{"keyPresses",100},{"audioDurationMs",3000},{"ranked",false},
+        {"mapper","Mapper"},{"ownerId",Id(99999)},{"ownerName","Owner"}};
 }
 net::HttpResult Response(const Json& j) {
     return {net::HttpError::None,200,j.dump(),"application/json; charset=utf-8"};
@@ -38,7 +39,7 @@ int main(){
     Check(!ParseCatalog(Response(last),Id(51)),"nonadvancing cursor");
     Check(ParseCatalog(Response(Json{{"items",Json::array()},{"next",nullptr}}),Id(51)).has_value(),"empty page");
     for(const char* field:{"revisionId","difficultyId","setId","title","artist","difficulty","stars",
-        "difficultyVersion","keyPresses","audioDurationMs","ranked"}) {
+        "difficultyVersion","keyPresses","audioDurationMs","ranked","mapper","ownerId","ownerName"}) {
         auto invalid=last;invalid["items"][0][field]=nullptr;
         Check(!ParseCatalog(Response(invalid)),"null field");
     }
@@ -58,5 +59,27 @@ int main(){
     Check(!ParseCatalog(duplicate),"duplicate field");
     Check(ReadCatalog({net::HttpError::None,401,{},{}},{}).status==FetchStatus::Unauthorized,"401");
     Check(ReadCatalog({net::HttpError::None,429,{},{}},{}).status==FetchStatus::RateLimited,"429");
+    CatalogQuery search;
+    search.text="曲 & %_";search.status=CatalogStatus::Unranked;search.sort=CatalogSort::StarsDescending;
+    search.minStars=2.5;search.maxStars=4;
+    Check(CatalogPath({},search)=="/api/v1/maps/downloadable?limit=50&q=%E6%9B%B2+%26+%25_&status=unranked&sort=stars-desc&minStars=2.5&maxStars=4","Unicode and literal query encoding");
+    Check(!ParseCatalog(Response(first),{},search),"wrong descending order");
+    Json reverse=Json::array();for(unsigned i=50;i>0;--i)reverse.push_back(Entry(i));
+    Check(ParseCatalog(Response(Json{{"items",reverse},{"next",Id(1)}}),{},search).has_value(),"descending tie order");
+    search.status=CatalogStatus::Ranked;
+    Check(!ParseCatalog(Response(last),{},search),"status binding");
+    search.minStars=5;Check(!CatalogPath({},search),"invalid range");
+    search={};search.text=std::string(129,'x');Check(!CatalogPath({},search),"query length");
+    CatalogQuery set;set.detailSet=Id(10000);
+    Json row=Entry(51);
+    Json detail={{"setId",set.detailSet},{"publicationId",Id(999)},{"title",row["title"]},
+        {"artist",row["artist"]},{"mapper",row["mapper"]},{"ownerId",row["ownerId"]},
+        {"ownerName",row["ownerName"]},{"tags",Json::array({"tech","stream"})},{"archiveBytes",100}};
+    for(const char* field:{"setId","title","artist","mapper","ownerId","ownerName"})row.erase(field);
+    detail["difficulties"]=Json::array({row});
+    auto complete=ParseCatalog(Response(detail),{},set);
+    Check(complete&&complete->items[0].setId==set.detailSet&&complete->tags.size()==2&&
+        complete->publicationId==Id(999)&&complete->archiveBytes==100,"complete set detail");
+    detail["setId"]=Id(1);Check(!ParseCatalog(Response(detail),{},set),"foreign detail");
     return 0;
 }

@@ -5,22 +5,36 @@
 namespace locus::app::online {
 inline constexpr std::size_t CatalogPageSize=50;
 inline constexpr std::size_t CatalogResponseLimit=1024*1024;
+inline constexpr std::size_t SetDetailResponseLimit=4*1024*1024;
+enum class CatalogStatus { All, Ranked, Unranked };
+enum class CatalogSort { Identity, StarsAscending, StarsDescending };
+struct CatalogQuery {
+    std::string text;
+    CatalogStatus status=CatalogStatus::All;
+    CatalogSort sort=CatalogSort::Identity;
+    std::optional<double> minStars,maxStars;
+    std::string detailSet; // nonempty: one complete current set, no filters or cursor
+};
 struct CatalogEntry {
     std::string revisionId, difficultyId, setId, title, artist, difficulty;
     double stars=0;
     int difficultyVersion=0, keyPresses=0;
     std::uint64_t audioDurationMs=0;
     bool ranked=false;
+    std::string mapper,ownerId,ownerName;
 };
 struct CatalogPage {
     std::vector<CatalogEntry> items;
     std::string next; // empty means end
+    std::string publicationId; // detail only
+    std::vector<std::string> tags;
+    std::uint64_t archiveBytes=0;
 };
-std::optional<std::string> CatalogPath(std::string_view after={});
-std::optional<CatalogPage> ParseCatalog(const net::HttpResult& response,std::string_view after={});
+std::optional<std::string> CatalogPath(std::string_view after={},const CatalogQuery& query={});
+std::optional<CatalogPage> ParseCatalog(const net::HttpResult& response,std::string_view after={},const CatalogQuery& query={});
 struct CatalogResult {
     FetchStatus status=FetchStatus::TransportFailed;
     std::optional<CatalogPage> page;
 };
-CatalogResult ReadCatalog(const net::HttpResult& response,std::string_view after);
+CatalogResult ReadCatalog(const net::HttpResult& response,std::string_view after,const CatalogQuery& query={});
 }
