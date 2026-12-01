@@ -1,4 +1,5 @@
 #include "app/chart_file.h"
+#include "app/chart_file_fingerprint.h"
 #include "app/song_set_storage.h"
 #include "app/path_containment.h"
 #include "app/atomic_text_file.h"
@@ -20,7 +21,7 @@ bool SaveChartWithAudioPath(const std::wstring& chartFile,
                             const core::LoadedChart& draft,
                             std::string& error,
                             bool folderLockAlreadyHeld,
-                            ChartWriteMode mode) {
+                            ChartWriteMode mode,std::uint64_t* writtenFingerprint) {
 #ifdef _WIN32
     namespace fs = std::filesystem;
     const fs::path destination(chartFile);
@@ -73,6 +74,7 @@ bool SaveChartWithAudioPath(const std::wstring& chartFile,
         return false;
     }
     if (status != AtomicTextWriteStatus::Published) return false;
+    if (writtenFingerprint) *writtenFingerprint=ChartContentFingerprint(encoded);
     error.clear();
     return true;
 #else
@@ -81,6 +83,7 @@ bool SaveChartWithAudioPath(const std::wstring& chartFile,
     (void)draft;
     (void)folderLockAlreadyHeld;
     (void)mode;
+    (void)writtenFingerprint;
     error = "Saving charts requires Windows.";
     return false;
 #endif

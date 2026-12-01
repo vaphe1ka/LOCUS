@@ -3,6 +3,7 @@
 #include "app/chart_editor_ui.h"
 #include "app/chart_playback.h"
 #include "app/chart_file.h"
+#include "app/chart_file_fingerprint.h"
 #include "app/chart_filename.h"
 #include "app/editor_document.h"
 #include "app/editor_comparison.h"
@@ -46,6 +47,7 @@ void EditorFileActions::NewDraft() {
     context_.music.Shutdown();
     context_.loadedAudioPath.clear();
     context_.editor.NewDraft();
+    documentFingerprint_.reset();
     DiscardParked();
     ResetDocumentUi(context_.ui);
     context_.chartPath.clear();
@@ -60,12 +62,14 @@ bool EditorFileActions::OpenFromLibrary(const std::wstring& chartFile,
     int songIndex = -1, difficultyIndex = -1;
     core::LoadedChart canonical;
     std::wstring indexedAudio;
+    std::uint64_t fingerprint=0;
     if (context_.library.FindChart(std::filesystem::path(chartFile),
                                    songIndex, difficultyIndex)) {
         const auto& selected = context_.library.Songs()[
             static_cast<std::size_t>(songIndex)].charts[
             static_cast<std::size_t>(difficultyIndex)];
         if (!selected.CopyPayload(canonical,error)) return false;
+        fingerprint=selected.indexedContentFingerprint;
         indexedAudio = selected.audioFile.wstring();
     }
     // One commit point: failed audio or Song Set timing cannot erase a draft.
@@ -74,8 +78,9 @@ bool EditorFileActions::OpenFromLibrary(const std::wstring& chartFile,
         ? LoadDraftFromPayload(chartFile,std::move(canonical),indexedAudio,
               context_.editor,context_.music,context_.chartPath,context_.audioPath,error)
         : LoadDraftFromDisk(chartFile,context_.editor,context_.music,
-              context_.chartPath,context_.audioPath,error);
+              context_.chartPath,context_.audioPath,error,&fingerprint);
     if (!loaded) return false;
+    documentFingerprint_=fingerprint;
     DiscardParked();
     if (!newDifficultySet_.empty()) MarkWorkspaceViewChanged();
     newDifficultySet_.clear();
@@ -105,12 +110,14 @@ void EditorFileActions::Open(double& now, std::string& error) {
         context_.ui.tab = EditorTab::Set;
         return;
     }
+    std::uint64_t fingerprint=0;
     if (!LoadDraftFromDisk(
             picked.path, context_.editor, context_.music,
-            context_.chartPath, context_.audioPath, error)) {
+            context_.chartPath, context_.audioPath, error,&fingerprint)) {
         context_.status = "OPEN FAILED: " + error;
         return;
     }
+    documentFingerprint_=fingerprint;
     DiscardParked();
     if (!newDifficultySet_.empty()) MarkWorkspaceViewChanged();
     newDifficultySet_.clear();
@@ -206,6 +213,7 @@ bool EditorFileActions::NewDifficultyFromLibrary(
     context_.preview.Stop();
     context_.music.SwapWith(replacement);
     context_.editor = std::move(draft);
+    documentFingerprint_.reset();
     DiscardParked();
     ResetDocumentUi(context_.ui);
     context_.chartPath.clear();
@@ -306,9 +314,18 @@ bool EditorFileActions::Save(bool saveAs, double& now) {
             return false;
         }
         destination = current;
-        const auto& stored = context_.library.Songs()[
-            static_cast<std::size_t>(songIndex)].charts[
-            static_cast<std::size_t>(chartIndex)];
+        const auto& set=context_.library.Songs()[static_cast<std::size_t>(songIndex)];
+        const auto& stored=set.charts[static_cast<std::size_t>(chartIndex)];
+        std::uint64_t actual=0;
+        SongSetManifest manifest;
+        if (!documentFingerprint_ || !ChartFileFingerprint(current,actual) ||
+            actual!=*documentFingerprint_ || stored.metadata.difficultyId!=checked.difficultyId ||
+            !LoadSongSetManifest(set.folder/L"set.locus.json",manifest,error) ||
+            manifest.id!=set.id || manifest.audioFile!=set.audioFile.filename().u8string() ||
+            manifest.tempoMap!=core::EffectiveTempoMap(checked.route,checked.offsetSeconds)) {
+            context_.status="SAVE FAILED: CHART OR SONG SET CHANGED ON DISK; REOPEN OR SAVE A COPY";
+            return false;
+        }
         std::error_code ec;
         if (checked.title != stored.metadata.title) {
             destination = RenamedChartFilePath(current, checked.title, ec);
@@ -326,9 +343,10 @@ bool EditorFileActions::Save(bool saveAs, double& now) {
             }
         }
         std::wstring savedPath = destination.wstring();
+        std::uint64_t savedFingerprint=0;
         if (!SaveDraftToDisk(context_.editor, context_.music,
                              savedPath, context_.audioPath,
-                             false, error, pickers_.chooseSave, true)) {
+                             false, error, pickers_.chooseSave, true,&savedFingerprint)) {
             if (moved) {
                 std::error_code rollback;
                 MovePathNoReplace(destination, current, rollback);
@@ -339,6 +357,7 @@ bool EditorFileActions::Save(bool saveAs, double& now) {
             return false;
         }
         context_.chartPath = savedPath;
+        documentFingerprint_=savedFingerprint;
         std::string notice;
         if (!context_.library.Refresh(notice)) {
             context_.status = "CHART SAVED ON DISK; LIBRARY RESCAN FAILED: " + notice;
@@ -360,14 +379,16 @@ bool EditorFileActions::Save(bool saveAs, double& now) {
         context_.chartPath = destination.wstring();
         core::LoadedChart reopened;
         std::wstring installedAudio;
+        std::uint64_t savedFingerprint=0;
         if (!OpenChartWithAudioPath(destination.wstring(),
-                                     reopened, installedAudio, error) ||
+                                     reopened, installedAudio, error,nullptr,&savedFingerprint) ||
             !core::PrepareChartForSong(reopened,
                                        context_.music.DurationSeconds(), error)) {
             context_.status = "CHART SAVED ON DISK; REOPEN FAILED: " + error;
             return false;
         }
         context_.editor.ApplySavedChart(std::move(reopened));
+        documentFingerprint_=savedFingerprint;
         context_.chartPath = destination.wstring();
         context_.audioPath = installedAudio;
         context_.loadedAudioPath = installedAudio;
@@ -422,11 +443,14 @@ bool EditorFileActions::RenameInactiveDifficulty(const std::filesystem::path& fi
     FolderWriteLock libraryLock, setLock;
     if (!libraryLock.Acquire(context_.library.Root(), error) ||
         !setLock.Acquire(file.parent_path(), error)) return false;
+    const auto& indexed=context_.library.Songs()[static_cast<std::size_t>(s)]
+        .charts[static_cast<std::size_t>(c)];
     core::LoadedChart stored;
     std::wstring audio;
-    if (!OpenChartWithAudioPath(file.wstring(), stored, audio, error)) return false;
-    if (stored.difficultyId != context_.library.Songs()[static_cast<std::size_t>(s)]
-            .charts[static_cast<std::size_t>(c)].metadata.difficultyId) {
+    if (!indexed.indexedFingerprintValid ||
+        !OpenChartWithAudioPath(file.wstring(),stored,audio,error,&indexed.indexedContentFingerprint))
+        return false;
+    if (stored.difficultyId != indexed.metadata.difficultyId) {
         error = "Difficulty identity changed on disk.";
         return false;
     }
@@ -571,6 +595,7 @@ bool EditorFileActions::FocusChart(const std::filesystem::path& file,
         target.audioPath = context_.audioPath;
         target.loadedAudioPath = context_.loadedAudioPath;
         target.previewBeat = target.editor.SelectedBeat();
+        target.documentFingerprint=set.charts[static_cast<std::size_t>(toChart)].indexedContentFingerprint;
     } else {
         target = std::move(existing->second);
         parked_.erase(existing);
@@ -591,6 +616,7 @@ bool EditorFileActions::FocusChart(const std::filesystem::path& file,
     old.audioPath = std::move(context_.audioPath);
     old.loadedAudioPath = std::move(context_.loadedAudioPath);
     old.previewBeat = context_.previewStartBeat;
+    old.documentFingerprint=documentFingerprint_;
     old.newDifficultySet = std::move(newDifficultySet_);
 
     // Clipboard and comparison membership are workspace-level values.
@@ -609,6 +635,7 @@ bool EditorFileActions::FocusChart(const std::filesystem::path& file,
     context_.audioPath = std::move(target.audioPath);
     context_.loadedAudioPath = std::move(target.loadedAudioPath);
     context_.previewStartBeat = target.previewBeat;
+    documentFingerprint_=target.documentFingerprint;
     newDifficultySet_ = std::move(target.newDifficultySet);
     context_.ui.clipboard = std::move(clipboard);
     context_.ui.comparisonFiles = std::move(order.references);

@@ -506,6 +506,37 @@ int main() {
         }
     }
 
+    // The catalog can refresh to a new disk generation while an unsaved
+    // editor is open. Its own baseline, not the current index, authorizes
+    // overwrite. The conflict preserves both the external file and draft.
+    {
+        const auto read=[](const fs::path& file) {
+            std::ifstream in(file,std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
+        };
+        const auto original=read(installedEasy);
+        auto changed=original;
+        const auto titleAt=changed.find("\"title\": \"Easy\"");
+        ok &= Check(titleAt!=std::string::npos,"conflict fixture contains title");
+        if (titleAt!=std::string::npos) {
+            changed.replace(titleAt,std::string("\"title\": \"Easy\"").size(),"\"title\": \"Easx\"");
+            std::error_code ec;
+            const auto stamp=fs::last_write_time(installedEasy,ec);
+            { std::ofstream out(installedEasy,std::ios::binary|std::ios::trunc); out<<changed; }
+            fs::last_write_time(installedEasy,stamp,ec);
+            editor.SetTitle("Unsaved conflict");
+            ok &= Check(!ec && library.Refresh(note) && !files.Save(false,now) &&
+                        editor.Dirty() && editor.Data().title=="Unsaved conflict" &&
+                        chartPath==installedEasy.wstring() && read(installedEasy)==changed,
+                        "same-size same-mtime external edit survives stale draft save after rescan");
+            { std::ofstream out(installedEasy,std::ios::binary|std::ios::trunc); out<<original; }
+            fs::last_write_time(installedEasy,stamp,ec);
+            editor.SetTitle("Easy");
+            ok &= Check(!ec && library.Refresh(note) && files.Save(false,now) &&
+                        !editor.Dirty(),"restored matching baseline permits retry");
+        }
+    }
+
     // A saved difficulty may have a new filename while the library still
     // holds its old index. Saving it must first rescan, not create a copy.
     {

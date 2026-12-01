@@ -34,6 +34,7 @@ bool SaveChartWithAudioPath(const std::wstring& chartFile,
                             const core::LoadedChart& draft,
                             std::string& error,
                             bool folderLockAlreadyHeld = false,
-                            ChartWriteMode mode = ChartWriteMode::Replace);
+                            ChartWriteMode mode = ChartWriteMode::Replace,
+                            std::uint64_t* writtenFingerprint=nullptr);
 
 } // namespace locus::app

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 
 namespace locus::core { class ChartEditor; }
@@ -93,11 +94,15 @@ private:
     std::uint64_t workspaceViewRevision_=0;
     void MarkWorkspaceViewChanged() noexcept { ++workspaceViewRevision_; }
     std::wstring newDifficultySet_; // Empty means create/find a set from attached audio.
+    // Exact bytes that THIS editing session opened/saved. A later catalog
+    // refresh must never silently advance an unsaved draft's baseline.
+    std::optional<std::uint64_t> documentFingerprint_;
     struct ParkedDocument {
         core::ChartEditor editor;
         EditorUiState ui;
         std::wstring chartPath, audioPath, loadedAudioPath, newDifficultySet;
         int previewBeat = 0;
+        std::optional<std::uint64_t> documentFingerprint;
     };
     std::map<std::filesystem::path, ParkedDocument> parked_;
     std::filesystem::path pendingClose_;

@@ -381,3 +381,5 @@ creates a new set with sibling assets. OSZ always creates a new set. Clean
 editors open the imported osu! set; dirty workspaces are preserved.
 
 Shared Song Set metadata, preview, artwork and tempo updates revalidate the complete manifest against the indexed snapshot under the folder writer lock, including apparent no-op requests. Stale editors must refresh before writing. A failed artwork copy never removes a destination whose ownership was not established.
+
+Each open editor document (including parked comparison drafts) retains the fingerprint of the exact chart bytes it opened or saved. Saving an installed chart rechecks that baseline and authoritative Song Set timing under the writer locks before any rename or overwrite. Refreshing the library cannot advance a dirty document's baseline. Conflicts preserve the draft and external file; reopen or save a copy. Successful saves record the fingerprint of the published bytes and verify that same generation when reopening.

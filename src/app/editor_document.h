@@ -4,6 +4,7 @@
 
 #include "core/route.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -24,7 +25,8 @@ bool PrepareNewDifficultyDraft(core::ChartEditor& result,
 // validate. On failure, preserve the entire existing document and song.
 bool LoadDraftFromDisk(const std::wstring& file, core::ChartEditor& editor,
                        LocalMusic& song, std::wstring& chartPath,
-                       std::wstring& audioPath, std::string& error);
+                       std::wstring& audioPath, std::string& error,
+                       std::uint64_t* openedFingerprint=nullptr);
 // Managed library open already verified the exact indexed bytes and audio.
 // Decode and publish that payload without reopening or reparsing the chart.
 bool LoadDraftFromPayload(const std::wstring& file,core::LoadedChart candidate,
@@ -41,6 +43,7 @@ bool SaveDraftToDisk(core::ChartEditor& editor, const LocalMusic& song,
                      std::wstring& chartPath, const std::wstring& audioPath,
                      bool saveAs, std::string& error,
                      ChartSavePicker chooseFile = ChooseChartSaveFile,
-                     bool folderLockAlreadyHeld = false);
+                     bool folderLockAlreadyHeld = false,
+                     std::uint64_t* savedFingerprint=nullptr);
 
 } // namespace locus::app

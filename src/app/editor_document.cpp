@@ -38,13 +38,17 @@ bool PrepareNewDifficultyDraft(
 // playback. Saving/opening never silently changes the active Play session.
 bool LoadDraftFromDisk(const std::wstring& file, locus::core::ChartEditor& editor,
                        locus::app::LocalMusic& song, std::wstring& chartPath,
-                       std::wstring& audioPath, std::string& error) {
+                       std::wstring& audioPath, std::string& error,
+                       std::uint64_t* openedFingerprint) {
     locus::core::LoadedChart candidate;
     std::wstring selectedAudio;
-    if (!locus::app::OpenChartWithAudioPath(file, candidate, selectedAudio, error))
+    std::uint64_t fingerprint=0;
+    if (!locus::app::OpenChartWithAudioPath(file,candidate,selectedAudio,error,nullptr,&fingerprint))
         return false;
-    return LoadDraftFromPayload(file,std::move(candidate),selectedAudio,editor,
-                                song,chartPath,audioPath,error);
+    if (!LoadDraftFromPayload(file,std::move(candidate),selectedAudio,editor,
+                                song,chartPath,audioPath,error)) return false;
+    if (openedFingerprint) *openedFingerprint=fingerprint;
+    return true;
 }
 
 bool LoadDraftFromPayload(const std::wstring& file,core::LoadedChart candidate,
@@ -81,7 +85,7 @@ bool SaveDraftToDisk(locus::core::ChartEditor& editor,
                      std::wstring& chartPath, const std::wstring& audioPath,
                      bool saveAs, std::string& error,
                      ChartSavePicker chooseFile,
-                     bool folderLockAlreadyHeld) {
+                     bool folderLockAlreadyHeld,std::uint64_t* savedFingerprint) {
     if (audioPath.empty() || !song.Ready()) {
         error = "PRESS O TO ATTACH YOUR WAV / MP3 / OGG FIRST";
         return false;
@@ -111,8 +115,9 @@ bool SaveDraftToDisk(locus::core::ChartEditor& editor,
         }
         destination = selected.path;
     }
-    if (!locus::app::SaveChartWithAudioPath(
-            destination, audioPath, checked, error, folderLockAlreadyHeld))
+    std::uint64_t fingerprint=0;
+    if (!locus::app::SaveChartWithAudioPath(destination,audioPath,checked,error,
+            folderLockAlreadyHeld,ChartWriteMode::Replace,&fingerprint))
         return false;
 
     // Reopen exactly the bytes that were saved, preserving editor semantics
@@ -120,13 +125,14 @@ bool SaveDraftToDisk(locus::core::ChartEditor& editor,
     locus::core::LoadedChart reopened;
     std::wstring resolvedSong;
     if (!locus::app::OpenChartWithAudioPath(
-            destination, reopened, resolvedSong, error) ||
+            destination, reopened, resolvedSong, error,&fingerprint) ||
         !locus::core::PrepareChartForSong(reopened, song.DurationSeconds(), error))
         return false;
     // Saving must not rewind the timeline or wipe the user's undo history.
     // Load() is for opening another chart; this is the same editing session.
     editor.ApplySavedChart(std::move(reopened));
     chartPath = destination;
+    if (savedFingerprint) *savedFingerprint=fingerprint;
     error.clear();
     return true;
 }
