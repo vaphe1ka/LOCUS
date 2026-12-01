@@ -1,6 +1,7 @@
 #pragma once
 #include "core/music_file.h"
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string_view>
 
@@ -17,6 +18,10 @@ public:
     // Caller supplies room for frames * Channels() floats.
     // Returns actual frames read (zero at EOF), never samples or bytes.
     virtual std::size_t ReadFrames(float* destination,std::size_t frames) noexcept = 0;
+    virtual bool SeekFrame(std::uint64_t frame) noexcept = 0;
+    // Optional bounded index for codecs without cheap random access. CPU
+    // preparation may call this once on a worker; waveform reads do not.
+    virtual void PrepareSeeking() {}
 };
 std::unique_ptr<PcmDecoder> OpenPcmDecoder(std::string_view encoded,core::MusicFileType format);
 

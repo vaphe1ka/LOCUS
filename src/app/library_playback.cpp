@@ -267,7 +267,7 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
                 // A changed file also invalidates previously decoded PCM.
                 if (request.pitch && (request.decodePitch || outcome.audio!=request.audio) &&
                     outcome.audio && !stop->load(std::memory_order_relaxed))
-                    outcome.pcm=DecodePitchAudio(outcome.audio->bytes,outcome.audio->format.c_str(),outcome.error);
+                    outcome.pcm=PreparePitchAudio(outcome.audio,outcome.error);
                 return outcome;
             });
         } catch (const std::exception& e) { Cancel(); error=e.what(); return State::Failed; }
@@ -286,7 +286,7 @@ std::optional<PreparedOnlineDifficulty> PrepareOnlineDifficulty(
     if (!prepared.audio) return {};
     if (preservePitch) {
         if (cancelled && cancelled->load(std::memory_order_relaxed)) return {};
-        prepared.pcm=DecodePitchAudio(prepared.audio->bytes,prepared.audio->format.c_str(),error);
+        prepared.pcm=PreparePitchAudio(prepared.audio,error);
         if (!prepared.pcm) return {};
     }
     if (cancelled && cancelled->load(std::memory_order_relaxed)) return {};

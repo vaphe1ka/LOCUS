@@ -2,6 +2,7 @@
 
 #include "app/song_library.h"
 #include "app/run_results.h"
+#include "app/prepared_pitch_audio.h"
 
 #include <string>
 #include <future>
@@ -89,7 +90,7 @@ private:
     struct Outcome {
         core::LoadedChart chart;
         std::shared_ptr<const EncodedMusicSource> audio;
-        std::shared_ptr<const PreparedPitchAudio> pcm;
+        std::unique_ptr<PreparedPitchAudio> pcm;
         std::optional<core::ReplayTrace> replay;
         std::string error;
     };
@@ -110,7 +111,7 @@ struct PreparedOnlineDifficulty {
     std::wstring path;
     std::string revisionId;
     std::shared_ptr<const EncodedMusicSource> audio;
-    std::shared_ptr<const PreparedPitchAudio> pcm;
+    std::unique_ptr<PreparedPitchAudio> pcm;
     bool preservePitch=false;
 };
 std::optional<PreparedOnlineDifficulty> PrepareOnlineDifficulty(

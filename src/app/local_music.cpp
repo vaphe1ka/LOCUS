@@ -168,7 +168,7 @@ bool LocalMusic::PitchPrepared() const noexcept {
     return stretch_ && stretch_->Ready();
 }
 
-bool LocalMusic::AdoptPreparedPitch(std::shared_ptr<const PreparedPitchAudio> pcm,std::string& error) {
+bool LocalMusic::AdoptPreparedPitch(std::unique_ptr<PreparedPitchAudio> pcm,std::string& error) {
     if (PitchPrepared()) { error.clear(); return true; }
     if (!ready_ || !backend_->SupportsPitchPreserving()) {
         error="Pitch-preserving output is unavailable.";
@@ -196,20 +196,18 @@ void LocalMusic::StartAt(double monotonicSeconds, double audioSeconds) {
         if (!stretch_) stretch_ = std::make_unique<PitchPreservingStream>();
         if (!stretch_->Ready()) {
             std::string error;
-            if (!stretch_->Load(source_->bytes, source_->format.c_str(), error)) {
+            if (!stretch_->Load(source_,error)) {
                 std::cerr << "LOCAL_MUSIC_STRETCH_UNAVAILABLE: " << error << '\n';
             } else {
                 // One diagnostic per decode, not one per seek or retry.
-                std::cout << "LOCAL_MUSIC_STRETCH_READY decode_ms="
+                std::cout << "LOCAL_MUSIC_STRETCH_READY prepare_ms="
                           << stretch_->DecodeMilliseconds()
-                          << " decoded_pcm_bytes="
+                          << " pcm_scratch_bytes="
                           << stretch_->DecodedPcmBytes() << '\n';
             }
         }
-        if (stretch_->Ready()) {
-            stretch_->StartAt(audioSeconds, speed_, volume_);
-            activeStretch_ = true;
-        }
+        if (stretch_->Ready())
+            activeStretch_=stretch_->StartAt(audioSeconds,speed_,volume_);
     }
     if (!activeStretch_) {
         // Normal-speed playback uses raylib's existing streaming decoder.

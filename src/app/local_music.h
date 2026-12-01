@@ -70,7 +70,7 @@ public:
     // Owner-thread decoder adoption; the source is immutable and already read.
     bool LoadPrepared(const std::wstring& path,std::shared_ptr<const EncodedMusicSource> source);
     bool PitchPrepared() const noexcept;
-    bool AdoptPreparedPitch(std::shared_ptr<const PreparedPitchAudio> pcm,std::string& error);
+    bool AdoptPreparedPitch(std::unique_ptr<PreparedPitchAudio> pcm,std::string& error);
     void Start(double monotonicSeconds);
     // Play from a real WAV/MP3 position; the visual clock follows that position.
     void StartAt(double monotonicSeconds, double audioSeconds);

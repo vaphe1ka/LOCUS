@@ -1,6 +1,7 @@
 #include "app/pcm_decoder.h"
 #include <algorithm>
 #include <limits>
+#include <array>
 
 // Same source versions as raylib's native playback. The dr_* APIs in this
 // TU have internal linkage; Vorbis has one shared implementation target.
@@ -31,6 +32,10 @@ public:
         return opened_ && dst && frames ?
             static_cast<std::size_t>(drwav_read_pcm_frames_f32(&codec_,frames,dst)) : 0;
     }
+    bool SeekFrame(std::uint64_t frame) noexcept override {
+        return opened_ && frame<=codec_.totalPCMFrameCount &&
+            drwav_seek_to_pcm_frame(&codec_,frame)!=0;
+    }
 private:
     drwav codec_{};
     bool opened_;
@@ -46,8 +51,22 @@ public:
         return opened_ && dst && frames ?
             static_cast<std::size_t>(drmp3_read_pcm_frames_f32(&codec_,frames,dst)) : 0;
     }
+    bool SeekFrame(std::uint64_t frame) noexcept override {
+        return opened_ && drmp3_seek_to_pcm_frame(&codec_,frame)!=0;
+    }
+    void PrepareSeeking() override {
+        if (!opened_ || indexed_) return;
+        indexed_=true;
+        drmp3_uint32 count=static_cast<drmp3_uint32>(seekPoints_.size());
+        if (drmp3_calculate_seek_points(&codec_,&count,seekPoints_.data()) && count)
+            drmp3_bind_seek_table(&codec_,count,seekPoints_.data());
+        // Calculating the index must not alter the initial decode origin.
+        drmp3_seek_to_pcm_frame(&codec_,0);
+    }
 private:
     drmp3 codec_{};
+    std::array<drmp3_seek_point,1024> seekPoints_{};
+    bool indexed_=false;
     bool opened_;
 };
 class VorbisDecoder final : public PcmDecoder {
@@ -66,6 +85,10 @@ public:
         const auto got=stb_vorbis_get_samples_float_interleaved(codec_.get(),info_.channels,dst,
             static_cast<int>(frames*channels));
         return got>0 ? static_cast<std::size_t>(got) : 0;
+    }
+    bool SeekFrame(std::uint64_t frame) noexcept override {
+        return codec_ && frame<=std::numeric_limits<unsigned int>::max() &&
+            stb_vorbis_seek(codec_.get(),static_cast<unsigned int>(frame))!=0;
     }
 private:
     std::unique_ptr<stb_vorbis,decltype(&stb_vorbis_close)> codec_;

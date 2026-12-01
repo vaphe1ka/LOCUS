@@ -1,4 +1,5 @@
 #include "app/pitch_preserving_stream.h"
+#include "app/local_music.h"
 
 #include <algorithm>
 #include <chrono>
@@ -10,56 +11,59 @@ namespace locus::app {
 
 PitchPreservingStream::~PitchPreservingStream() { Close(); }
 
-std::shared_ptr<const PreparedPitchAudio> DecodePitchAudio(
-        const std::vector<std::uint8_t>& encoded,const char* extension,std::string& error) {
+std::unique_ptr<PreparedPitchAudio> PreparePitchAudio(
+        std::shared_ptr<const EncodedMusicSource> source,std::string& error) {
     const auto startedAt=std::chrono::steady_clock::now();
-    if (encoded.empty() || encoded.size()>static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-        error="Invalid or oversized audio file for time stretching";
+    if (!source || source->bytes.empty()) {
+        error="Invalid audio source for time stretching";
         return {};
     }
-    auto pcm=std::make_shared<PreparedPitchAudio>();
-    auto& wave=pcm->wave;
-    wave=LoadWaveFromMemory(extension,encoded.data(),static_cast<int>(encoded.size()));
-    if (!IsWaveValid(wave) || !wave.sampleRate || !wave.channels) {
-        error="Could not decode the source for pitch-preserved playback";
+    auto decoder=OpenPcmDecoder(std::string_view(
+        reinterpret_cast<const char*>(source->bytes.data()),source->bytes.size()),
+        core::DetectMusicFileType(source->format));
+    if (!decoder) {
+        error="Could not open the source for pitch-preserved playback";
         return {};
     }
-    const auto channels=std::min(wave.channels,2u);
-    const auto rate=wave.sampleRate;
-    // Keep the converted float buffer directly; no full-length PCM copy.
-    if (wave.sampleSize!=32 || wave.channels!=channels)
-        WaveFormat(&wave,static_cast<int>(rate),32,static_cast<int>(channels));
-    if (!IsWaveValid(wave) || !wave.data || !wave.frameCount ||
-        wave.sampleRate!=rate || wave.sampleSize!=32 || wave.channels!=channels) {
-        error="Could not convert source audio to 32-bit float PCM";
+    decoder->PrepareSeeking();
+    // Reject empty/invalid input and verify the native seek path before
+    // making the preparation available to the device owner.
+    float first[8]{};
+    if (decoder->ReadFrames(first,1)!=1 || !decoder->SeekFrame(0)) {
+        error="Cannot decode or seek the pitch-preserved source";
         return {};
     }
-    pcm->decodeMilliseconds=std::chrono::duration<double,std::milli>(
+    auto prepared=std::make_unique<PreparedPitchAudio>();
+    prepared->source=std::move(source);
+    prepared->decoder=std::move(decoder);
+    prepared->prepareMilliseconds=std::chrono::duration<double,std::milli>(
         std::chrono::steady_clock::now()-startedAt).count();
     error.clear();
-    return pcm;
+    return prepared;
 }
 
-bool PitchPreservingStream::Load(const std::vector<std::uint8_t>& encoded,
-                                const char* extension,std::string& error) {
-    auto pcm=DecodePitchAudio(encoded,extension,error);
+bool PitchPreservingStream::Load(std::shared_ptr<const EncodedMusicSource> source,
+                                std::string& error) {
+    auto pcm=PreparePitchAudio(std::move(source),error);
     return pcm && LoadPrepared(std::move(pcm),error);
 }
 
-bool PitchPreservingStream::LoadPrepared(std::shared_ptr<const PreparedPitchAudio> pcm,std::string& error) {
-    if (!pcm || !IsWaveValid(pcm->wave) || pcm->wave.sampleSize!=32 ||
-        !pcm->wave.frameCount || !pcm->wave.channels || pcm->wave.channels>2) {
-        error="Invalid prepared PCM";
+bool PitchPreservingStream::LoadPrepared(std::unique_ptr<PreparedPitchAudio> pcm,std::string& error) {
+    if (!pcm || !pcm->source || !pcm->decoder || !pcm->decoder->SampleRate() ||
+        !pcm->decoder->Channels() || pcm->decoder->Channels()>8) {
+        error="Invalid prepared PCM decoder";
         return false;
     }
     Close();
-    sampleRate_=pcm->wave.sampleRate;
-    channels_=pcm->wave.channels;
+    sampleRate_=pcm->decoder->SampleRate();
+    inputChannels_=pcm->decoder->Channels();
+    channels_=std::min(inputChannels_,2u);
+    format_=core::DetectMusicFileType(pcm->source->format);
     processor_.setSampleRate(sampleRate_);
     processor_.setChannels(channels_);
     processor_.setPitch(1.0);
+    input_.resize(kInputFrames*inputChannels_);
     output_.resize(kBlockFrames*channels_);
-    // Only device operations remain on the owner thread.
     SetAudioStreamBufferSizeDefault(kBlockFrames);
     stream_=LoadAudioStream(sampleRate_,32,channels_);
     SetAudioStreamBufferSizeDefault(0);
@@ -68,38 +72,53 @@ bool PitchPreservingStream::LoadPrepared(std::shared_ptr<const PreparedPitchAudi
         return false;
     }
     decoded_=std::move(pcm);
-    decodeMilliseconds_=decoded_->decodeMilliseconds;
+    decodeMilliseconds_=decoded_->prepareMilliseconds;
     ready_=true;
     error.clear();
     return true;
 }
 
+void PitchPreservingStream::Downmix(std::size_t frames) noexcept {
+    if (inputChannels_<=2) return;
+    // Preserve native mono/stereo exactly. For surround, use a normalized
+    // stereo projection with center/rear contribution and the Vorbis front
+    // channel ordering (L,C,R for 3/5/6/7/8 channels).
+    const bool vorbis=format_==core::MusicFileType::Ogg && inputChannels_!=4;
+    const unsigned right=vorbis?2u:1u;
+    const float norm=1.0f+0.5f*static_cast<float>(inputChannels_-2);
+    for (std::size_t i=0;i<frames;++i) {
+        const auto* src=input_.data()+i*inputChannels_;
+        float shared=0.0f;
+        for (unsigned c=1;c<inputChannels_;++c)
+            if (c!=right) shared+=0.5f*src[c];
+        const float left=(src[0]+shared)/norm;
+        const float r=(src[right]+shared)/norm;
+        input_[2*i]=left;
+        input_[2*i+1]=r;
+    }
+}
+
 void PitchPreservingStream::FillBlock() {
     if (!ready_) return;
-    const std::size_t frameCount = decoded_->wave.frameCount;
-    const auto* const samples = static_cast<const float*>(decoded_->wave.data);
-    unsigned produced = 0;
-    while (produced < kBlockFrames) {
-        const unsigned got = processor_.receiveSamples(
-            output_.data() + static_cast<std::size_t>(produced) * channels_,
-            kBlockFrames - produced);
-        produced += got;
-        if (produced == kBlockFrames) break;
-        if (cursorFrames_ < frameCount) {
-            const unsigned put = static_cast<unsigned>(
-                std::min<std::size_t>(4096, frameCount - cursorFrames_));
-            processor_.putSamples(samples + cursorFrames_ * channels_, put);
-            cursorFrames_ += put;
-        } else if (!flushed_) {
-            processor_.flush();
-            flushed_ = true;
-        } else {
-            break;
-        }
+    unsigned produced=0;
+    while (produced<kBlockFrames) {
+        produced+=processor_.receiveSamples(
+            output_.data()+static_cast<std::size_t>(produced)*channels_,
+            kBlockFrames-produced);
+        if (produced==kBlockFrames) break;
+        if (!flushed_) {
+            const auto got=decoded_->decoder->ReadFrames(input_.data(),kInputFrames);
+            if (got) {
+                Downmix(got);
+                processor_.putSamples(input_.data(),static_cast<unsigned>(got));
+            } else {
+                processor_.flush();
+                flushed_=true;
+            }
+        } else break;
     }
-    std::fill(output_.begin() + static_cast<std::size_t>(produced) * channels_,
-              output_.end(), 0.0f);
-    UpdateAudioStream(stream_, output_.data(), kBlockFrames);
+    std::fill(output_.begin()+static_cast<std::size_t>(produced)*channels_,output_.end(),0.0f);
+    UpdateAudioStream(stream_,output_.data(),kBlockFrames);
 }
 
 void PitchPreservingStream::Prime() {
@@ -109,21 +128,23 @@ void PitchPreservingStream::Prime() {
         FillBlock();
 }
 
-void PitchPreservingStream::StartAt(double songSeconds, double tempo,
+bool PitchPreservingStream::StartAt(double songSeconds, double tempo,
                                     float volume) {
-    if (!ready_) return;
+    if (!ready_ || !std::isfinite(songSeconds) || songSeconds<0 ||
+        songSeconds>=static_cast<double>(std::numeric_limits<std::uint64_t>::max())/sampleRate_)
+        return false;
     Stop();
     processor_.clear();
     processor_.setTempo(std::clamp(tempo, 0.01, 1.5));
     processor_.setPitch(1.0);
-    cursorFrames_ = std::min<std::size_t>(
-        static_cast<std::size_t>(std::max(0.0, songSeconds) * sampleRate_),
-        static_cast<std::size_t>(decoded_->wave.frameCount));
+    if (!decoded_->decoder->SeekFrame(static_cast<std::uint64_t>(songSeconds*sampleRate_)))
+        return false;
     flushed_ = false;
     SetVolume(volume);
     Prime();
     PlayAudioStream(stream_);
     playing_ = true;
+    return true;
 }
 void PitchPreservingStream::Pause() {
     if (playing_) PauseAudioStream(stream_);
@@ -151,9 +172,9 @@ void PitchPreservingStream::Close() noexcept {
     }
     stream_ = {};
     decoded_.reset();
+    input_.clear();
     output_.clear();
-    cursorFrames_ = 0;
-    sampleRate_ = channels_ = 0;
+    sampleRate_ = channels_ = inputChannels_ = 0;
     decodeMilliseconds_ = 0.0;
     flushed_ = false;
 }

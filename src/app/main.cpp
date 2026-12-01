@@ -792,10 +792,11 @@ int main(int argc, char** argv) try {
                     // The lease outlives this closure. App references are
                     // captured, not accessed, until commit on the UI thread.
                     return Prepared{
-                        [playback,lease=&candidate,prepared=std::move(*prepared),mods]
+                        [playback,lease=&candidate,
+                         prepared=std::make_shared<locus::app::PreparedOnlineDifficulty>(std::move(*prepared)),mods]
                         (double at,std::string& error) mutable {
                             if (!locus::app::ActivatePreparedOnlineDifficulty(
-                                    lease->Map(),std::move(prepared),playback,at,error)) return false;
+                                    lease->Map(),std::move(*prepared),playback,at,error)) return false;
                             playback.session.SetMods(mods);
                             return true;
                         },{}};

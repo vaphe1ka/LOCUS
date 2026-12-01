@@ -11,7 +11,7 @@ add_library(locus_transport STATIC
     src/app/chart_playback.cpp
 )
 target_link_libraries(locus_transport PUBLIC locus_core raylib locus_soundtouch
-    PRIVATE locus_file_io Threads::Threads)
+    PRIVATE locus_file_io locus_pcm_decoder Threads::Threads)
 if(WIN32)
     target_link_libraries(locus_transport PRIVATE ole32 uuid)
 endif()

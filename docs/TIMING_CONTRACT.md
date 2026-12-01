@@ -92,10 +92,7 @@ a 7 ms inter-key diagonal. `locus_chart_clock_transport_contract` checks
 preroll, tempo changes, 100/50/10% editor/transport rates, pause, rate change while paused,
 seek, completion and missing audio output with a deterministic output backend.
 
-The SoundTouch decode retains raylib's converted 32-bit float `Wave` as its full-song PCM buffer, without a second full copy. `LOCAL_MUSIC_STRETCH_READY` reports decode wall milliseconds and
-retained PCM bytes at the first slowdown; these are not a process-wide
-peak-memory measurement. A bounded streaming decoder remains necessary to
-avoid memory scaling linearly with song duration.
+SoundTouch uses the seekable CPU PCM decoder and bounded input/output blocks, not a decoded full-song Wave. MP3 preparation builds a bounded seek table. Encoded source bytes still remain resident; decoder and DSP allocations are not measured by the application scratch counter. Physical loopback and RSS measurements remain necessary.
 
 **These are logical checks, not a sound-card latency benchmark.** T04 cannot be
 fully accepted without Windows loopback or an external audio recording that
@@ -134,3 +131,5 @@ Pause snapshots the consumed position before stopping output. Resume reanchors t
 Window focus loss resets held keys but retains an input-loss marker if overflow or unprocessed press edges would otherwise disappear. A coincident pause command also retains input loss from an active attempt; restart begins a new attempt. This does not claim improved physical timestamp accuracy.
 
 Native input expiry uses a conservative queue watermark sampled in the Windows message-time domain before the previous window event pump. Scored key events still use their individual timestamps; automatic Miss expiry cannot advance past the drained queue. When the source clock exposes EOF overshoot, the silent tail is anchored to that crossing rather than the delayed frame. Regression fixtures cover queued late hits during long updates and across EOF. These are logical timing guarantees, not measured hardware latency.
+
+Pitch-preserving audio now streams through the pinned CPU decoders (WAV/MP3/Vorbis). CPU preparation constructs a single-owner seekable decoder, and launch transfers it without reopening or decoding the complete song. Fixed 2048-frame scratch blocks replace the full-song float Wave. The DSP still runs on the caller during prime/refill; its own FIFO and the encoded track are not included in the scratch counter. Native mono/stereo is unchanged, and multichannel input is projected to normalized stereo.

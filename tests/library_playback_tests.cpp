@@ -86,11 +86,19 @@ int main() {
     const auto pcmFile=root/"pitch-fixture.wav";
     ok &= Check(test::WriteSilentWav(pcmFile),"PCM fixture");
     auto encoded=app::ReadEncodedMusic(pcmFile.wstring(),badError);
-    auto pcm=encoded?app::DecodePitchAudio(encoded->bytes,encoded->format.c_str(),badError):nullptr;
-    ok &= Check(pcm && pcm->wave.data && pcm->wave.frameCount>0 &&
-                pcm->wave.sampleSize==32 && pcm->wave.channels<=2,
-                "CPU pitch decode produces reusable float PCM without audio output");
-    ok &= Check(!app::DecodePitchAudio({},".wav",badError) && !badError.empty(),
+    auto pcm=encoded?app::PreparePitchAudio(encoded,badError):nullptr;
+    ok &= Check(pcm && pcm->source==encoded && pcm->decoder &&
+                pcm->decoder->SampleRate()>0 && pcm->decoder->Channels()<=2,
+                "CPU pitch preparation retains encoded bytes and a seekable decoder");
+    if (pcm) {
+        std::vector<float> samples(256*pcm->decoder->Channels());
+        ok &= Check(pcm->decoder->SeekFrame(pcm->decoder->SampleRate()) &&
+                    pcm->decoder->ReadFrames(samples.data(),256)==256 &&
+                    pcm->decoder->SeekFrame(0) &&
+                    pcm->decoder->ReadFrames(samples.data(),256)==256,
+                    "bounded streaming decoder supports forward/backward seek");
+    }
+    ok &= Check(!app::PreparePitchAudio({},badError) && !badError.empty(),
                 "invalid pitch source fails before creating a stream");
     fs::remove(pcmFile,ec);
     if (ec) return 1;
@@ -373,7 +381,7 @@ int main() {
     ok &= Check(preparedOnline && onlineSong.SourceRevision()==previousRevision && !onlineCustom,
         "online CPU preparation does not mutate live audio or chart");
     if (preparedOnline) {
-        auto wrong=*preparedOnline;
+        auto wrong=std::move(*preparedOnline);
         wrong.revisionId="another-revision";
         ok &= Check(!app::ActivatePreparedOnlineDifficulty(*lease,std::move(wrong),onlineContext,1.0,error) &&
             onlineSong.SourceRevision()==previousRevision && !onlineCustom,"mismatched online preparation cannot commit");
