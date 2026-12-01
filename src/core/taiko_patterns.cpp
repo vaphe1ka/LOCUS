@@ -142,7 +142,7 @@ struct Phrase {
     int entryGap=0;
     std::vector<int> tokens;
     TaikoMotifIndex::Key onsets;
-    std::vector<double> accent;
+    std::vector<double> accent, explicitAccent;
     std::vector<bool> voice;
     double switches=0, pairs=0, uneven=0;
     TaikoTexture texture;
@@ -239,12 +239,19 @@ Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
             const double beat=(hits[i].timeMs-timing.startMs)/timing.beatMs;
             salience+=weights[W::StrongHits]*weights[W::Downbeats]*taiko::MetricalAccent(beat,timing.meter,gap/timing.beatMs);
         }
+        p.explicitAccent.push_back(weights[W::Diagonals]*salience);
         // Use the full source neighbourhood, not the current phrase boundary.
-        // A sustained musical stream can accent a beat without a big-hit flag.
-        if (style==TaikoStyle::Musical && i>=4 && i+4<hits.size()) {
-            const double span=(hits[i+4].timeMs-hits[i-4].timeMs)/1000.;
-            const double beat=(hits[i].timeMs-timing.startMs)/timing.beatMs;
-            salience=std::max(salience,weights[W::Downbeats]*taiko::DenseBeatAccent(span,beat,timing.meter));
+        // Partial neighbourhoods near the chart edges have less evidence.
+        if (style==TaikoStyle::Musical) {
+            const auto lo=i>4 ? i-4 : 0;
+            const auto hi=std::min(i+4,hits.size()-1);
+            if (hi>lo) {
+                const double span=(hits[hi].timeMs-hits[lo].timeMs)/1000.;
+                const double intervals=static_cast<double>(hi-lo);
+                const double beat=(hits[i].timeMs-timing.startMs)/timing.beatMs;
+                salience=std::max(salience,weights[W::Downbeats]*(intervals/8.)*
+                    taiko::DenseBeatAccent(span/intervals,beat,timing.meter));
+            }
         }
         p.accent.push_back(weights[W::Diagonals]*salience);
     }
@@ -407,6 +414,7 @@ double NoteCost(H h,const Phrase& phrase,std::size_t j,
                 const std::vector<TaikoHit>& hits,Hands& hands,TaikoStyle style) {
     const auto i=phrase.begin+j;
     const auto ms=hits[i].timeMs;
+    const double recovered=hands.previous ? hands.coordination.Recovered((ms-hands.lastTime)/1000.) : 0.;
     double cost=hands.Press(h,ms,style);
     cost+=hands.reading.Add(h,i+1<hits.size() ? hits[i+1].timeMs-ms : 0,phrase.weights);
     if (IsDiagonal(h)) {
@@ -418,6 +426,9 @@ double NoteCost(H h,const Phrase& phrase,std::size_t j,
     }
     cost*=phrase.weights.Value(W::Comfort);
     if (!IsDiagonal(h)) cost+=phrase.accent[j];
+    else if (style==TaikoStyle::Musical)
+        cost+=taiko::InferredAccentPenalty(phrase.accent[j]-phrase.explicitAccent[j],
+            phrase.weights[W::Recovery]*recovered);
     if (phrase.weights.HasDistribution()) cost+=hands.patterns.Add(h,phrase.weights);
     return cost;
 }
@@ -549,6 +560,7 @@ Phrase SlicePhrase(const Phrase& p,std::size_t begin,std::size_t end) {
     part.tokens[0]%=8;
     part.voice.assign(p.voice.begin()+begin,p.voice.begin()+end);
     part.accent.assign(p.accent.begin()+begin,p.accent.begin()+end);
+    part.explicitAccent.assign(p.explicitAccent.begin()+begin,p.explicitAccent.begin()+end);
     part.echoSecond.assign(p.echoSecond.begin()+begin,p.echoSecond.begin()+end);
     part.echoSecond[0]=false;
     const auto n=end-begin;

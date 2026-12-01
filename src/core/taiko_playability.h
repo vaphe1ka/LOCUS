@@ -47,16 +47,29 @@ inline double ChordContext(double before,double after) noexcept {
     return input_strain::SameFingerImpulse(before)+input_strain::SameFingerImpulse(after);
 }
 
-// Eight surrounding intervals supply local absolute density, independently
-// of the source BPM or difficulty name. Reward metrically salient hits in
-// sustained streams even if a mapper never marked strong hits. This is a
-// soft musical reward, not a chord quota or minimum interval.
-inline double DenseBeatAccent(double spanSeconds,double beat,int meter) noexcept {
-    if (!(spanSeconds>0.) || meter<=0) return 0.;
-    const double density=std::clamp((8./spanSeconds-4.5)/3.5,0.,1.);
-    const double phase=std::max(0.,1.-std::abs(beat-std::round(beat))/.08);
-    const double bar=std::max(0.,1.-std::abs(beat/meter-std::round(beat/meter))/.08);
-    return density*phase*(6.5+1.5*bar);
+// Local mean gap is a continuous density signal, not a difficulty tier.
+// Half-response at the characteristic preparation time; no minimum NPS
+// and no saturation breakpoint. The compact beat pulse identifies actual
+// metrical candidates without making every offbeat hit a chord candidate.
+inline double DenseBeatAccent(double meanGap,double beat,int meter) noexcept {
+    if (!(meanGap>0.) || meter<=0) return 0.;
+    constexpr double preparationTime=.18;
+    const double ratio=meanGap/preparationTime;
+    const double squared=ratio*ratio;
+    const double density=1./(1.+squared*squared);
+    const auto pulse=[](double phase) {
+        const double distance=std::min(1.,std::abs(phase-std::round(phase))/.08);
+        const double remaining=1.-distance;
+        return remaining*remaining*(1.+2.*distance);
+    };
+    return density*pulse(beat)*(6.5+1.5*pulse(beat/meter));
+}
+
+// Diminishing benefit of inferred (not source-authored) accents as recent
+// coordination demand builds. This uses the same recovery state as input
+// cost, so no additional history, quota or rate-dependent branch is needed.
+inline double InferredAccentPenalty(double inferredExcess,double recovered) noexcept {
+    return inferredExcess*recovered/(1.+recovered);
 }
 
 // Absolute deviation above the best distribution possible for this total.
@@ -77,10 +90,11 @@ inline double ExcessKeyImbalance(const std::array<int,4>& presses) noexcept {
 // or shared-finger retrigger soon afterwards carries the residual demand.
 struct CoordinationHistory {
     double load=0;
+    double Recovered(double gap) const noexcept { return load*std::exp(-gap/.55); }
 
     double Add(unsigned previous,unsigned current,double gap) noexcept {
         // Exponential recovery composes across intervening single taps.
-        const double recovered=load*std::exp(-gap/.55);
+        const double recovered=Recovered(gap);
         const double chord=input_strain::Bits(current)==2 ? 1.0 : 0.0;
         const double reused=input_strain::Bits(current&previous);
         const double retrigger=reused*.125/(gap+.125);

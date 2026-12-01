@@ -247,11 +247,15 @@ the taps of an isolated doublet costs extra.
   reading and preparation/recovery on both sides without a minimum chord
   interval or cooldown. Preparation cost is kept separate from actual shared-key
   retrigger and is half the previous amount. In sustained Musical streams, the
-  eight surrounding intervals estimate absolute note density; above 4.5 NPS a
-  bounded beat/downbeat reward grows to full strength at 8 NPS. This allows
-  optional diagonal accents even without big-hit flags or audio evidence.
-  The existing Diagonals and metrical accent controls scale this reward;
-  the hard occurrence ban still applies. No minimum chord quota is imposed.
+  up to eight surrounding intervals estimate the mean absolute note gap.
+  Density response is 1/(1+(meanGap/.18)^4), with a continuous beat pulse;
+  .18 seconds is a half-response scale, not a rate threshold. Chart edges
+  have proportionally less evidence. Optional inferred accents are discounted
+  by the recent coordination load (reward fraction 1/(1+recoveredLoad));
+  actual strong-hit/audio rewards remain intact. This discourages chord spam
+  without imposing any percentage target, cooldown or minimum NPS.
+  The existing Diagonals, metrical accent and recovery controls scale
+  these terms; the hard occurrence ban still applies.
   These weights are authoring preferences, not
   gameplay limits. A shared comfort weight of 1.20 scales physical and reading
   costs relative to musical rewards throughout candidate and orientation search.

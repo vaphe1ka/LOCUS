@@ -88,9 +88,18 @@ void Playability() {
     Check(spaced==Convert(map));
 
     // Unmarked but sustained 8 NPS source: meter supplies optional accents.
-    Check(taiko::DenseBeatAccent(1.,0.,4)>taiko::DenseBeatAccent(1.,1.,4));
-    Check(taiko::DenseBeatAccent(1.,.5,4)==0.);
-    Check(taiko::DenseBeatAccent(2.,0.,4)==0.);
+    Check(taiko::DenseBeatAccent(.125,0.,4)>taiko::DenseBeatAccent(.125,1.,4));
+    Check(taiko::DenseBeatAccent(.125,.5,4)==0.);
+    Check(taiko::DenseBeatAccent(.25,0.,4)>0.);
+    Check(taiko::DenseBeatAccent(.125,0.,4)>taiko::DenseBeatAccent(.25,0.,4));
+    for (double gap:{1./4.5,1./8.}) {
+        const auto low=taiko::DenseBeatAccent(gap-1e-6,0.,4);
+        const auto high=taiko::DenseBeatAccent(gap+1e-6,0.,4);
+        Check(low>high && low-high<.001);
+    }
+    Check(taiko::InferredAccentPenalty(5.,0.)==0.);
+    Check(taiko::InferredAccentPenalty(5.,2.)>taiko::InferredAccentPenalty(5.,1.));
+    Check(taiko::InferredAccentPenalty(5.,2.)<5.);
     TaikoBeatmap sustained;
     sustained.timing={{0,500,125,4}};
     for (int i=0;i<128;++i) sustained.notes.push_back({125*i,i%4>=2,false});
@@ -300,7 +309,10 @@ void CompositionCandidates() {
     const auto converted=Convert(map);
     Check(converted==Convert(map));
     for (std::size_t i=0;i<converted.size();++i)
-        if (!map.notes[i].strong) Check(!IsDiagonal(converted[i]));
+        if (!map.notes[i].strong && IsDiagonal(converted[i])) {
+            const double beat=(map.notes[i].timeMs-map.timing[0].startMs)/map.timing[0].beatMs;
+            Check(taiko::DenseBeatAccent(.125,beat,map.timing[0].meter)>0.);
+        }
 }
 
 void LocalPulse() {
@@ -360,7 +372,10 @@ void MotifVariations() {
     const auto converted=Convert(map);
     Check(converted==Convert(map));
     for (std::size_t i=0;i<converted.size();++i)
-        if (!map.notes[i].strong) Check(!IsDiagonal(converted[i]));
+        if (!map.notes[i].strong && IsDiagonal(converted[i])) {
+            const double beat=(map.notes[i].timeMs-map.timing[0].startMs)/map.timing[0].beatMs;
+            Check(taiko::DenseBeatAccent(.125,beat,map.timing[0].meter)>0.);
+        }
 }
 
 void ThemeRecognition() {
@@ -389,7 +404,10 @@ void ThemeRecognition() {
     const auto converted=Convert(map);
     Check(converted==Convert(map));
     for (std::size_t i=0;i<converted.size();++i)
-        if (!map.notes[i].strong) Check(!IsDiagonal(converted[i]));
+        if (!map.notes[i].strong && IsDiagonal(converted[i])) {
+            const double beat=(map.notes[i].timeMs-map.timing[0].startMs)/map.timing[0].beatMs;
+            Check(taiko::DenseBeatAccent(.125,beat,map.timing[0].meter)>0.);
+        }
 }
 
 void OrientationSearch() {
