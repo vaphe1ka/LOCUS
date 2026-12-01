@@ -1,67 +1,28 @@
-# LOCUS — оставшиеся инженерные задачи
+# LOCUS — Engineering status
 
-Актуализация 01.12.2026. Старый аудит T01–T16 завершён как отдельная
-программа рефакторинга; его исходные критерии сохранены в
-[истории](https://github.com/VadimAlekseyevich/LOCUS/blob/0d04fc517b76d7cdb430191ce209fe81f4e866b7/docs/REFACTORING_PLAN.md).
-Активная очередь — [issue #3](https://github.com/VadimAlekseyevich/LOCUS/issues/3).
+The broad T01–T16 refactor audit is retired. Its original criteria and
+implementation history remain available in [Git history](https://github.com/VadimAlekseyevich/LOCUS/blob/7aee1f32/docs/REFACTORING_PLAN.md).
+Do not reopen the audit as a perpetual refactoring project.
 
-## Действительно осталось
+The last two scoped implementation tasks are complete:
 
-- **CI.** Довести текущий main до зелёного Windows Build & Tests, portable
-  core и backend. Последний завершённый Windows CI на `93c8f18` — 72/73:
-  устаревшие проверки glyph Play/Pause исправлены в `2d8ff18`;
-  `0d04fc5` добавляет фоновые inactive rename и COMPARE focus.
-  Проверки этих изменений должны завершиться успешно.
-- **COMPARE — реализовано.** Сохранённые ссылки читаются, валидируются
-  и компилируются вне кадра (до двух jobs). Владелец передаёт компактный
-  snapshot; Reset/смена ссылки не ждут старую операцию, а её результат
-  отбрасывается по поколению. Dirty draft остаётся источником своей
-  панели. Регрессия с удержанным worker добавлена; CI ещё проверяет.
-- **Возврат к несохранённому редактору — реализовано.** Восстановление
-  другой песни использует существующий отменяемый open worker; черновики,
-  курсор и история остаются нетронутыми. Неправильный старый decoder
-  освобождается до операции. Возврат TEST с исходным аудио мгновенный;
-  регрессия в editor workflow tests, CI ещё проверяет.
+- Saved COMPARE references are prepared on bounded generation-checked
+  workers ([c94505d](https://github.com/VadimAlekseyevich/LOCUS/commit/c94505d)).
+- Returning to a dirty editor workspace restores audio on the cancellable
+  open worker without discarding drafts, cursor or history
+  ([fc16d1a](https://github.com/VadimAlekseyevich/LOCUS/commit/fc16d1a)).
 
-После устранения этих путей и зелёного CI закрыть issue #3. Новые задачи
-добавлять только при конкретном воспроизводимом дефекте, нарушении
-контракта данных, измеренной проблеме производительности либо новом
-продуктовом требовании. Продолжение разработки не зависит от прохождения
-всех релизных испытаний. Не переписывать рабочий код ради абстрактной
-«идеальности».
+[Issue #3](https://github.com/VadimAlekseyevich/LOCUS/issues/3) is the
+authoritative closure record: close it only after Windows, portable core
+and backend CI succeed on the relevant code. Implementation completion
+does not establish test success.
 
-## Итоги исходного плана (архивные номера)
+The owner confirmed working Bluetooth reconnect/disconnect after the raylib
+teardown fix; no repeat of the same manual test is required absent regression.
+Physical latency, disk-fault tests, full DPI coverage and clean-machine
+packaging are separate [Windows/release acceptance](WINDOWS_ACCEPTANCE.md),
+not unfinished general refactoring.
 
-«Готово» означает выполненную инженерную часть, а не заявление о прохождении
-каждого первоначального ручного критерия. Для автоматической регрессии
-остаются production-тесты и CI.
-
-| Карточка | Решение |
-|---|---|
-| T01, T15 — CI, ресурсы, сборка | Реализация готова. Релизная проверка распакованного ZIP — отдельно; текущий CI остаётся активным. |
-| T02 — сквозные сценарии | Принята ранее; app journey / session transition. |
-| T03 — ввод | Реализована очередь Win32 с timestamps, порядок событий и подавление автоповтора; физические измерения — отдельная проверка тайминга. |
-| T04 — аудио | Часы, скорости, worker refill, seekable pitch decoder, pause/seek и восстановление устройства реализованы. Владелец подтвердил HT/DT/NC/DC, перемотку, паузу и успешное повторное подключение Bluetooth после исправления raylib. Физическая точность отдельно. |
-| T05 — exact time и сетка | Реализация готова; chart editor tests проверяют две ноты в одном тике, точный выбор, snap, paste, undo и BPM. |
-| T06 — идентичность и результаты | Реализация готова; editor workflow, app journey, run results, replay и import/restore проверяют IDs, сохранение истории и воспроизведение. |
-| T07 — запись и восстановление | Реализация готова: atomic publication, root/set locks, резервные копии, частичный Save All, LOCRUN01 recovery. Редкие отказы/аварийный прогон перед релизом, конкретные регрессии исправлять по факту. |
-| T08 — библиотека и поиск | Реализация готова: компактные индексы, fingerprint, lazy payload, persistent cache, виртуальные списки, Unicode multi-term search, стресс-тесты до 8193+ карт. Дополнительная оптимизация — только по измерениям. |
-| T09 — главный цикл | Основное разделение завершено; асинхронный запуск игры/реплея/online/TEST и файловые операции. Не дробить main ради размера файла. |
-| T10 — редактор | Основной рефакторинг завершён; BPM/Undo/Redo, COMPARE, Save All, duplicate/delete владелец подтвердил. Два конкретных оставшихся I/O-пути указаны выше. |
-| T11 — UI ownership | RmlUi для меню, semantic actions, модалки и фокус; raylib для специализированной геометрии. Дальнейшие UI дефекты — отдельные задачи. |
-| T12 — адаптивность | Реализация готова, resize подтверждён владельцем. Полная матрица DPI/окон — релизное QA, не новый рефакторинг. |
-| T13 — удобство | Снять как бесконечную задачу рефакторинга. Развивать gameplay, mapping, skin UI по обратной связи и ROADMAP. |
-| T14 — профилирование | Снять как самостоятельный рефакторинг. Существующие benchmarks сохраняются; измерять конкретные регрессии и аппаратную точность перед ranked/release. |
-| T16 — публичный релиз | Перенесено к релизу, не блокирует разработку. |
-
-## Отдельно: не выполнено и не требуется сейчас
-
-[WINDOWS_ACCEPTANCE](WINDOWS_ACCEPTANCE.md) — аппаратная/релизная проверка:
-физическая точность ввода и аудио, замеры задержек и памяти, особые отказы
-диска, DPI и чистая установка. Не выдавать автоматические тесты за физические
-измерения. Владельцу не нужно повторять подтверждённые сценарии без новой
-регрессии. Перед публичным/ranked запуском определить конкретный набор
-измерений и условий выпуска.
-
-Продуктовая разработка: [ROADMAP](ROADMAP.md),
-[ONLINE_ARCHITECTURE](ONLINE_ARCHITECTURE.md).
+New engineering tasks require a concrete reproducible defect, data-contract
+violation, measured bottleneck or product requirement. Product work lives in
+[ROADMAP](ROADMAP.md).

@@ -100,7 +100,7 @@ standalone ZIP from a Unicode path outside the checkout. Headless tests do
 not establish GPU rasterization quality, physical key latency, audio sync
 or actual usability. Manual testing remains necessary on 16:9, 16:10,
 ultrawide and narrow displays, including scrolling, keyboard focus and
-comparison panes. See [the audit plan](REFACTORING_PLAN.md) for acceptance
+comparison panes. See [Windows acceptance](WINDOWS_ACCEPTANCE.md) for validation
 criteria. These UI boundaries do not change chart, skin, results or Song Set
 formats.
 

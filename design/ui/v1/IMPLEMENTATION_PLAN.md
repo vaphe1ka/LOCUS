@@ -25,6 +25,6 @@ The v1/v2 prototypes and tokens are visual references, not feature specification
 ## Review
 
 Use [Nightbloom review checklist](../v2/REVIEW.md), real Windows window sizes
-and DPI, and the current [engineering acceptance](../../../docs/REFACTORING_PLAN.md).
+and DPI, and the current [Windows acceptance](../../../docs/WINDOWS_ACCEPTANCE.md).
 Headless layout tests check geometry and input contracts; visual quality and
 physical interaction require real hardware. Mockups do not establish implementation.

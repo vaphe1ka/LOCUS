@@ -94,7 +94,7 @@ seek, completion and missing audio output with a deterministic output backend.
 
 SoundTouch uses the seekable CPU PCM decoder and bounded input/output blocks, not a decoded full-song Wave. MP3 preparation builds a bounded seek table. Encoded source bytes still remain resident; decoder and DSP allocations are not measured by the application scratch counter. Physical loopback and RSS measurements remain necessary.
 
-**These are logical checks, not a sound-card latency benchmark.** T04 cannot be
+**These are logical checks, not a sound-card latency benchmark.** Physical timing cannot be
 fully accepted without Windows loopback or an external audio recording that
 correlates the audible click to hardware key events at 100/50/125% PLAY and 10% editor preview, including
 startup, pause, seek and the first slowdown's SoundTouch decode latency /

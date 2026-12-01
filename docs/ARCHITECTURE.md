@@ -28,7 +28,7 @@ pre-release; incompatible changes are allowed but must be called out.
 Play: physical input → `GameSession`/`TurnJudge` → read-only
 `GameplayView` prepared by `PlayPresentation` → route/marker rendering.
 Editor: authoring input → `ChartEditor` revision → one compiled editable route;
-other open Song Set documents retain their own editor histories under `EditorFileActions`, while `EditorComparisonCache` compiles their read-only render previews.
+other open Song Set documents retain their own editor histories under `EditorFileActions`, while `EditorComparisonCache` prepares read-only render previews. Saved reference routes are loaded, validated and compiled on bounded generation-checked workers; open drafts take precedence over disk references. Returning to a dirty workspace with a different audio source uses the cancellable editor open worker without replacing its drafts or histories.
 All one-to-three panes consume one shared audio-time cursor, and their
 editor-only view speed and lookahead from GameSettings; neither opening a reference nor navigating
 its picker edits notes. The upper editor note ruler uses BPM/snap ticks and
@@ -59,7 +59,7 @@ before the shared audio device; GPU textures before the window.
 - `SKIN` controls appearance, including fixed visual speed and optional
   camera lag. Chart files do not store skin choices.
 
-## Architectural work, ordered by impact
+## Runtime contracts and implementation
 
 ### 1–2. Exact-time gameplay geometry and indexed route (implemented)
 
@@ -106,7 +106,7 @@ Further work: document and measure a bounded visual/judgement drift contract
 on real Windows audio hardware and make seek/restart generation explicit
 if the existing smoother resets prove insufficient.
 
-### 5. Consolidate state by lifecycle, not file length (medium)
+### 5. State and lifecycle ownership
 
 The online attempt owner is created after its account manager and returns the lease after media consumers stop. Failed or throwing activation returns it to the worker before another attempt can begin. `main.cpp` still coordinates screen transitions, volume fades, backgrounds,
 active vs draft skin, audio resources and file paths. Most per-screen actions
@@ -117,7 +117,7 @@ a narrower lifetime or makes two screen policies disagree.
 Camera lag has one runtime control: SKIN camera lag = 0 restores fixed
 centering. No build-time experimental switch is needed.
 
-### 6. Persistence/cache correctness at the boundaries (partly implemented)
+### 6. Persistence and cache boundaries
 
 `SongLibrary::Refresh` now reuses parses only when size, write timestamp
 **and a full-file noncryptographic content fingerprint** match. Song Set
@@ -169,7 +169,7 @@ tests only for contracts or failures they can actually detect.
 
 ## Online readiness
 
-The `LOCUS_BUILD_APP=OFF` build supplies the portable chart/judge/replay/difficulty engine and `EvaluateCompletedReplay`, the shared scoring consistency verifier. The portable `locus_package` target contains the ZIP codec, manifest codec and staged package structural validator, shared by desktop import and headless tests, plus SHA-256 publication content descriptors. `locus_result_model` builds eligible local attempt snapshots without disk access; the store remains responsible for persistence. The desktop catalog and other filesystem adapters are not a portable server storage layer: `ReadLocalFileBytes` and `OpenChartWithAudioPath` have Windows-only implementations. No network or account service is implemented. The future server must own published revisions, authenticated scores and ranking eligibility. See [online architecture](ONLINE_ARCHITECTURE.md) for the staged plan.
+The `LOCUS_BUILD_APP=OFF` build supplies the portable chart/judge/replay/difficulty engine and `EvaluateCompletedReplay`, the shared scoring consistency verifier. The portable `locus_package` target contains the ZIP codec, manifest codec and staged package structural validator, shared by desktop import and headless tests, plus SHA-256 publication content descriptors. `locus_result_model` builds eligible local attempt snapshots without disk access; the store remains responsible for persistence. The desktop catalog and other filesystem adapters are not a portable server storage layer: `ReadLocalFileBytes` and `OpenChartWithAudioPath` have Windows-only implementations. The private ASP.NET Core/PostgreSQL backend owns published revisions, authenticated attempts, verified scores and ranking eligibility; native Windows integration runs on the account worker. The portable C++ worker verifies gameplay using the same core, and separate media workers validate uploaded media. The private stand is runnable; public deployment and production moderation remain pending. See [online architecture](ONLINE_ARCHITECTURE.md).
 
 ## Difficulty and remaining architecture work
 
@@ -184,7 +184,7 @@ full-document work in stable frames.
 Prioritize measured issues: audio cursor accuracy/PCM memory, filesystem
 fault recovery, full-frame profiling, keyboard focus and real-window usability.
 Keep changes feature-driven rather than refactoring by file length.
-See [engineering acceptance](REFACTORING_PLAN.md).
+See [Windows acceptance](WINDOWS_ACCEPTANCE.md) for hardware and release checks, and [engineering status](REFACTORING_PLAN.md) for concrete defects.
 
 Audio output profile discovery is isolated in `AudioOutputMonitor` (transport
 target). Windows endpoint notifications wake a COM worker; the main thread

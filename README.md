@@ -118,9 +118,9 @@ Local [Performance V2](docs/PERFORMANCE.md) is experimental; supported completed
 
 ## Private online playtest
 
-The private [online test stand](infra/dev/README.md) connects the native Windows client to Keycloak, PostgreSQL schema v8, ASP.NET Core and isolated C++/media workers on Linux. It includes a generated playable test map, an independent queue supervisor and a loopback-configured Windows launcher (`test_online.bat`). For a fresh disposable stand, the guide now provides automatic TLS/credential generation, initial account provisioning and idempotent demo publication preparation. Follow it to sign in, download, play and receive server-verified PP. This is not a public deployment; actual Windows hardware and end-to-end manual acceptance are still pending.
+The private [online test stand](infra/dev/README.md) connects the native Windows client to Keycloak, PostgreSQL schema v10, ASP.NET Core and isolated C++/media workers on Linux. It includes a generated playable test map, an independent queue supervisor and a loopback-configured Windows launcher (`test_online.bat`). For a fresh disposable stand, the guide now provides automatic TLS/credential generation, initial account provisioning and idempotent demo publication preparation. Follow it to sign in, download, play and receive server-verified PP. This is not a public deployment. The first Windows/WSL playtest verified sign-in, download, HD gameplay and server-scored replay submission (10.7 PP); broader manual acceptance remains pending.
 
-The offline game remains usable without a server. Online attempts and scores are separate from offline history, with persistent replay upload and server-authoritative verification. Online profiles, leaderboards, native editor publication, ranking approval and public hosting remain pending. See [online architecture](docs/ONLINE_ARCHITECTURE.md) and [HTTP contracts](protocol/openapi.yaml).
+The offline game remains usable without a server. Online attempts and scores are separate from offline history, with persistent replay upload and server-authoritative verification. Native editor publication, online score history, per-revision leaderboards, public profile views, global ranking and private operator ranking approval are implemented. Public hosting, public moderation and full ranked acceptance remain pending. See [online architecture](docs/ONLINE_ARCHITECTURE.md) and [HTTP contracts](protocol/openapi.yaml).
 
 ## Community chart packs with music — future hosting policy
 
@@ -159,7 +159,9 @@ When the service launches, its published Terms of Service and copyright policy s
 - [Difficulty V5](docs/CHART_DIFFICULTY.md)
 - [Input and audio timing](docs/TIMING_CONTRACT.md)
 - [Native UI architecture](docs/UI_RML_MIGRATION.md)
-- [Engineering acceptance checklist](docs/REFACTORING_PLAN.md)
+- [Engineering status and open defects](docs/REFACTORING_PLAN.md)
+- [Windows and release acceptance](docs/WINDOWS_ACCEPTANCE.md)
+- [Performance and ranking](docs/PERFORMANCE.md)
 - [Chart format](docs/CHART_FORMAT.md)
 - [Song Set storage and recovery](docs/SONG_SETS.md)
 - [Completed Results and scoring replay storage](docs/RESULTS.md)

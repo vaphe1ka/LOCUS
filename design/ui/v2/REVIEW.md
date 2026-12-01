@@ -32,4 +32,4 @@ window size, DPI, data and screenshots/video for defects.
 - [ ] Keep menu animations separate from active gameplay timing; evaluate
   accessibility/reduced-motion behavior without assuming mockup features exist.
 
-See [engineering checklist](../../../docs/REFACTORING_PLAN.md#t13).
+See [Windows acceptance](../../../docs/WINDOWS_ACCEPTANCE.md).
