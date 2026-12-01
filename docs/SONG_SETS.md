@@ -345,11 +345,13 @@ not by all pairs of phrases.
 Musical also searches for recurring sequences of two to eight distinct-in-context
 phrases, using the motif identities and beat-normalized gaps between phrases.
 Longer non-overlapping matches take precedence; uniform streams do not create
-themes. Matching boundaries get a soft preference for the same relative
-orientation as the reference theme, independent of its absolute rotation or
-reflection. The search can break this relationship to avoid excessive strain
-or key imbalance. Local accents do not change theme geometry matching.
-Flow and Literal repeats do not use this extra theme cost.
+themes. Compatible matching boundaries preserve the same relative orientation
+as the reference theme, independent of its absolute rotation or reflection.
+The orientation beam minimizes explicit ban violations, then theme breaks,
+then the remaining physical and musical cost. A theme break is not bought by
+lower local strain or better key balance. The theme comparison uses the full
+eight-direction gesture. Flow and Literal repeats bypass this multi-phrase
+orientation search.
 
 For a loose map added to a saved Song Set, Musical reads the set's current
 WAV/MP3/OGG Vorbis. New sets use the referenced audio, analysed once for all difficulties.
@@ -363,7 +365,7 @@ activity, bass share and signal confidence. Stable textures gently favor
 streams; changing textures can favor contours, alternating voices or echoes
 when supported by the mapped rhythm. This affects gesture selection, not note
 times or mandatory difficulty; physical and reading costs remain independent.
-Exact repeated motifs retain their cardinal skeleton. In addition, each
+Exact repeated motifs retain their complete eight-direction articulation. In addition, each
 spectral frame carries twelve pitch-class features from interpolated spectral
 peaks. Musical can compare the ordered harmonic, spectral and dynamic context
 over two source beats around a phrase start, normalized for overall gain.
