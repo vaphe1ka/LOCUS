@@ -71,11 +71,37 @@ EditorFileActions::OpenRequest EditorFileActions::CaptureOpen(const std::wstring
     return request;
 }
 
+EditorFileActions::OpenRequest EditorFileActions::CaptureAttach(const std::wstring& file) const {
+    OpenRequest request;
+    request.file=file;
+    request.attachAudio=true;
+    request.catalogRevision=context_.library.Revision();
+    request.diskEpoch=context_.library.DiskMutationEpoch();
+    const auto folder=ActiveSetFolder();
+    if (!folder.empty()) {
+        const auto& songs=context_.library.Songs();
+        const auto song=std::find_if(songs.begin(),songs.end(),
+            [&](const LibrarySong& current){return current.folder==folder;});
+        if (song!=songs.end()) request.expectedAudio=song->audioFile;
+    }
+    return request;
+}
+
 EditorFileActions::OpenOutcome EditorFileActions::ReadOpen(OpenRequest request,const std::atomic_bool* stop) {
     OpenOutcome out;
     out.request=std::move(request);
     if (stop && stop->load(std::memory_order_relaxed)) return out;
-    if (out.request.indexed) {
+    if (out.request.attachAudio) {
+        if (!out.request.expectedAudio.empty()) {
+            std::error_code ec;
+            if (!std::filesystem::equivalent(std::filesystem::path(out.request.file),
+                    out.request.expectedAudio,ec) || ec) {
+                out.error="INSTALLED SETS USE ONE SHARED AUDIO FILE";
+                return out;
+            }
+        }
+        out.audio=out.request.file;
+    } else if (out.request.indexed) {
         const auto& indexed=*out.request.indexed;
         if (!indexed.CopyPayload(out.chart,out.error)) return out;
         out.fingerprint=indexed.indexedContentFingerprint;
@@ -100,6 +126,24 @@ bool EditorFileActions::AdoptOpen(OpenOutcome out,std::string& error) {
         return false;
     }
     const double duration=replacement.DurationSeconds();
+    if (out.request.attachAudio) {
+        core::ChartEditor prepared=context_.editor;
+        core::LoadedChart validated=prepared.Data();
+        if (!prepared.SetSongDuration(duration) ||
+            !core::PrepareChartForSong(validated,duration,error) ||
+            !prepared.SetAudioPath(std::filesystem::path(out.audio).filename().u8string())) {
+            if (error.empty()) error="CHART DOES NOT FIT SELECTED AUDIO";
+            return false;
+        }
+        context_.preview.Stop();
+        context_.music.SwapWith(replacement);
+        context_.editor=std::move(prepared);
+        context_.audioPath=out.audio;
+        context_.loadedAudioPath=std::move(out.audio);
+        context_.status="SONG LOADED - TIMELINE FITS THE WHOLE TRACK";
+        error.clear();
+        return true;
+    }
     if (!core::PrepareChartForSong(out.chart,duration,error)) return false;
     core::ChartEditor prepared;
     prepared.Load(out.chart);
@@ -145,8 +189,12 @@ void EditorFileActions::Open(double& now,std::string& error) {
 
 bool EditorFileActions::RequestOpenFromLibrary(const std::wstring& file,EditorTab tab,std::string& error) {
     if (Busy()) { error="Editor file operation in progress."; return false; }
+    return QueueOpen(CaptureOpen(file,tab),error);
+}
+
+bool EditorFileActions::QueueOpen(OpenRequest request,std::string& error) {
+    if (Busy()) { error="Editor file operation in progress."; return false; }
     try {
-        auto request=CaptureOpen(file,tab);
         auto stop=std::make_shared<std::atomic_bool>(false);
         openJob_=std::async(std::launch::async,[request=std::move(request),stop]() mutable {
             return ReadOpen(std::move(request),stop.get());
@@ -187,63 +235,39 @@ void EditorFileActions::PollOpen() {
             return;
         }
         std::string error;
-        if (!AdoptOpen(std::move(out),error)) context_.status="OPEN FAILED: "+error;
+        const bool attach=out.request.attachAudio;
+        if (!AdoptOpen(std::move(out),error))
+            context_.status=(attach?"SONG FAILED: ":"OPEN FAILED: ")+error;
     } catch (const std::exception& e) { context_.status=std::string("OPEN FAILED: ")+e.what(); }
     catch (...) { context_.status="OPEN FAILED: UNEXPECTED WORKER FAILURE"; }
 }
 
 void EditorFileActions::AttachAudio(double& now) {
+    if (Busy()) return;
     context_.preview.Stop();
-    const auto picked = pickers_.chooseAudio();
-    now = pickers_.now();
+    const auto picked=pickers_.chooseAudio();
+    now=pickers_.now();
     if (picked.path.empty()) {
-        if (!picked.canceled)
-            context_.status = "SONG PICKER FAILED: " + picked.error;
+        if (!picked.canceled) context_.status="SONG PICKER FAILED: "+picked.error;
         return;
     }
-    const auto setFolder = ActiveSetFolder();
-    if (!setFolder.empty()) {
-        std::error_code ec;
-        const auto song = std::find_if(context_.library.Songs().begin(),
-            context_.library.Songs().end(), [&](const LibrarySong& current) {
-                return current.folder == setFolder;
-            });
-        if (song != context_.library.Songs().end() &&
-            (!std::filesystem::equivalent(
-                std::filesystem::path(picked.path), song->audioFile, ec) || ec)) {
-            context_.status =
-                "SONG NOT CHANGED: INSTALLED SETS USE ONE SHARED AUDIO FILE";
-            return;
-        }
-    }
-
-    // This operation must preserve the previous document if decoding or
-    // timeline validation fails. Prepare everything in temporary objects.
-    LocalMusic replacement(context_.music.Backend());
-    replacement.SetVolume(context_.music.Volume());
-    replacement.SetSpeed(context_.music.Speed(), now);
-    if (!replacement.LoadFromFile(picked.path)) {
-        context_.status = "SONG FAILED: " + replacement.Error();
-        return;
-    }
-    core::ChartEditor prepared = context_.editor;
-    const std::string name =
-        std::filesystem::path(picked.path).filename().u8string();
-    core::LoadedChart validated = context_.editor.Data();
     std::string error;
-    if (!prepared.SetSongDuration(replacement.DurationSeconds()) ||
-        !core::PrepareChartForSong(validated, replacement.DurationSeconds(), error) ||
-        !prepared.SetAudioPath(name)) {
-        context_.status = "SONG NOT CHANGED: " +
-            (error.empty() ? std::string("CHART DOES NOT FIT SELECTED AUDIO")
-                           : error);
+    if (!AdoptOpen(ReadOpen(CaptureAttach(picked.path)),error))
+        context_.status="SONG FAILED: "+error;
+}
+
+void EditorFileActions::RequestAttachAudio(double& now) {
+    if (Busy()) return;
+    context_.preview.Stop();
+    const auto picked=pickers_.chooseAudio();
+    now=pickers_.now();
+    if (picked.path.empty()) {
+        if (!picked.canceled) context_.status="SONG PICKER FAILED: "+picked.error;
         return;
     }
-    context_.music.SwapWith(replacement);
-    context_.editor = std::move(prepared);
-    context_.audioPath = picked.path;
-    context_.loadedAudioPath = picked.path;
-    context_.status = "SONG LOADED - TIMELINE FITS THE WHOLE TRACK";
+    std::string error;
+    if (!QueueOpen(CaptureAttach(picked.path),error))
+        context_.status="SONG FAILED: "+error;
 }
 
 bool EditorFileActions::NewDifficultyFromLibrary(
@@ -361,6 +385,9 @@ EditorFileActions::SaveOutcome EditorFileActions::WriteSave(SaveRequest request,
                 return out;
             }
             installed=index.Songs()[static_cast<std::size_t>(song)].charts[static_cast<std::size_t>(chart)];
+        } else if (!request.saveAs) {
+            out.status="SAVE FAILED: INSTALLED CHART OR SONG SET IS MISSING; REOPEN OR SAVE A COPY";
+            return out;
         }
     }
     if (installed) {

@@ -3,8 +3,7 @@
 Актуальный чеклист, а не журнал разработки. Номера T01–T16 сохранены для
 [tracking issue #3](https://github.com/VadimAlekseyevich/LOCUS/issues/3).
 Реализованный код не равен полной приёмке: галочка означает завершение всех
-критериев, а не только зелёный headless тест. T02 принят в tracking issue;
-остальные карточки не закрываются этой редакцией документации.
+критериев, а не только зелёный headless тест. T02 и T15 приняты в tracking issue; остальные карточки остаются открыты до выполнения критериев приёмки.
 
 Приоритет: физический тайминг и сохранность данных, реальная адаптивность,
 измеряемая производительность, затем релиз. Архитектуру описывает
@@ -76,7 +75,7 @@
 
 ### T07. Запись, частичный успех и восстановление
 
-**Состояние.** Общие эксклюзивные staging/flush/atomic replace, chart backup, root/set lock, пакетная валидация/rollback, мультивыбор импорта с одним обновлением индекса, экспорт актуальных сохранённых файлов без зависимости от кеша, частичный Save All и сохранение dirty-состояния при ошибке.
+**Состояние.** Общие эксклюзивные staging/flush/atomic replace, chart backup, root/set lock, пакетная валидация/rollback, мультивыбор импорта с одним обновлением индекса, экспорт актуальных сохранённых файлов без зависимости от кеша, частичный Save All и сохранение dirty-состояния при ошибке. Результаты используют durable LOCRUN01 journal до публикации sidecar/summary и идемпотентное восстановление при запуске. Ctrl+S/Save As выполняют файловую транзакцию на worker.
 
 **Приёмка / оставшееся.** Физические denied write, full disk, прерывание между записью/rename/index refresh и одновременный save двух процессов. Повтор не дублирует сложность, старые данные или backup доступны, ошибка соответствует факту; оставшиеся черновики открыты. Не удалять неизвестные staging-файлы.
 
@@ -96,7 +95,7 @@
 
 ### T09. Главный цикл, переходы и модальные действия
 
-**Состояние.** Screen flow/session transition, editor/play actions, menu controllers и presentation разделены; main координирует ресурсы и порядок кадра. Подготовка локального PLAY отменяется при смене выбора, ревизии каталога или disk mutation epoch; финальный commit выполняется в owner thread.
+**Состояние.** Screen flow/session transition, editor/play actions, menu controllers и presentation разделены; main координирует ресурсы и порядок кадра. Подготовка PLAY/replay/online/TEST вынесена на workers; ревизии, lease и disk mutation epoch защищают commit в owner thread. Обычные Save/Open/Attach Audio редактора используют отдельные файловые jobs; конфликтующие действия блокируются модалкой.
 
 **Приёмка / оставшееся.** Пройти T02, быстрые переходы во время fade, единственную команду на жест, возврат фокуса и playback при отмене. Сужать зависимости только при реальном конфликте владельцев или новом требовании; не дробить main ради числа строк.
 
@@ -106,7 +105,7 @@
 
 ### T10. Сеанс редактора и общие данные песни
 
-**Состояние.** EditorFileActions/EditorDocument владеют открытыми черновиками, ComparisonCache компилирует по ревизии; общий transport, кэш SET view и direction counts. Song Setup объединяет metadata/audio/tempo/difficulties.
+**Состояние.** EditorFileActions/EditorDocument владеют открытыми черновиками, ComparisonCache компилирует по ревизии; общий transport, кэш SET view и direction counts. Song Setup объединяет metadata/audio/tempo/difficulties. Обычный save/open/attach читает и пишет файлы вне кадра; Save All, подтверждения, создание и часть SET/COMPARE операций пока синхронны.
 
 **Приёмка / оставшееся.** Три разные snap, две dirty, один точный курсор; смена фокуса не пересекает истории. Save focused/Save All failure, внешняя правка с прежним size/mtime, refresh comparison. Стабильный кадр не пересобирает список/маршруты; проверить область undo общей tempo map.
 
@@ -158,7 +157,7 @@
 
 **Состояние.** Общие core/storage/runtime/editor/application targets, portable core CI, single source ownership check/CSV, clean/incremental build timings; актуальные contracts в docs.
 
-**Приёмка / оставшееся.** Проверить чистую/повторную Windows Release + CTest/BAT, Linux core-only, список CTest, build-profile.csv и locus-source-ownership.csv. Синхронизировать docs/examples с изменяемыми контрактами в каждом коммите; design reference не является runtime.
+**Приёмка.** Принята на `55521a2`: [Windows Release/CTest/BAT и ownership/build-profile](https://github.com/VadimAlekseyevich/LOCUS/actions/runs/46623745061), [Linux core-only](https://github.com/VadimAlekseyevich/LOCUS/actions/runs/46623745114). Все шаги завершены успешно. Синхронизация docs/examples и повторный CI остаются регрессионными требованиями; design reference не является runtime.
 
 [CMake](../CMakeLists.txt), [Architecture](ARCHITECTURE.md).
 

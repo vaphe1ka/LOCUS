@@ -15,6 +15,7 @@
 #include <chrono>
 #include <iostream>
 #include <string>
+#include <thread>
 
 using namespace locus;
 
@@ -111,6 +112,20 @@ int main() {
                 loadedAudioPath == L"previous-song.wav" &&
                 !song.Ready(),
                 "failed audio attachment is non-destructive");
+
+    failed.RequestAttachAudio(now);
+    ok &= Check(failed.Loading() && audioCalls==2 &&
+                editor.Data().title=="UNSAVED CHART",
+                "audio attachment begins without replacing the document");
+    const auto attachmentDeadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+    while (failed.Loading() && std::chrono::steady_clock::now()<attachmentDeadline) {
+        failed.PollOpen();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ok &= Check(!failed.Loading() && status.find("SONG FAILED: ")==0 &&
+                editor.Dirty() && audioPath==L"original.wav" &&
+                loadedAudioPath==L"previous-song.wav" && !song.Ready(),
+                "async failed audio attachment is non-destructive");
 
     const int beforePicker = saveCalls;
     failed.Save(true, now);

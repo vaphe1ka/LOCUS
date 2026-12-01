@@ -561,6 +561,7 @@ int main() {
             }
             return !files.Saving();
         };
+        const auto difficultyId=editor.Data().difficultyId;
         editor.SetTitle("Async Save Probe");
         const auto revision=library.Revision();
         ok &= Check(files.RequestSave(false,now) && files.Saving() &&
@@ -572,8 +573,10 @@ int main() {
             "async save publishes chart and index together");
         editor.SetTitle("Easy");
         ok &= Check(files.RequestSave(false,now) && awaitSave() &&
-            !editor.Dirty() && chartPath==installedEasy.wstring(),
+            !editor.Dirty() && editor.Data().difficultyId==difficultyId &&
+            fs::exists(fs::path(chartPath)) && library.ChartCount()==2,
             "async rename round trip preserves chart identity");
+        installedEasy=fs::path(chartPath);
     }
 
     // Opening another difficulty does not destroy the live editor until

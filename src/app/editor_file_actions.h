@@ -55,6 +55,7 @@ public:
     void NewDraft();
     void Open(double& now, std::string& error);
     void AttachAudio(double& now);
+    void RequestAttachAudio(double& now);
     void RequestOpen(double& now,std::string& error);
     bool RequestOpenFromLibrary(const std::wstring& chartFile,EditorTab tab,std::string& error);
     bool Loading() const noexcept { return openJob_.valid(); }
@@ -107,6 +108,8 @@ private:
     struct OpenRequest {
         std::wstring file;
         std::optional<LibraryChart> indexed;
+        bool attachAudio=false;
+        std::filesystem::path expectedAudio;
         std::uint64_t catalogRevision=0,diskEpoch=0;
         EditorTab tab=EditorTab::Set;
     };
@@ -119,6 +122,8 @@ private:
         std::string error;
     };
     OpenRequest CaptureOpen(const std::wstring& file,EditorTab tab) const;
+    OpenRequest CaptureAttach(const std::wstring& file) const;
+    bool QueueOpen(OpenRequest request,std::string& error);
     static OpenOutcome ReadOpen(OpenRequest request,const std::atomic_bool* stop=nullptr);
     bool AdoptOpen(OpenOutcome outcome,std::string& error);
     std::future<OpenOutcome> openJob_;

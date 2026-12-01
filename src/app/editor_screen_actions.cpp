@@ -108,7 +108,7 @@ void EditorScreenActions::Apply(const FrameInput& input,double& now) {
             context_.files.RequestOpen(now,context_.error);
             break;
         case EditorFileCommand::AttachAudio:
-            context_.files.AttachAudio(now);
+            context_.files.RequestAttachAudio(now);
             break;
         case EditorFileCommand::Save:
             context_.files.RequestSave(false,now);
