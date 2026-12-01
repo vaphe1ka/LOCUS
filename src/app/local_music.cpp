@@ -263,7 +263,7 @@ void LocalMusic::Pause(double monotonicSeconds) {
 }
 
 void LocalMusic::Resume(double monotonicSeconds) {
-    if (!playing_ || !paused_) return;
+    if (!ready_ || !playing_ || !paused_) return;
     if (activeStretch_) stretch_->Resume();
     else stream_->Resume();
     // Anchor the fallback clock to the actual position at pause rather
@@ -292,6 +292,11 @@ void LocalMusic::SetSpeed(double fraction,double monotonicSeconds,MusicRateMode 
     rateMode_=mode;
     clock_.SetRate(fraction, monotonicSeconds);
     if (wasPlaying) {
+        if (!ready_) {
+            playing_=paused_=true;
+            pausedPositionSeconds_=position;
+            return;
+        }
         if (position < durationSeconds_) {
             StartAt(monotonicSeconds, position);
             if (wasPaused) Pause(monotonicSeconds);
@@ -314,7 +319,7 @@ void LocalMusic::Stop() {
 }
 
 void LocalMusic::Update(double monotonicSeconds) {
-    if (!playing_ || paused_) return;
+    if (!ready_ || !playing_ || paused_) return;
     if (activeStretch_) stretch_->Update();
     else stream_->Update();
     if ((!activeStretch_ && !stream_->Playing()) ||
@@ -322,6 +327,48 @@ void LocalMusic::Update(double monotonicSeconds) {
         Stop();
         finished_ = true;
     }
+}
+
+void LocalMusic::ReleaseOutput(double now) {
+    if (ready_ && playing_ && !paused_) Pause(now);
+    if (stretch_) stretch_->ReleaseOutput();
+    stream_.reset();
+    activeStretch_=false;
+    ready_=false;
+}
+
+bool LocalMusic::RestoreOutput(double now) {
+    if (!source_ || ready_) return true;
+    if (!backend_->Ready()) return false;
+    auto stream=backend_->Open(source_->format.c_str(),source_->bytes.data(),
+        static_cast<int>(source_->bytes.size()));
+    if (!stream || !std::isfinite(stream->DurationSeconds()) ||
+        std::abs(stream->DurationSeconds()-durationSeconds_)>0.001) {
+        error_="Cannot recreate music output.";
+        return false;
+    }
+    stream->SetVolume(volume_);
+    stream->SetPitch(static_cast<float>(speed_));
+    if (stretch_ && !stretch_->RestoreOutput()) {
+        error_="Cannot recreate pitch-preserved music output.";
+        return false;
+    }
+    const bool resumePaused=playing_ && paused_;
+    const double position=pausedPositionSeconds_;
+    stream_=std::move(stream);
+    ready_=true;
+    if (resumePaused) {
+        if (position>=durationSeconds_) { Stop(); finished_=true; }
+        else {
+            // StartAt/prime uses the existing CPU decoder; no disk read or
+            // MP3 seek-index rebuild. Keep the logical pause until resumed.
+            StartAt(now,position);
+            Pause(now);
+            pausedPositionSeconds_=position;
+        }
+    }
+    error_.clear();
+    return true;
 }
 
 void LocalMusic::Shutdown() {

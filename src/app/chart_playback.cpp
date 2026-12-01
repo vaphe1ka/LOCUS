@@ -55,7 +55,7 @@ void ChartPlayback::Pause(double monotonicSeconds) {
 }
 
 void ChartPlayback::Resume(double monotonicSeconds) {
-    if (!playing_ || !paused_) return;
+    if (!audio_.Ready() || !playing_ || !paused_) return;
     if (audioStarted_) audio_.Resume(monotonicSeconds);
     clock_.Resume(monotonicSeconds);
     paused_ = false;
@@ -112,7 +112,7 @@ double ChartPlayback::VisualAudioSeconds(double monotonicSeconds) const noexcept
 }
 
 void ChartPlayback::Update(double monotonicSeconds) {
-    if (!playing_ || paused_) return;
+    if (!audio_.Ready() || !playing_ || paused_) return;
     const double audioTime = AudioSeconds(monotonicSeconds);
     if (audioTime >= audio_.DurationSeconds()) {
         Stop();

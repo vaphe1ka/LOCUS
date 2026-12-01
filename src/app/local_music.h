@@ -88,6 +88,10 @@ public:
                   MusicRateMode mode=MusicRateMode::PreservePitch);
     void SetVolume(float level);
     void Shutdown();
+    // Device reset is not a source change. Keep immutable bytes, CPU
+    // preparation and logical position; destroy all device-owned buffers.
+    void ReleaseOutput(double now);
+    bool RestoreOutput(double now);
 
     bool Ready() const noexcept { return ready_; }
     bool Playing() const noexcept { return playing_; }

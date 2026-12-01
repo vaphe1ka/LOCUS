@@ -64,16 +64,12 @@ bool PitchPreservingStream::LoadPrepared(std::unique_ptr<PreparedPitchAudio> pcm
     processor_.setPitch(1.0);
     input_.resize(kInputFrames*inputChannels_);
     output_.resize(kBlockFrames*channels_);
-    SetAudioStreamBufferSizeDefault(kBlockFrames);
-    stream_=LoadAudioStream(sampleRate_,32,channels_);
-    SetAudioStreamBufferSizeDefault(0);
-    if (!IsAudioStreamValid(stream_)) {
+    decoded_=std::move(pcm);
+    decodeMilliseconds_=decoded_->prepareMilliseconds;
+    if (!RestoreOutput()) {
         error="Could not create pitch-preserving audio output";
         return false;
     }
-    decoded_=std::move(pcm);
-    decodeMilliseconds_=decoded_->prepareMilliseconds;
-    ready_=true;
     error.clear();
     return true;
 }
@@ -177,14 +173,26 @@ void PitchPreservingStream::Update() {
 void PitchPreservingStream::SetVolume(float volume) {
     if (ready_) SetAudioStreamVolume(stream_, volume);
 }
-void PitchPreservingStream::Close() noexcept {
+void PitchPreservingStream::ReleaseOutput() noexcept {
     Stop();
     refill_.Shutdown();
-    if (ready_) {
-        UnloadAudioStream(stream_);
-        ready_ = false;
-    }
-    stream_ = {};
+    if (ready_) UnloadAudioStream(stream_);
+    ready_=false;
+    stream_={};
+}
+
+bool PitchPreservingStream::RestoreOutput() {
+    if (ready_) return true;
+    if (!decoded_ || !IsAudioDeviceReady()) return false;
+    SetAudioStreamBufferSizeDefault(kBlockFrames);
+    stream_=LoadAudioStream(sampleRate_,32,channels_);
+    SetAudioStreamBufferSizeDefault(0);
+    ready_=IsAudioStreamValid(stream_);
+    return ready_;
+}
+
+void PitchPreservingStream::Close() noexcept {
+    ReleaseOutput();
     decoded_.reset();
     input_.clear();
     output_.clear();

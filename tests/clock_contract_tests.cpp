@@ -61,7 +61,8 @@ private:
 };
 class SilentOutput final : public app::MusicOutputBackend {
 public:
-    bool Ready() const override { return true; }
+    bool available=true;
+    bool Ready() const override { return available; }
     bool SupportsPitchPreserving() const noexcept override { return false; }
     bool HasConsumedAudioCursor() const noexcept override { return false; }
     std::unique_ptr<app::MusicOutputStream> Open(
@@ -151,6 +152,35 @@ int main() {
     ok &= Check(song.LoadFromFile(file.wav.wstring()) &&
                 Close(song.DurationSeconds(), 4.0),
                 "real LocalMusic loads a four-second song");
+
+    // A disconnected output must keep the authored bytes, exact cursor
+    // and rate across failed reopen attempts and a later reconnection.
+    {
+        app::LocalMusic reconnect(silentDevice);
+        ok &= Check(reconnect.LoadFromFile(file.wav.wstring()),"recovery fixture loaded");
+        auto source=reconnect.EncodedSource();
+        const auto revision=reconnect.SourceRevision();
+        reconnect.SetSpeed(0.5,10.0);
+        reconnect.StartAt(10.0,1.0);
+        reconnect.ReleaseOutput(11.0);
+        silentDevice.available=false;
+        ok &= Check(!reconnect.Ready() && reconnect.Paused() &&
+            !reconnect.RestoreOutput(15.0) && reconnect.EncodedSource()==source &&
+            reconnect.SourceRevision()==revision && Close(reconnect.SongSeconds(15.0),1.5),
+            "device release preserves paused cursor and immutable source");
+        reconnect.Resume(15.0);
+        ok &= Check(reconnect.Paused(),"unavailable device cannot resume clock");
+        silentDevice.available=true;
+        ok &= Check(reconnect.RestoreOutput(20.0) && reconnect.Ready() &&
+            reconnect.Paused() && Close(reconnect.SongSeconds(21.0),1.5) &&
+            reconnect.EncodedSource()==source && reconnect.SourceRevision()==revision,
+            "device reopen recreates output without replacing source");
+        reconnect.Resume(21.0);
+        ok &= Check(Close(reconnect.SongSeconds(22.0),2.0),"recovered transport resumes at original rate");
+        reconnect.ReleaseOutput(22.0);
+        ok &= Check(reconnect.RestoreOutput(23.0) && reconnect.Paused() &&
+            Close(reconnect.SongSeconds(24.0),2.0),"second reconnection is reusable");
+    }
 
     core::Chart firstAtZero;
     firstAtZero.tempoMap = {{0, 120.0}};

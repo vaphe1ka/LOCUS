@@ -32,6 +32,8 @@ public:
     void Update();
     void SetVolume(float volume);
     void Close() noexcept;
+    void ReleaseOutput() noexcept;
+    bool RestoreOutput();
     bool Ready() const noexcept { return ready_; }
     bool Playing() const noexcept { return playing_; }
     // Fixed application-owned PCM scratch only (excludes codec/DSP state).
