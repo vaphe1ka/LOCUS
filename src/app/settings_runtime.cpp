@@ -27,9 +27,11 @@ SettingsRuntime::SettingsRuntime(GameSettings& settings, SettingsUi& ui,
     : settings_(settings), ui_(ui), file_(std::move(file)), music_(music),
       local_(local), session_(session), demo_(demo), clock_(clock) {}
 
-void SettingsRuntime::PollAudioOutput() {
+bool SettingsRuntime::PollAudioOutput() {
     auto output=audioOutput_.TakeChange();
-    if(!output) return;
+    if(!output) return false;
+    const bool changed=audioOutputSeen_;
+    audioOutputSeen_=true;
     // Never mix taps or typed offset values from two physical outputs.
     if(ui_.calibrationOpen || ui_.editingGlobalOffset) {
         Shutdown();
@@ -40,6 +42,7 @@ void SettingsRuntime::PollAudioOutput() {
     }
     settings_.ActivateAudioOutput(std::move(output->id),std::move(output->name));
     session_.SetGlobalOffsetMs(settings_.AudioOffsetMs());
+    return changed;
 }
 
 void SettingsRuntime::Persist() {

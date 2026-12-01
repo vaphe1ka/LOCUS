@@ -161,11 +161,11 @@ struct AudioOutputMonitor::Impl {
         const bool registered=notification && notification->Ready() &&
             SUCCEEDED(enumerator->RegisterEndpointNotificationCallback(notification.get()));
         try {
-            AudioOutputEndpoint previous;
+            std::optional<AudioOutputEndpoint> previous;
             const HANDLE events[]{stop.get(),changed.get()};
             for(;;) {
                 auto endpoint=ReadEndpoint(*enumerator);
-                if(endpoint.id!=previous.id || endpoint.name!=previous.name) {
+                if(!previous || endpoint.id!=previous->id || endpoint.name!=previous->name) {
                     previous=endpoint;
                     Publish(std::move(endpoint));
                 }

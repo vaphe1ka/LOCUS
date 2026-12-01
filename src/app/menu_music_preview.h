@@ -26,6 +26,8 @@ public:
     void Pause(double now);
     void Resume(double now);
     void Shutdown();
+    void ReleaseOutput(double now);
+    bool RestoreOutput(double now);
     bool HasActiveMusic() const noexcept { return active_ != Source::None; }
     const std::string& Error() const noexcept { return error_; }
 
@@ -44,6 +46,8 @@ private:
     bool switching_ = false;
     bool paused_ = false;
     double pausedAt_ = 0.0;
+    bool outputSuspended_=false;
+    double outputReleasedAt_=0.0;
     std::string error_;
 
     // Latest request is independent of the currently audible/fading stream.

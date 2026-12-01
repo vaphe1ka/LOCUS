@@ -33,6 +33,8 @@ public:
     double Speed() const noexcept { return clock_.Rate(); }
     double DurationSeconds() const noexcept { return durationSeconds_; }
     void Shutdown();
+    void ReleaseOutput(double now);
+    bool RestoreOutput(double now);
 
     bool Ready() const noexcept { return musicLoaded_; }
     bool Playing() const noexcept { return playing_; }

@@ -37,6 +37,7 @@ void MenuMusicPreview::QueueSwitch(Source source,const std::wstring& path,int st
 bool MenuMusicPreview::Select(const LibrarySong* selected,
                               const LibraryChart* difficulty,
                               double now, std::string& error) {
+    if (outputSuspended_) { error.clear();return true; }
     const Source desired=selected?Source::Song:Source::Demo;
     const auto path=selected?(difficulty?difficulty->audioFile:selected->audioFile).wstring():std::wstring{};
     const int startMs=selected?selected->previewStartMs:0;
@@ -181,7 +182,7 @@ void MenuMusicPreview::FadeOut(double now) {
 
 void MenuMusicPreview::Update(double now, float masterVolume) {
     if (wanted_==Source::None) DiscardFinishedRead();
-    if (paused_) return;
+    if (paused_ || outputSuspended_) return;
     if (active_ == Source::Song) song_.Update(now);
     if (active_ == Source::Demo) demo_.Update(now);
     if (switching_ && envelope_.Finished(now)) ActivatePending(now);
@@ -224,6 +225,33 @@ void MenuMusicPreview::Resume(double now) {
     if (active_ == Source::Demo && demo_.Paused()) demo_.Resume(now);
 }
 
+void MenuMusicPreview::ReleaseOutput(double now) {
+    if (!outputSuspended_) {
+        outputReleasedAt_=now;
+        outputSuspended_=true;
+    }
+    song_.ReleaseOutput(now);
+    staged_.ReleaseOutput(now);
+    demo_.ReleaseOutput(now);
+}
+
+bool MenuMusicPreview::RestoreOutput(double now) {
+    const bool songReady=song_.RestoreOutput(now);
+    const bool stagedReady=staged_.RestoreOutput(now);
+    const bool demoReady=demo_.RestoreOutput(now);
+    if (!songReady || !stagedReady || !demoReady) return false;
+    if (outputSuspended_) {
+        if (!paused_) {
+            envelope_.Shift(now-outputReleasedAt_);
+            if (active_==Source::Song && song_.Paused()) song_.Resume(now);
+            if (active_==Source::Demo && demo_.Paused()) demo_.Resume(now);
+        }
+        outputSuspended_=false;
+        error_.clear(); // retry a selection that failed during device loss
+    }
+    return true;
+}
+
 void MenuMusicPreview::Shutdown() {
     CancelRead();
     if (reader_.valid()) { try { (void)reader_.get(); } catch (...) {} }
@@ -240,6 +268,7 @@ void MenuMusicPreview::Shutdown() {
     pendingPath_.clear();
     switching_ = false;
     paused_ = false;
+    outputSuspended_=false;
 }
 
 } // namespace locus::app

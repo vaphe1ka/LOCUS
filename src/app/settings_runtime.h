@@ -22,7 +22,8 @@ public:
     SettingsRuntime(GameSettings& settings, SettingsUi& ui,
         std::filesystem::path file, DemoTransport& music, LocalMusic& local,
         GameSession& session, const core::Chart& demo, Clock clock);
-    void PollAudioOutput();
+    // True for a changed endpoint after the initial snapshot.
+    bool PollAudioOutput();
     void Apply(const MenuEvents& events);
     void ToggleFullscreen();
     void Persist();
@@ -41,5 +42,6 @@ private:
     Clock clock_;
     DemoTransport calibration_;
     AudioOutputMonitor audioOutput_;
+    bool audioOutputSeen_=false;
 };
 } // namespace locus::app

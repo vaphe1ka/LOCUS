@@ -417,6 +417,11 @@ int main(int argc, char** argv) try {
 #ifdef _WIN32
     double directionQueueThrough=locus::app::NativeDirectionQueueTime();
 #endif
+    // Default endpoint transitions can leave the Windows WASAPI device
+    // alive but permanently silent. Recreate the sole device owner only
+    // after every stream/voice has released its hardware buffers.
+    double audioRecoverAt=audioDevice.Ready()?std::numeric_limits<double>::infinity():MonotonicSeconds()+0.5;
+    bool audioRecoveryFailed=false;
     while (state.running) {
         if (auto outcome=resultWriter.Poll()) {
             if (outcome->ticket==0) {
@@ -444,7 +449,54 @@ int main(int argc, char** argv) try {
                 } else libraryUi.replayNotice=libraryUi.notice;
             }
         }
-        settingsRuntime.PollAudioOutput();
+        const double outputNow=MonotonicSeconds();
+        if (settingsRuntime.PollAudioOutput()) audioRecoverAt=outputNow+0.25;
+        if (outputNow>=audioRecoverAt) {
+            // Pause the score clock (including silent preroll) before
+            // closing its device. Unverified output interruptions must
+            // never result in a submitted ranked attempt.
+            if (state.screen==Screen::Play &&
+                (customChart?chartPlayback.Playing():transport.Playing())) {
+                gameSession.MarkInputIntegrityLost();
+                if (!(customChart?chartPlayback.Paused():transport.Paused()))
+                    gameSession.TogglePause(customChart,outputNow);
+                presentation.ShowAdjustment("AUDIO OUTPUT CHANGED / RETRY TO SCORE",outputNow);
+            }
+            if (chartPlayback.Playing() && !chartPlayback.Paused())
+                chartPlayback.Pause(outputNow);
+            settingsRuntime.Shutdown();
+            menuMusic.ReleaseOutput(outputNow);
+            localSong.ReleaseOutput(outputNow);
+            transport.ReleaseOutput(outputNow);
+            previewHitSounds.Clear();
+            hitSounds.Clear();
+            editorMetronome.Clear();
+            audioDevice.Shutdown();
+            const bool deviceReady=audioDevice.Initialize();
+            bool restored=false;
+            if (deviceReady) {
+                const double restoredAt=MonotonicSeconds();
+                const bool localReady=localSong.RestoreOutput(restoredAt);
+                const bool demoReady=transport.RestoreOutput(restoredAt);
+                const bool menuReady=menuMusic.RestoreOutput(restoredAt);
+                editorMetronome.Initialize();
+                if (!hitSounds.Configure(activeSkin)) std::cerr<<"HITSOUND_REOPEN_FAILED\n";
+                restored=localReady && demoReady && menuReady;
+            }
+            audioRecoveryFailed=!restored;
+            audioRecoverAt=restored?std::numeric_limits<double>::infinity():MonotonicSeconds()+1.0;
+            if (restored) {
+                std::cout<<"AUDIO_OUTPUT_RESTORED\n";
+                if (state.screen==Screen::Editor)
+                    editorStatus="AUDIO OUTPUT RESTORED - RESUME PREVIEW";
+                if (state.screen==Screen::SongSelect)
+                    libraryUi.notice="AUDIO OUTPUT RESTORED";
+            } else {
+                std::cerr<<"AUDIO_OUTPUT_REOPEN_FAILED / retry\n";
+                if (state.screen==Screen::Editor) editorStatus="WAITING FOR AUDIO OUTPUT";
+                if (state.screen==Screen::SongSelect) libraryUi.notice="WAITING FOR AUDIO OUTPUT";
+            }
+        }
         editorFiles.PollSave();
         editorFiles.PollOpen();
         if (editorSet.PollMutation()) libraryRefresh.Request(library,menuStatus);
@@ -1056,14 +1108,15 @@ int main(int argc, char** argv) try {
                 hotkeySkinSavePending = true;
                 hotkeySkinSaveAfter = now + 0.25;
             }
-            if (playActions.HandleControls(input, now)) {
+            if (!audioRecoveryFailed && playActions.HandleControls(input, now)) {
                 presentation.OnSeek();
                 hitSounds.Stop();
             }
         }
         if (state.screen == Screen::Listen)
-            listener.Update(loadedNewSong, input.restartPressed,
-                            input.startPressed, input.pausePressed, now);
+            listener.Update(loadedNewSong, !audioRecoveryFailed && input.restartPressed,
+                            !audioRecoveryFailed && input.startPressed,
+                            !audioRecoveryFailed && input.pausePressed, now);
         if (state.screen == Screen::Editor) {
             editorSession.UpdateWaveform();
             editorSession.UpdatePreview(now);
