@@ -17,9 +17,11 @@ ConfirmationView EditorNavigation::View() const {
         view.visible=true;
         view.canApprove=false;
         view.canCancel=files_.Loading();
-        view.heading=sets_.MutationBusy()?"UPDATING SONG SET":
+        view.heading=sets_.ExportBusy()?"EXPORTING SONG SET":
+            sets_.MutationBusy()?"UPDATING SONG SET":
             files_.Loading()?"OPENING EDITOR DOCUMENT":"SAVING CHARTS";
-        view.message=sets_.MutationBusy()?"Validating and writing shared song data.":
+        view.message=sets_.ExportBusy()?"Packing the saved files. Unsaved edits are excluded.":
+            sets_.MutationBusy()?"Validating and writing shared song data.":
             !files_.Loading()?"Writing charts and refreshing the library index.":
             "Reading the chart and audio. Your previous document is unchanged.";
         view.cancelLabel="Cancel";

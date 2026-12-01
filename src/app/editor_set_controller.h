@@ -92,6 +92,7 @@ public:
     void CancelPending() noexcept;
     bool ImportBusy() const noexcept { return import_.Busy(); }
     bool MutationBusy() const noexcept { return mutation_.valid(); }
+    bool ExportBusy() const noexcept { return MutationBusy() && mutationReadOnly_; }
     bool TempoMutationPending() const noexcept { return MutationBusy() && mutationTempo_.has_value(); }
     // Returns true if disk state needs a recovery scan.
     bool PollMutation();
@@ -105,7 +106,8 @@ private:
         bool committed=false;
     };
     using SetWrite=std::function<bool(SongLibrary&,std::string&)>;
-    bool StartMutation(int index,SetWrite write,std::string success);
+    bool StartMutation(int index,SetWrite write,std::string success,bool readOnly=false);
+    bool mutationReadOnly_=false;
     std::future<MutationOutcome> mutation_;
     std::uint64_t mutationRevision_=0,mutationEpoch_=0;
     std::string mutationSuccess_;

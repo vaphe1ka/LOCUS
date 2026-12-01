@@ -285,7 +285,7 @@ void EditorSetController::Notice(const std::string& message, bool failed) {
     ctx_.ui.feedbackError = failed;
 }
 
-bool EditorSetController::StartMutation(int index,SetWrite write,std::string success) {
+bool EditorSetController::StartMutation(int index,SetWrite write,std::string success,bool readOnly) {
     if (MutationBusy() || ImportBusy() || ctx_.files.Busy() || pending_) return false;
     try {
         auto snapshot=ctx_.library.SnapshotSet(index);
@@ -293,7 +293,8 @@ bool EditorSetController::StartMutation(int index,SetWrite write,std::string suc
             Notice("SONG SET NO LONGER EXISTS",true);
             return false;
         }
-        ctx_.library.MarkDiskMutation();
+        if (!readOnly) ctx_.library.MarkDiskMutation();
+        mutationReadOnly_=readOnly;
         mutationRevision_=ctx_.library.Revision();
         mutationEpoch_=ctx_.library.DiskMutationEpoch();
         mutationSuccess_=std::move(success);
@@ -307,7 +308,7 @@ bool EditorSetController::StartMutation(int index,SetWrite write,std::string suc
                 catch (...) { result.error="Unexpected Song Set write failure."; }
                 return result;
             });
-        Notice("UPDATING SONG SET...");
+        Notice(readOnly?"EXPORTING SAVED SONG SET...":"UPDATING SONG SET...");
         return true;
     } catch (const std::exception& e) { Notice(e.what(),true); }
     return false;
@@ -318,6 +319,11 @@ bool EditorSetController::PollMutation() {
         mutation_.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return false;
     try {
         auto result=mutation_.get();
+        if (mutationReadOnly_) {
+            Notice(result.committed?mutationSuccess_:result.error.empty()?"EXPORT FAILED":result.error,
+                !result.committed);
+            return false; // export cannot mutate catalog or authored drafts
+        }
         const bool editorReady=FinishTempoMutation(result.committed,result.error);
         if (!result.committed) {
             ctx_.library.MarkDiskMutation();
@@ -743,12 +749,12 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
                 error = selected.error.empty() ? "No destination selected." : selected.error;
                 break;
             }
-            if (!ctx_.library.ExportPackage(folder, fs::path(selected.path), error))
-                break;
-            Notice(ctx_.editor.Dirty()
-                ? "SAVED VERSION EXPORTED (UNSAVED EDITS EXCLUDED)"
-                : "SONG SET EXPORTED");
-            return true;
+            const auto& all=ctx_.library.Songs();
+            const auto index=static_cast<int>(song-all.data());
+            return StartMutation(index,[folder,archive=fs::path(selected.path)](SongLibrary& snapshot,std::string& error) {
+                return snapshot.ExportPackage(folder,archive,error);
+            },ctx_.files.AnyDirty()?"SAVED VERSION EXPORTED (UNSAVED EDITS EXCLUDED)":
+                "SONG SET EXPORTED",true);
         }
         case EditorSetAction::Import: {
             if (!pickers_.chooseImport) { error="Import file dialog unavailable."; break; }
@@ -833,8 +839,10 @@ bool EditorSetController::PollImport() {
                 if (!set || set->charts.empty()) continue;
                 candidate=set->charts.front().file;
             }
-            if (ctx_.files.OpenFromLibrary(candidate.wstring(),error)) ctx_.ui.tab=EditorTab::Set;
-            else { Notice(batch.Summary()+"; OPEN FAILED: "+error,true); return false; }
+            if (!ctx_.files.RequestOpenFromLibrary(candidate.wstring(),EditorTab::Set,error)) {
+                Notice(batch.Summary()+"; OPEN FAILED: "+error,true);
+                return false;
+            }
             break;
         }
     }

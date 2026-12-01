@@ -102,11 +102,15 @@ public:
     }
 };
 
-fs::path pickedTaiko;
+fs::path pickedTaiko,exportDestination;
 app::ImportPickResult PickImport() { return {{pickedTaiko}, {}, false}; }
 app::MusicPickResult CancelPick() { return {{}, {}, true}; }
 app::MusicPickResult CancelSave(const std::wstring&) {
     return {{}, {}, true};
+}
+app::MusicPickResult PickExport(const std::wstring&) {
+    return exportDestination.empty()?app::MusicPickResult{{},{},true}:
+        app::MusicPickResult{exportDestination.wstring(),{},false};
 }
 double TestClock() { return 10.0; }
 
@@ -209,7 +213,7 @@ int main() {
     if (!song.Ready()) return 1;
     app::EditorSetController sets{
         {library, files, editor, editorUi, chartPath, status, libraryUi, menuStatus},
-        {PickImport, CancelSave}};
+        {PickImport, PickExport}};
     app::EditorNavigation editorNavigation{files,sets,editorUi,status,TestClock};
     const auto waitEditorFiles=[&] {
         const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
@@ -220,6 +224,23 @@ int main() {
         }
         return !files.Busy();
     };
+    {
+        exportDestination=profile.root/"saved-set.locuspack";
+        const auto revision=library.Revision(),epoch=library.DiskMutationEpoch();
+        sets.Request(app::EditorSetAction::Export);
+        ok &= Check(sets.ExportBusy() && editorNavigation.HasPrompt() &&
+            !editorNavigation.View().canCancel && library.Revision()==revision,
+            "export begins on worker with exclusive modal");
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+        while (sets.MutationBusy() && std::chrono::steady_clock::now()<deadline) {
+            sets.PollMutation();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        ok &= Check(!sets.MutationBusy() && fs::is_regular_file(exportDestination) &&
+            library.Revision()==revision && library.DiskMutationEpoch()==epoch &&
+            chartPath==installedEasy.wstring(),"export preserves catalog and focused chart");
+        exportDestination.clear();
+    }
     const auto indexFor = [&](const fs::path& path) {
         const auto view = sets.View();
         for (std::size_t i = 0; i < view.comparisonOptions.size(); ++i)
