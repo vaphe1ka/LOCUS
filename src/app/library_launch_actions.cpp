@@ -27,8 +27,8 @@ bool LaunchLibrarySelection(const LibraryLaunchContext& ctx,
             }
             if (intent.folder.empty()) {
                 ctx.ui.notice = "SELECT AN INSTALLED SONG FIRST";
-            } else if (ctx.editorFiles.NewDifficultyFromLibrary(
-                    intent.audio.wstring(), intent.folder.wstring(), ctx.error)) {
+            } else if (ctx.editorFiles.RequestNewDifficulty(
+                    intent.audio.wstring(),intent.folder.wstring(),true,ctx.error)) {
                 ctx.app.screen = Screen::Editor;
             } else {
                 ctx.ui.notice = "NEW DIFFICULTY FAILED: " + ctx.error;

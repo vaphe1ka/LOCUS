@@ -590,13 +590,9 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
         case EditorSetAction::NewDifficulty: {
             if (!song) { error = "Song Set no longer exists."; break; }
             const fs::path audio = song->audioFile;
-            if (!ctx_.files.NewDifficultyFromLibrary(
-                    audio.wstring(), folder.wstring(), error)) break;
-            ctx_.ui.tab=EditorTab::Set;
-            ctx_.ui.setSelectedId.clear();
-            ctx_.ui.setupDraftSelected=false;
-            ctx_.ui.requestDifficultyTitleFocus=true;
-            Notice("NAME THE NEW DIFFICULTY, THEN OPEN CHART EDITOR");
+            if (!ctx_.files.RequestNewDifficulty(
+                    audio.wstring(),folder.wstring(),true,error)) break;
+            Notice("PREPARING NEW DIFFICULTY");
             return true;
         }
         case EditorSetAction::Duplicate: {

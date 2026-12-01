@@ -74,7 +74,7 @@ EditorFileActions::OpenRequest EditorFileActions::CaptureOpen(const std::wstring
 EditorFileActions::OpenRequest EditorFileActions::CaptureAttach(const std::wstring& file) const {
     OpenRequest request;
     request.file=file;
-    request.attachAudio=true;
+    request.kind=OpenKind::AttachAudio;
     request.catalogRevision=context_.library.Revision();
     request.diskEpoch=context_.library.DiskMutationEpoch();
     const auto folder=ActiveSetFolder();
@@ -87,16 +87,46 @@ EditorFileActions::OpenRequest EditorFileActions::CaptureAttach(const std::wstri
     return request;
 }
 
+std::optional<EditorFileActions::OpenRequest> EditorFileActions::CaptureNewDifficulty(
+        const std::wstring& audio,const std::wstring& folder,bool focusTitle,std::string& error) const {
+    const auto& songs=context_.library.Songs();
+    const auto set=std::find_if(songs.begin(),songs.end(),[&](const LibrarySong& song) {
+        return song.managed && song.folder==std::filesystem::path(folder);
+    });
+    if (set==songs.end()) { error="SONG SET NO LONGER EXISTS"; return {}; }
+    OpenRequest request;
+    request.kind=OpenKind::NewDifficulty;
+    request.file=audio;
+    request.expectedAudio=set->audioFile;
+    request.folder=set->folder;
+    request.setId=set->id;
+    request.tempo=set->tempoMap.empty()?std::vector<core::TempoMarker>{{set->offsetMs,set->bpm}}:set->tempoMap;
+    request.focusTitle=focusTitle;
+    request.catalogRevision=context_.library.Revision();
+    request.diskEpoch=context_.library.DiskMutationEpoch();
+    return request;
+}
+
 EditorFileActions::OpenOutcome EditorFileActions::ReadOpen(OpenRequest request,const std::atomic_bool* stop) {
     OpenOutcome out;
     out.request=std::move(request);
     if (stop && stop->load(std::memory_order_relaxed)) return out;
-    if (out.request.attachAudio) {
+    if (out.request.kind!=OpenKind::Chart) {
         if (!out.request.expectedAudio.empty()) {
             std::error_code ec;
             if (!std::filesystem::equivalent(std::filesystem::path(out.request.file),
                     out.request.expectedAudio,ec) || ec) {
                 out.error="INSTALLED SETS USE ONE SHARED AUDIO FILE";
+                return out;
+            }
+        }
+        if (out.request.kind==OpenKind::NewDifficulty) {
+            SongSetManifest manifest;
+            if (!LoadSongSetManifest(out.request.folder/L"set.locus.json",manifest,out.error) ||
+                manifest.id!=out.request.setId ||
+                manifest.audioFile!=out.request.expectedAudio.filename().u8string() ||
+                manifest.tempoMap!=out.request.tempo) {
+                out.error="SONG SET CHANGED ON DISK; REFRESH LIBRARY";
                 return out;
             }
         }
@@ -126,7 +156,7 @@ bool EditorFileActions::AdoptOpen(OpenOutcome out,std::string& error) {
         return false;
     }
     const double duration=replacement.DurationSeconds();
-    if (out.request.attachAudio) {
+    if (out.request.kind==OpenKind::AttachAudio) {
         core::ChartEditor prepared=context_.editor;
         core::LoadedChart validated=prepared.Data();
         if (!prepared.SetSongDuration(duration) ||
@@ -144,28 +174,38 @@ bool EditorFileActions::AdoptOpen(OpenOutcome out,std::string& error) {
         error.clear();
         return true;
     }
-    if (!core::PrepareChartForSong(out.chart,duration,error)) return false;
     core::ChartEditor prepared;
-    prepared.Load(out.chart);
-    if (!prepared.SetSongDuration(duration)) {
-        error="Chart timeline is incompatible with its audio.";
-        return false;
+    const bool newDifficulty=out.request.kind==OpenKind::NewDifficulty;
+    if (newDifficulty) {
+        if (!PrepareNewDifficultyDraft(prepared,duration,
+                std::filesystem::path(out.audio).filename().u8string(),out.request.tempo,error))
+            return false;
+    } else {
+        if (!core::PrepareChartForSong(out.chart,duration,error)) return false;
+        prepared.Load(out.chart);
+        if (!prepared.SetSongDuration(duration)) {
+            error="Chart timeline is incompatible with its audio.";
+            return false;
+        }
     }
     // Only the owner thread publishes the new editor and audio together.
     context_.preview.Stop();
     context_.music.SwapWith(replacement);
     context_.editor=std::move(prepared);
-    context_.chartPath=std::move(out.request.file);
+    context_.chartPath=newDifficulty?std::wstring{}:std::move(out.request.file);
     context_.audioPath=out.audio;
     context_.loadedAudioPath=std::move(out.audio);
-    documentFingerprint_=out.fingerprint;
+    if (newDifficulty) documentFingerprint_.reset();
+    else documentFingerprint_=out.fingerprint;
     DiscardParked();
-    newDifficultySet_.clear();
+    newDifficultySet_=newDifficulty?out.request.folder.wstring():std::wstring{};
     MarkWorkspaceViewChanged();
     ResetDocumentUi(context_.ui);
     context_.previewStartBeat=context_.editor.SelectedBeat();
     context_.ui.tab=out.request.tab;
-    context_.status="CHART LOADED - EDIT AND CTRL+S";
+    context_.ui.requestDifficultyTitleFocus=out.request.focusTitle;
+    context_.status=newDifficulty?"NEW DIFFICULTY - CTRL+S TO ADD TO SONG SET":
+        "CHART LOADED - EDIT AND CTRL+S";
     error.clear();
     return true;
 }
@@ -235,7 +275,7 @@ void EditorFileActions::PollOpen() {
             return;
         }
         std::string error;
-        const bool attach=out.request.attachAudio;
+        const bool attach=out.request.kind==OpenKind::AttachAudio;
         if (!AdoptOpen(std::move(out),error))
             context_.status=(attach?"SONG FAILED: ":"OPEN FAILED: ")+error;
     } catch (const std::exception& e) { context_.status=std::string("OPEN FAILED: ")+e.what(); }
@@ -270,49 +310,18 @@ void EditorFileActions::RequestAttachAudio(double& now) {
         context_.status="SONG FAILED: "+error;
 }
 
-bool EditorFileActions::NewDifficultyFromLibrary(
-    const std::wstring& audioFile, const std::wstring& setFolder,
-    std::string& error) {
-    // Fully decode before discarding the editor's previous document.
-    LocalMusic replacement(context_.music.Backend());
-    replacement.SetVolume(context_.music.Volume());
-    replacement.SetSpeed(context_.music.Speed(), 0.0);
-    if (!replacement.LoadFromFile(audioFile)) {
-        error = replacement.Error();
-        return false;
-    }
-    const auto shared = std::find_if(context_.library.Songs().begin(),
-        context_.library.Songs().end(), [&](const LibrarySong& candidate) {
-            return candidate.managed &&
-                   candidate.folder == std::filesystem::path(setFolder);
-        });
-    std::vector<core::TempoMarker> timing;
-    if (shared != context_.library.Songs().end()) {
-        timing = shared->tempoMap.empty()
-            ? std::vector<core::TempoMarker>{{shared->offsetMs, shared->bpm}}
-            : shared->tempoMap;
-    }
-    core::ChartEditor draft;
-    if (!PrepareNewDifficultyDraft(
-            draft, replacement.DurationSeconds(),
-            std::filesystem::path(audioFile).filename().u8string(),
-            timing, error))
-        return false;
-    context_.preview.Stop();
-    context_.music.SwapWith(replacement);
-    context_.editor = std::move(draft);
-    documentFingerprint_.reset();
-    DiscardParked();
-    ResetDocumentUi(context_.ui);
-    context_.chartPath.clear();
-    context_.audioPath = audioFile;
-    context_.loadedAudioPath = audioFile;
-    context_.previewStartBeat = 0;
-    if (newDifficultySet_!=setFolder) MarkWorkspaceViewChanged();
-    newDifficultySet_ = setFolder;
-    context_.status = "NEW DIFFICULTY - CTRL+S TO ADD TO SONG SET";
-    error.clear();
-    return true;
+bool EditorFileActions::NewDifficultyFromLibrary(const std::wstring& audio,
+        const std::wstring& folder,std::string& error) {
+    if (Busy()) { error="Editor file operation in progress."; return false; }
+    auto request=CaptureNewDifficulty(audio,folder,false,error);
+    return request && AdoptOpen(ReadOpen(std::move(*request)),error);
+}
+
+bool EditorFileActions::RequestNewDifficulty(const std::wstring& audio,
+        const std::wstring& folder,bool focusTitle,std::string& error) {
+    if (Busy()) { error="Editor file operation in progress."; return false; }
+    auto request=CaptureNewDifficulty(audio,folder,focusTitle,error);
+    return request && QueueOpen(std::move(*request),error);
 }
 
 std::filesystem::path EditorFileActions::ActiveSetFolder() const {

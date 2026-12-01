@@ -628,6 +628,25 @@ int main() {
             "prepared document and decoder commit together");
     }
 
+    // New Difficulty uses the same cancellable preparation owner. It must
+    // neither replace the current chart on cancel nor install a file.
+    {
+        const auto& set=library.Songs().front();
+        const auto current=chartPath;
+        const auto revision=song.SourceRevision();
+        const auto count=library.ChartCount();
+        ok &= Check(files.RequestNewDifficulty(set.audioFile.wstring(),set.folder.wstring(),true,error) &&
+            files.Loading() && chartPath==current,"new difficulty prepares asynchronously");
+        files.CancelOpen();
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+        while (files.Loading() && std::chrono::steady_clock::now()<deadline) {
+            files.PollOpen();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        ok &= Check(!files.Loading() && chartPath==current && song.SourceRevision()==revision &&
+            library.ChartCount()==count,"cancel new difficulty retains the document and catalog");
+    }
+
     // A saved difficulty may have a new filename while the library still
     // holds its old index. Saving it must first rescan, not create a copy.
     {

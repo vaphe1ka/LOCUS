@@ -107,16 +107,22 @@ public:
     // native dialog; caller decides whether to navigate to Editor.
     bool OpenFromLibrary(const std::wstring& chartFile, std::string& error);
     // Start a blank difficulty using an installed Song Set's shared audio.
+    bool RequestNewDifficulty(const std::wstring& audioFile,const std::wstring& setFolder,
+                              bool focusTitle,std::string& error);
     bool NewDifficultyFromLibrary(const std::wstring& audioFile,
                                   const std::wstring& setFolder,
                                   std::string& error);
 
 private:
+    enum class OpenKind { Chart, AttachAudio, NewDifficulty };
     struct OpenRequest {
+        OpenKind kind=OpenKind::Chart;
         std::wstring file;
         std::optional<LibraryChart> indexed;
-        bool attachAudio=false;
-        std::filesystem::path expectedAudio;
+        std::filesystem::path expectedAudio,folder;
+        std::string setId;
+        std::vector<core::TempoMarker> tempo;
+        bool focusTitle=false;
         std::uint64_t catalogRevision=0,diskEpoch=0;
         EditorTab tab=EditorTab::Set;
     };
@@ -130,6 +136,8 @@ private:
     };
     OpenRequest CaptureOpen(const std::wstring& file,EditorTab tab) const;
     OpenRequest CaptureAttach(const std::wstring& file) const;
+    std::optional<OpenRequest> CaptureNewDifficulty(const std::wstring& audio,
+        const std::wstring& folder,bool focusTitle,std::string& error) const;
     bool QueueOpen(OpenRequest request,std::string& error);
     static OpenOutcome ReadOpen(OpenRequest request,const std::atomic_bool* stop=nullptr);
     bool AdoptOpen(OpenOutcome outcome,std::string& error);
