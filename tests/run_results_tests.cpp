@@ -512,6 +512,66 @@ int main(int argc, char** argv) {
         ok &= Check(records.size()==1 && records.front().hasReplay && error.empty(),
                     "retry never duplicates the committed attempt");
     }
+    // Simulate process loss after journal publication, after sidecar
+    // publication, and after the summary commit marker but before cleanup.
+    {
+        const auto recoveryRoot=root/"recovery";
+        RunResultsStore beforeCrash(recoveryRoot,kOwner);
+        RunResultsStore restarted(recoveryRoot,kOwner);
+        auto record=first;
+        record.songSetId="recovery-set";
+        record.statistics.reset();
+        record.grades={1,0,0,0};
+        record.notesJudged=1;
+        locus::core::Chart chart;
+        chart.turns={{2,locus::core::Heading::Up,1000}};
+        locus::core::TurnJudge judge(chart);
+        judge.BeginReplayCapture();
+        judge.PressHeading(locus::core::Heading::Up,1.0);
+        const auto trace=judge.TakeCompletedReplay();
+        ok &= Check(trace && beforeCrash.Stage(record,error,&*trace) && record.hasReplay &&
+            restarted.Load({record.songSetId,record.difficultyId},error).empty(),
+            "flushed journal precedes score visibility");
+        const auto pending=recoveryRoot/kOwner/".pending-runs";
+        const auto journal=pending/(record.id+".locus-run-pending");
+        const auto read=[](const fs::path& path) {
+            std::ifstream in(path,std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(in),{});
+        };
+        const auto bytes=read(journal);
+        ok &= Check(!bytes.empty() && restarted.RecoverPending(error)==1 && error.empty(),
+            "restart recovers a staged attempt");
+        auto records=restarted.Load({record.songSetId,record.difficultyId},error);
+        locus::core::ReplayTrace decoded;
+        ok &= Check(records.size()==1 && records.front().id==record.id &&
+            restarted.LoadReplay(records.front(),decoded,error),"recovery preserves replay and attempt identity");
+        ok &= Check(beforeCrash.CommitStaged(record,error),"live writer tolerates concurrent recovery");
+        { std::ofstream out(journal,std::ios::binary); out<<bytes; }
+        ok &= Check(restarted.RecoverPending(error)==1 && !fs::exists(journal) &&
+            restarted.Load({record.songSetId,record.difficultyId},error).size()==1,
+            "replaying journal after commit is idempotent");
+        // Sidecar already exists but the summary has not been published.
+        fs::path summaryPath;
+        for (const auto& entry:fs::recursive_directory_iterator(recoveryRoot))
+            if (entry.path().filename()==record.id+".json") summaryPath=entry.path();
+        ok &= Check(!summaryPath.empty(),"recovered summary found");
+        if (!summaryPath.empty()) {
+            fs::remove(summaryPath,ec);
+            { std::ofstream out(journal,std::ios::binary); out<<bytes; }
+            ok &= Check(!ec && restarted.RecoverPending(error)==1 &&
+                restarted.Load({record.songSetId,record.difficultyId},error).size()==1,
+                "sidecar-only interruption resumes same attempt");
+        }
+        const auto unknown=pending/"unknown.tmp";
+        const auto corrupt=pending/"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.locus-run-pending";
+        { std::ofstream out(unknown); out<<"unowned"; }
+        { std::ofstream out(corrupt); out<<"bad"; }
+        ok &= Check(restarted.RecoverPending(error)==0 && !error.empty() &&
+            fs::exists(unknown) && fs::exists(corrupt),
+            "recovery retains unknown and corrupt files");
+        RunResultsStore otherOwner(recoveryRoot,kOtherOwner);
+        ok &= Check(otherOwner.RecoverPending(error)==0 && error.empty(),"recovery is owner scoped");
+    }
     // The JSON history stays small: replay payloads live in sidecars.
     fs::remove_all(root, ec);
     return ok ? 0 : 1;

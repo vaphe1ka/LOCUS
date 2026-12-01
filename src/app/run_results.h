@@ -28,6 +28,13 @@ public:
     // malformed score data. A successfully published summary is final.
     bool Save(RunResult& result, std::string& error,
               const core::ReplayTrace* replay = nullptr,bool* retryable=nullptr) const;
+    // Stage atomically persists the complete attempt (summary + replay).
+    // Only Stage allocates an ID. CommitStaged is idempotent and can resume
+    // after either publication step, including from another process.
+    bool Stage(RunResult& result,std::string& error,const core::ReplayTrace* replay=nullptr,
+               bool* retryable=nullptr) const;
+    bool CommitStaged(const RunResult& result,std::string& error,bool* retryable=nullptr) const;
+    std::size_t RecoverPending(std::string& error) const;
     // The summary is the commit marker. Missing/corrupt sidecars never
     // invalidate the score history; payloads are read only on demand.
     bool LoadReplay(const RunResult& run, core::ReplayTrace& replay,
@@ -51,6 +58,9 @@ private:
                        std::vector<RunResult>& records,std::string& error,
                        const std::atomic<bool>* cancelled) const;
     std::filesystem::path Directory(const RunKey& key) const;
+    std::filesystem::path PendingDirectory() const;
+    bool PublishPending(const RunResult& result,std::string_view replayBytes,
+                        std::string& error,bool* retryable) const;
     std::filesystem::path root_;
     const std::string playerId_;
 };
@@ -70,6 +80,7 @@ struct RunSaveJob {
     std::optional<core::ReplayTrace> replay;
     std::optional<core::Chart> chart;
     double offsetSeconds=0.0;
+    bool staged=false;
 };
 struct RunSaveOutcome {
     std::uint64_t ticket=0;
@@ -77,6 +88,7 @@ struct RunSaveOutcome {
     std::string error;
     bool retryable=false;
     bool retrying=false;
+    std::size_t recovered=0; // ticket zero is reserved for startup recovery
 };
 
 // One writer, bounded FIFO. The main thread only submits and polls.
@@ -87,6 +99,7 @@ public:
     explicit AsyncRunWriter(const RunResultsStore& store) : store_(store) {}
     ~AsyncRunWriter();
     bool Submit(RunSaveJob job,std::string& error);
+    void StartRecovery();
     std::optional<RunSaveOutcome> Poll();
     void Finish();
 private:
@@ -102,6 +115,7 @@ private:
     // never transfer the only copy of an unsaved attempt.
     std::deque<std::shared_ptr<Pending>> pending_;
     std::future<RunSaveOutcome> worker_;
+    std::future<RunSaveOutcome> recovery_;
 };
 
 std::string FormatRunMods(const RunResult& result);

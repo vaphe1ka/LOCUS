@@ -153,6 +153,71 @@ bool Decode(const Json& obj, RunResult& out) {
         return false;
     }
 }
+
+constexpr std::string_view kPendingMagic="LOCRUN01\n";
+constexpr std::size_t kMaxSummaryBytes=16384;
+constexpr std::size_t kMaxPendingBytes=kPendingMagic.size()+kMaxSummaryBytes+1+core::kMaxReplayBytes;
+
+bool ReadBounded(const fs::path& path,std::size_t limit,std::string& bytes,std::string& error) {
+    std::error_code ec;
+    if (fs::symlink_status(path,ec).type()!=fs::file_type::regular || ec) {
+        error="Cannot read "+path.filename().u8string()+".";
+        return false;
+    }
+    const auto size=fs::file_size(path,ec);
+    if (ec || size>limit) {
+        error="Invalid size of "+path.filename().u8string()+".";
+        return false;
+    }
+    std::ifstream in(path,std::ios::binary);
+    bytes.resize(static_cast<std::size_t>(size));
+    if (!in.read(bytes.data(),static_cast<std::streamsize>(bytes.size())) ||
+        in.peek()!=std::char_traits<char>::eof()) {
+        error="File changed while reading "+path.filename().u8string()+".";
+        return false;
+    }
+    return true;
+}
+
+bool ReplayMatches(const RunResult& result,const core::ReplayTrace& replay) {
+    return replay.judgementVersion==result.judgementVersion &&
+        !result.variablePracticeRate && replay.modFlags==result.modFlags &&
+        replay.modSeed==result.modSeed && !replay.events.empty() &&
+        std::abs(replay.ratePercent/100.0-result.practiceRate)<1e-9;
+}
+
+bool DecodePending(const std::string& bytes,RunResult& result,std::string_view& replay) {
+    if (bytes.compare(0,kPendingMagic.size(),kPendingMagic)!=0) return false;
+    const auto end=bytes.find('\n',kPendingMagic.size());
+    if (end==std::string::npos || end-kPendingMagic.size()>kMaxSummaryBytes) return false;
+    try {
+        if (!Decode(Json::parse(bytes.begin()+kPendingMagic.size(),bytes.begin()+end),result))
+            return false;
+        replay=std::string_view(bytes).substr(end+1);
+        if (!result.hasReplay) return replay.empty();
+        core::ReplayTrace decoded;
+        return replay.size()<=core::kMaxReplayBytes &&
+            core::DecodeReplay(replay,decoded) && ReplayMatches(result,decoded);
+    } catch (...) { return false; }
+}
+
+// The journal owns the exact bytes. AlreadyExists is successful only when
+// the existing publication is byte-identical; never overwrite a conflict.
+bool PublishExact(const fs::path& path,std::string_view bytes,std::string& error,bool* retryable) {
+    const auto status=AtomicCreateTextFile(path,bytes,error);
+    if (status==AtomicTextWriteStatus::Published) return true;
+    if (status==AtomicTextWriteStatus::Failed) {
+        if (retryable) *retryable=true;
+        return false;
+    }
+    std::string existing;
+    if (ReadBounded(path,bytes.size(),existing,error) && existing==bytes) {
+        error.clear();
+        return true;
+    }
+    error="Conflicting publication: "+path.filename().u8string()+". Pending result retained.";
+    return false;
+}
 } // namespace
 
 bool CaptureCompletedRun(const RunResultsStore& store,
@@ -198,7 +263,13 @@ RunSaveOutcome AsyncRunWriter::Execute(const RunResultsStore& store,RunSaveJob& 
             // PP is computed at most once, even if the disk must retry.
             job.chart.reset();
         }
-        if (store.Save(record,outcome.error,job.replay?&*job.replay:nullptr,&outcome.retryable))
+        if (!job.staged) {
+            if (!store.Stage(record,outcome.error,job.replay?&*job.replay:nullptr,&outcome.retryable))
+                return outcome;
+            job.staged=true;
+            job.replay.reset(); // the durable journal now owns the trace
+        }
+        if (store.CommitStaged(record,outcome.error,&outcome.retryable))
             outcome.saved=std::move(record);
     } catch (const std::exception& e) { outcome.error=e.what(); }
     catch (...) { outcome.error="Unexpected result writer failure."; }
@@ -218,7 +289,29 @@ RunSaveOutcome AsyncRunWriter::AcceptOutcome(RunSaveOutcome outcome) {
     return outcome;
 }
 
+void AsyncRunWriter::StartRecovery() {
+    if (recovery_.valid()) return;
+    try {
+        recovery_=std::async(std::launch::async,[store=store_] {
+            RunSaveOutcome outcome;
+            try { outcome.recovered=store.RecoverPending(outcome.error); }
+            catch (const std::exception& e) { outcome.error=e.what(); }
+            catch (...) { outcome.error="Unexpected result recovery failure."; }
+            return outcome;
+        });
+    } catch (...) {
+        std::cerr<<"RESULT_RECOVERY_UNAVAILABLE\n";
+    }
+}
+
 std::optional<RunSaveOutcome> AsyncRunWriter::Poll() {
+    if (recovery_.valid()) {
+        if (recovery_.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return {};
+        try {
+            auto outcome=recovery_.get();
+            if (outcome.recovered || !outcome.error.empty()) return outcome;
+        } catch (...) { return RunSaveOutcome{0,{},"Result recovery worker failed."}; }
+    }
     if (worker_.valid()) {
         if (worker_.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return {};
         RunSaveOutcome outcome;
@@ -238,6 +331,12 @@ std::optional<RunSaveOutcome> AsyncRunWriter::Poll() {
 }
 
 void AsyncRunWriter::Finish() {
+    if (recovery_.valid()) {
+        try {
+            const auto outcome=recovery_.get();
+            if (!outcome.error.empty()) std::cerr<<"RESULT_RECOVERY_FAILED "<<outcome.error<<'\n';
+        } catch (...) {}
+    }
     const auto report=[](const RunSaveOutcome& outcome) {
         if (!outcome.saved && !outcome.retrying)
             std::cerr<<"RESULT_NOT_SAVED "<<outcome.error<<'\n';
@@ -283,14 +382,22 @@ fs::path RunResultsStore::Directory(const RunKey& key) const {
     return root_ / playerId_ / PathToken(key);
 }
 
-bool RunResultsStore::Save(RunResult& r, std::string& error,
+fs::path RunResultsStore::PendingDirectory() const {
+    return root_/playerId_/".pending-runs";
+}
+
+bool RunResultsStore::Save(RunResult& r,std::string& error,
+                          const core::ReplayTrace* replay,bool* retryable) const {
+    return Stage(r,error,replay,retryable) && CommitStaged(r,error,retryable);
+}
+
+bool RunResultsStore::Stage(RunResult& r,std::string& error,
                            const core::ReplayTrace* replay,bool* retryable) const {
     if (retryable) *retryable=false;
     if (!core::ValidDifficultyId(playerId_) || (!r.playerId.empty() && r.playerId!=playerId_)) {
         error="No valid local player or result belongs to another player.";
         return false;
     }
-    // Validate counts before AccuracyPercent performs integer arithmetic.
     const auto& grades=r.grades;
     if (r.notesJudged<=0 || r.notesJudged>2000000 ||
         grades.perfect<0 || grades.good<0 || grades.bad<0 || grades.miss<0 ||
@@ -298,89 +405,158 @@ bool RunResultsStore::Save(RunResult& r, std::string& error,
         error="Invalid completed result counts.";
         return false;
     }
-    // Do not copy a reference to another attempt's replay. Serialize once
-    // before allocating an ID. Failure to record must not lose a valid score.
-    r.hasReplay = false;
     std::string replayBytes;
-    if (replay && replay->judgementVersion == r.judgementVersion &&
-        !r.variablePracticeRate && replay->modFlags == r.modFlags && replay->modSeed == r.modSeed && !replay->events.empty() &&
-        std::abs(replay->ratePercent / 100.0 - r.practiceRate) < 1e-9) {
-        try { core::EncodeReplay(*replay, replayBytes); }
+    if (replay && ReplayMatches(r,*replay)) {
+        try { if (!core::EncodeReplay(*replay,replayBytes)) replayBytes.clear(); }
         catch (...) { replayBytes.clear(); }
     }
-    if (r.completedAtMs == 0) r.completedAtMs = ClockMs();
-    r.accuracyPercent = r.grades.AccuracyPercent();
-    r.playerId=playerId_;
-    // Save is a new attempt operation, not an update by caller-supplied ID.
-    try { r.id=NewLocalId(); }
-    catch (const std::exception& e) { error=e.what(); return false; }
-    if (!ValidRunResult(r)) {
-        error = "Invalid completed result.";
-        return false;
-    }
+    RunResult candidate=r;
+    candidate.hasReplay=!replayBytes.empty();
+    candidate.playerId=playerId_;
+    if (!candidate.completedAtMs) candidate.completedAtMs=ClockMs();
+    candidate.accuracyPercent=candidate.grades.AccuracyPercent();
     std::error_code ec;
-    const fs::path dir = Directory({r.songSetId, r.difficultyId});
-    fs::create_directories(dir, ec);
-    if (ec) {
-        error = "Results directory could not be created: " + ec.message();
-        if (retryable) *retryable=true;
-        return false;
-    }
-    for (int attempt=0; attempt<32; ++attempt) {
-        if (attempt!=0) {
-            try { r.id=NewLocalId(); }
-            catch (const std::exception& e) { error=e.what(); return false; }
-        }
-        const auto& fileId=r.id;
-        RunResult candidate=r;
-        const fs::path dest = dir / (fileId + ".json");
-        const fs::path replayPath = dir / (fileId + ".locus-replay");
-        // Prepare both small summaries before publishing any sidecar.
-        // Serialization/allocation failures cannot leave a newly published
-        // replay without its commit marker.
-        const std::string summaryWithoutReplay=Encode(candidate).dump(2);
-        std::string summaryWithReplay;
-        if (!replayBytes.empty()) {
-            candidate.hasReplay=true;
-            summaryWithReplay=Encode(candidate).dump(2);
-            candidate.hasReplay=false;
-            // Avoid briefly attaching a new sidecar to an already committed
-            // score whose original sidecar was removed. Exclusive publication
-            // remains authoritative for concurrent new writers.
-            std::error_code probe;
-            if (fs::exists(dest,probe)) continue;
-            if (probe) {
-                error="Cannot inspect result destination: "+probe.message();
-                if (retryable) *retryable=true;
-                return false;
-            }
-            // Exclusive sidecar claim before summary publication.
-            const auto replayStatus = AtomicCreateTextFile(
-                replayPath, replayBytes, error);
-            if (replayStatus == AtomicTextWriteStatus::AlreadyExists) continue;
-            candidate.hasReplay = replayStatus == AtomicTextWriteStatus::Published;
-        }
-        // No exists()/ofstream gap: the CREATE_NEW/link publication is
-        // exclusive even if two processes generated the same random ID.
-        // Abandoned legacy .pending files must not block new attempts.
-        const auto status = AtomicCreateTextFile(
-            dest, candidate.hasReplay?summaryWithReplay:summaryWithoutReplay, error);
-        if (status != AtomicTextWriteStatus::Published) {
-            if (candidate.hasReplay) {
-                std::error_code cleanup;
-                fs::remove(replayPath, cleanup); // only our exclusive claim
-            }
-            if (status == AtomicTextWriteStatus::AlreadyExists) continue;
+    const auto pending=PendingDirectory();
+    for (unsigned attempt=0;attempt<32;++attempt) {
+        candidate.id=NewLocalId();
+        if (!ValidRunResult(candidate)) { error="Invalid completed result."; return false; }
+        fs::create_directories(pending,ec);
+        if (ec) {
+            error="Result journal could not be created: "+ec.message();
             if (retryable) *retryable=true;
             return false;
         }
-        r.id = candidate.id;
-        r.hasReplay = candidate.hasReplay;
+        const auto dir=Directory({candidate.songSetId,candidate.difficultyId});
+        // Existing committed IDs are never reassigned. The exclusive
+        // journal creation also arbitrates simultaneous staging writers.
+        if (fs::exists(dir/(candidate.id+".json"),ec) ||
+            fs::exists(dir/(candidate.id+".locus-replay"),ec)) continue;
+        if (ec) {
+            error="Cannot inspect result destination: "+ec.message();
+            if (retryable) *retryable=true;
+            return false;
+        }
+        const auto summary=Encode(candidate).dump();
+        if (summary.size()>kMaxSummaryBytes) { error="Result summary too large."; return false; }
+        std::string envelope;
+        envelope.reserve(kPendingMagic.size()+summary.size()+1+replayBytes.size());
+        envelope.append(kPendingMagic);
+        envelope.append(summary);
+        envelope.push_back('\n');
+        envelope.append(replayBytes);
+        const auto status=AtomicCreateTextFile(pending/(candidate.id+".locus-run-pending"),envelope,error);
+        if (status==AtomicTextWriteStatus::AlreadyExists) continue;
+        if (status!=AtomicTextWriteStatus::Published) {
+            if (retryable) *retryable=true;
+            return false;
+        }
+        r=std::move(candidate);
         error.clear();
         return true;
     }
-    error = "Could not allocate a unique result filename.";
+    error="Could not allocate a unique result filename.";
     return false;
+}
+
+bool RunResultsStore::PublishPending(const RunResult& r,std::string_view replayBytes,
+        std::string& error,bool* retryable) const {
+    const auto dir=Directory({r.songSetId,r.difficultyId});
+    std::error_code ec;
+    fs::create_directories(dir,ec);
+    if (ec) {
+        error="Results directory could not be created: "+ec.message();
+        if (retryable) *retryable=true;
+        return false;
+    }
+    const auto summary=Encode(r).dump(2);
+    const auto destination=dir/(r.id+".json");
+    // Check an existing summary before attaching a sidecar to its ID.
+    if (fs::exists(destination,ec)) {
+        std::string existing;
+        if (!ReadBounded(destination,summary.size(),existing,error) || existing!=summary) {
+            error="Conflicting result summary. Pending result retained.";
+            return false;
+        }
+    } else if (ec) {
+        error="Cannot inspect result destination: "+ec.message();
+        if (retryable) *retryable=true;
+        return false;
+    }
+    if (r.hasReplay && !PublishExact(dir/(r.id+".locus-replay"),replayBytes,error,retryable))
+        return false;
+    if (!PublishExact(destination,summary,error,retryable)) return false;
+    // Summary is the commit marker. A crash or cleanup failure after this
+    // point leaves a redundant journal that may be replayed idempotently.
+    fs::remove(PendingDirectory()/(r.id+".locus-run-pending"),ec);
+    if (ec) std::cerr<<"RESULT_JOURNAL_CLEANUP_FAILED "<<ec.message()<<'\n';
+    error.clear();
+    return true;
+}
+
+bool RunResultsStore::CommitStaged(const RunResult& r,std::string& error,bool* retryable) const {
+    if (retryable) *retryable=false;
+    if (!core::ValidDifficultyId(playerId_) || r.playerId!=playerId_ || !ValidRunResult(r)) {
+        error="Invalid staged attempt.";
+        return false;
+    }
+    const auto path=PendingDirectory()/(r.id+".locus-run-pending");
+    std::string bytes;
+    if (!ReadBounded(path,kMaxPendingBytes,bytes,error)) {
+        // Another process may have recovered and removed the journal.
+        const auto summary=Encode(r).dump(2);
+        std::string existing;
+        if (ReadBounded(Directory({r.songSetId,r.difficultyId})/(r.id+".json"),
+                        summary.size(),existing,error) && existing==summary) {
+            error.clear();
+            return true;
+        }
+        if (retryable) *retryable=true;
+        return false;
+    }
+    RunResult decoded;
+    std::string_view replay;
+    if (!DecodePending(bytes,decoded,replay) || Encode(decoded)!=Encode(r)) {
+        error="Invalid or mismatched result journal; retained for inspection.";
+        return false;
+    }
+    return PublishPending(decoded,replay,error,retryable);
+}
+
+std::size_t RunResultsStore::RecoverPending(std::string& error) const {
+    error.clear();
+    if (!core::ValidDifficultyId(playerId_)) { error="Local player unavailable."; return 0; }
+    const auto dir=PendingDirectory();
+    std::error_code ec;
+    const auto status=fs::symlink_status(dir,ec);
+    if (status.type()==fs::file_type::not_found &&
+        (!ec || ec==std::errc::no_such_file_or_directory)) return 0;
+    if (ec || status.type()!=fs::file_type::directory) {
+        error="Cannot inspect pending results.";
+        return 0;
+    }
+    std::size_t recovered=0,failed=0;
+    std::string firstFailure;
+    for (fs::directory_iterator it(dir,ec),end; !ec && it!=end;it.increment(ec)) {
+        const auto path=it->path();
+        if (path.extension()!=".locus-run-pending" ||
+            !core::ValidDifficultyId(path.stem().u8string())) continue;
+        std::string bytes,failure;
+        RunResult r;
+        std::string_view replay;
+        if (ReadBounded(path,kMaxPendingBytes,bytes,failure) &&
+            DecodePending(bytes,r,replay) && r.playerId==playerId_ &&
+            r.id==path.stem().u8string() && PublishPending(r,replay,failure,nullptr)) {
+            ++recovered;
+            continue;
+        }
+        std::error_code gone;
+        if (!fs::exists(path,gone) && !gone) continue; // concurrent recovery
+        ++failed;
+        if (firstFailure.empty()) firstFailure=failure.empty()?"Invalid result journal.":failure;
+    }
+    if (ec) error="Cannot enumerate pending results: "+ec.message();
+    else if (failed) error=std::to_string(failed)+" pending result(s) retained: "+firstFailure;
+    return recovered;
 }
 
 bool RunResultsStore::LoadReplay(const RunResult& run, core::ReplayTrace& replay,

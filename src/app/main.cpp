@@ -359,6 +359,7 @@ int main(int argc, char** argv) try {
     locus::app::AsyncResultHistory historyReader(userData / L"Results",localPlayer.id);
     locus::app::AsyncPlayerSummary playerSummary(resultsStore);
     locus::app::AsyncRunWriter resultWriter(resultsStore);
+    resultWriter.StartRecovery();
     // Online is explicitly enabled by the operator/developer. No default
     // public endpoint, and no network worker for an offline installation.
     // Construct before the account worker: even exceptional teardown
@@ -418,7 +419,17 @@ int main(int argc, char** argv) try {
 #endif
     while (state.running) {
         if (auto outcome=resultWriter.Poll()) {
-            if (outcome->saved) {
+            if (outcome->ticket==0) {
+                if (outcome->recovered) {
+                    playerSummary.Invalidate();
+                    libraryUi.resultKey={};
+                    libraryUi.notice="RECOVERED "+std::to_string(outcome->recovered)+" RESULTS";
+                }
+                if (!outcome->error.empty()) {
+                    libraryUi.notice="RESULT RECOVERY: "+outcome->error;
+                    std::cerr<<libraryUi.notice<<'\n';
+                }
+            } else if (outcome->saved) {
                 playerSummary.Invalidate();
                 libraryUi.resultKey={};
             } else {
