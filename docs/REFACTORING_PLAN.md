@@ -49,7 +49,7 @@
 
 **Состояние.** Единое преобразование монотонного времени нажатия в song time, snapshot raw/visual, silent preroll/tail, rate/pause/seek; SoundTouch использует seekable CPU-декодер и ограниченные PCM-блоки без полного Wave. PLAY/replay/online/TEST готовят pitch-декодер на worker; NC/DC пропускают эту подготовку. Пополнение буферов обычной музыки, демо и SoundTouch вынесено из кадра; startup/seek/prime пока на owner thread.
 
-**Приёмка / оставшееся.** Loopback или внешняя запись на 100/50/125% в PLAY и 10% в редакторе: startup, нота на 0, intro skip, pause/resume, rate change на паузе, seek, конец аудио, отсутствие устройства. Указать устройство, буфер, sample rate, median/P95/max ошибки, задержку первой декомпрессии и peak RSS. SoundTouch rate clock не считать подтверждённым hardware cursor.
+**Приёмка / оставшееся.** Loopback или внешняя запись на 100/50/125% в PLAY и 10% в редакторе: startup, нота на 0, intro skip, pause/resume, rate change на паузе, seek, конец аудио, отсутствие устройства. Указать устройство, буфер, sample rate, median/P95/max ошибки, задержку первой декомпрессии и peak RSS. SoundTouch rate clock не считать подтверждённым hardware cursor. Владелец подтвердил функциональные HT/DT/NC/DC, паузу и seek 01.12.2026, но обнаружил потерю звука после повторного Bluetooth reconnect. Добавлено безопасное пересоздание устройства/потоков; повторный аппаратный прогон обязателен.
 
 [Timing contract](TIMING_CONTRACT.md), [clock tests](../tests/clock_contract_tests.cpp).
 
@@ -109,7 +109,7 @@
 
 **Состояние.** EditorFileActions/EditorDocument владеют открытыми черновиками, ComparisonCache компилирует по ревизии; общий transport, кэш SET view и direction counts. Song Setup объединяет metadata/audio/tempo/difficulties. Обычный save/open/attach читает и пишет файлы вне кадра; Save All и save-before-confirm также работают через batch worker без смены фокуса, с одним итоговым scan для установленных карт. New Difficulty также использует отменяемое чтение с проверкой manifest. Обычный SET Open, авто-сохранение названия и первое создание Song Set также используют workers. Metadata/preview/artwork и общая tempo map (включая пересчёт рейтингов и undo/redo) используют изолированный one-set worker без полного scan. Финальное применение сетки к текущей истории выполняется в owner thread. Duplicate/delete/restore/export также работают на workers; синхронными остаются inactive rename, COMPARE и восстановление аудио workspace.
 
-**Приёмка / оставшееся.** Три разные snap, две dirty, один точный курсор; смена фокуса не пересекает истории. Save focused/Save All failure, внешняя правка с прежним size/mtime, refresh comparison. Стабильный кадр не пересобирает список/маршруты; проверить область undo общей tempo map.
+**Приёмка / оставшееся.** Три разные snap, две dirty, один точный курсор; смена фокуса не пересекает истории. Save focused/Save All failure, внешняя правка с прежним size/mtime, refresh comparison. Стабильный кадр не пересобирает список/маршруты; проверить область undo общей tempo map. Владелец 01.12.2026 подтвердил обычные BPM/Undo/Redo, COMPARE, Save All, duplicate/delete; полный отказоустойчивый и производительный прогон ещё не принят.
 
 [Editor workflow tests](../tests/editor_workflow_tests.cpp), [comparison](../src/app/editor_comparison.h).
 
@@ -129,7 +129,7 @@
 
 **Состояние.** EditorLayoutSnapshot передаёт измеренные прямоугольники RmlUi в raylib draw/hit-test, flex-layout; максимальные равные квадраты без 280/380 cap. Нет постоянной шапки Back. SKINS name только на первом tab, preview одинаков между tabs.
 
-**Приёмка / оставшееся.** Реальные окна 800×450, 960×540, 1280×720, 1536×960, 1920×810, 900×1200; Windows DPI 100/125/150/200%. Достижимость controls, ruler click/drag после resize, кириллица, 1/2/3 panes, wheel и focus. Не принимать только по headless geometry.
+**Приёмка / оставшееся.** Реальные окна 800×450, 960×540, 1280×720, 1536×960, 1920×810, 900×1200; Windows DPI 100/125/150/200%. Достижимость controls, ruler click/drag после resize, кириллица, 1/2/3 panes, wheel и focus. Не принимать только по headless geometry. Владелец подтвердил нормальный resize без указания полного набора DPI/размеров.
 
 [UI contract](UI_RML_MIGRATION.md), [layout tests](../tests/rml_ui_layout_tests.cpp).
 

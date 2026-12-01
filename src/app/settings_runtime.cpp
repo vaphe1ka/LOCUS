@@ -30,7 +30,7 @@ SettingsRuntime::SettingsRuntime(GameSettings& settings, SettingsUi& ui,
 bool SettingsRuntime::PollAudioOutput() {
     auto output=audioOutput_.TakeChange();
     if(!output) return false;
-    const bool changed=audioOutputSeen_;
+    const bool changed=audioOutputSeen_ || output->defaultChanges!=0 || output->id.empty();
     audioOutputSeen_=true;
     // Never mix taps or typed offset values from two physical outputs.
     if(ui_.calibrationOpen || ui_.editingGlobalOffset) {

@@ -105,8 +105,14 @@ public:
         return remaining;
     }
     HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow,ERole role,LPCWSTR) override {
-        if(flow==eRender && role==eConsole) Notify();
+        if(flow==eRender && role==eConsole) {
+            defaultChanges_.fetch_add(1,std::memory_order_relaxed);
+            Notify();
+        }
         return S_OK;
+    }
+    std::uint64_t DefaultChanges() const noexcept {
+        return defaultChanges_.load(std::memory_order_relaxed);
     }
     HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR,DWORD) override { Notify(); return S_OK; }
     HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { Notify(); return S_OK; }
@@ -115,6 +121,7 @@ public:
 private:
     void Notify() noexcept { if(changed_) SetEvent(changed_.get()); }
     std::atomic<ULONG> refs_{1};
+    std::atomic<std::uint64_t> defaultChanges_{0};
     Event changed_;
 };
 } // namespace
@@ -165,7 +172,9 @@ struct AudioOutputMonitor::Impl {
             const HANDLE events[]{stop.get(),changed.get()};
             for(;;) {
                 auto endpoint=ReadEndpoint(*enumerator);
-                if(!previous || endpoint.id!=previous->id || endpoint.name!=previous->name) {
+                if (registered) endpoint.defaultChanges=notification->DefaultChanges();
+                if(!previous || endpoint.id!=previous->id || endpoint.name!=previous->name ||
+                    endpoint.defaultChanges!=previous->defaultChanges) {
                     previous=endpoint;
                     Publish(std::move(endpoint));
                 }

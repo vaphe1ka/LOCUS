@@ -34,7 +34,12 @@
   width:5dp; height:18dp; border-radius:1dp; background-color:#a2d8ee; }
 #editor-pause-symbol span:first-child { left:0; }
 #editor-pause-symbol span:last-child { right:0; }
-#editor-preview-play.preview-running #editor-play-label { display:none; }
+/* Geometric transport symbols are independent of font glyph metrics. */
+#editor-play-symbol { display:block; position:absolute; left:50%; top:50%;
+  width:0; height:0; margin:-9dp 0 0 -6dp; pointer-events:none;
+  border-top:9dp transparent; border-bottom:9dp transparent;
+  border-left:14dp #a2d8ee; }
+#editor-preview-play.preview-running #editor-play-symbol { display:none; }
 #editor-preview-play.preview-running #editor-pause-symbol { display:block; }
 
 #editor-route-ui { flex:1; min-height:0; display:flex; flex-direction:column; gap:8dp; pointer-events:none; }

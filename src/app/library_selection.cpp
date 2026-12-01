@@ -117,11 +117,13 @@ const std::vector<LibrarySearchMatch>& LibrarySearchCache::Match(
     std::vector<LibrarySearchMatch> next;
     next.reserve(index.size());
     std::size_t chartCount=0;
+    std::vector<std::string_view> remaining;
+    remaining.reserve(terms.size());
     for (std::size_t i=0;i<index.size();++i) {
         const auto& entry=index[i];
         // A shared metadata hit applies to every difficulty. Remaining
         // terms must match the SAME chart, never unrelated siblings.
-        std::vector<std::string_view> remaining;
+        remaining.clear();
         for (const auto term:terms)
             if (!sharedContains(entry,term)) remaining.push_back(term);
         LibrarySearchMatch match;
