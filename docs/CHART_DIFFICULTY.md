@@ -1,4 +1,4 @@
-# Chart difficulty — V6
+# Chart difficulty — V7
 
 Uncapped, chart-only physical execution difficulty. Each event represents a
 simultaneous mask of one or two of four keys. No geometry, BPM notation,
@@ -20,13 +20,18 @@ infinite gap. Define P(t,a,p)=(a/(t+0.04))^p.
 - Coordination (tau=.42): chord .25+.45*P(dt,.25,.8); changed mask
   .12*P(dt,.25,.8); if either adjacent event is a chord,
   .55*P(dt,.20,1.1) per shared key. No transition bonus without a predecessor.
-- Rhythm (tau=.45): d(a,b)=clamp(abs(log2(a/b))-.04,0,2). Surprise is
+- Rhythm (tau=.45): d(a,b)=2*tanh(max(0,abs(log2(a/b))-.04)/2). Surprise is
   .2*adjacent distance+.8*minimum matching distance over periods 2–4
   with two repetitions of evidence (or adjacent distance without evidence).
-  Add .45*surprise*P(min(dt,previousGap),.25,.8). Keep eight gaps, clear
-  history after a gap >1.5s.
+  For a gap g, memory M(g)=1/(1+(g/1.5)^6). Weight the surprise by the
+  weaker memory of the two adjacent gaps; repetition discounts are also
+  weighted by the weakest gap confidence in the matching history.
+  Add .45*surprise*P(min(dt,previousGap),.25,.8). Keep eight gaps;
+  rests disconnect evidence gradually, with no reset at 1.5s.
 - Stamina (tau=6): add (1+.25*(keys-1)+.35*sum(J_f))/6 to an endurance
-  state, report max(0,endurance-2). Silence permits recovery.
+  state E, report .5*(E-2+sqrt((E-2)^2+.25^2) -(sqrt(2^2+.25^2)-2)).
+  This smooth reserve is zero at rest and has no density activation boundary.
+  Silence permits recovery.
 
 ## Aggregation
 
@@ -46,13 +51,25 @@ differ naturally. Complexity O(n+m log m), with bounded key/rhythm state
 and m occupied sections. Reading, 1.8s NPS/KPS and peak density remain
 diagnostics only.
 
+## Continuous response versus discrete representation
+
+The estimator has no Easy/Hard NPS or KPS bands. Recovery constants,
+reference gaps, skill weights and the soft reserve are provisional response
+scales, not physiological limits. The .04 log-ratio deadband prevents
+integer timestamp rounding from inventing rhythm strain; 400ms sections,
+eight history gaps and 256 timeline bins bound representation/work.
+Section maxima and percentile telemetry are discrete measurements, not
+difficulty thresholds. The separate reading diagnostic now uses continuous
+age/proximity and urgency decay; active-time coverage and peak telemetry
+have soft shoulders. These diagnostics still have no effect on stars.
+
 ## Calibration
 
 Initial heuristic, not a measured model of human motor skill. Synthetic
 120-event patterns at 125ms: roll about 4.5, trill 4.7, jack 5.7,
 chordjack 8.3 stars. Slow 1000ms patterns are below one star.
 The two calibration charts supplied for development evaluate to about 1.73
-and 2.61 stars; no chart-specific adjustment or authored labels enter the
+and 2.60 stars; no chart-specific adjustment or authored labels enter the
 formula. Broader real-player calibration remains necessary.
 
 HT/DT recompute exact time; NC/DC do not change strain independently.
@@ -63,5 +80,5 @@ changing inputs preserve rating. EZ/HR only change judgement windows.
 Ratings are derived, not stored in chart JSON. The editor cache and
 library index use this core. Closing MODS schedules a background catalog
 batch and publishes the whole matching rating snapshot atomically.
-[Performance V3](PERFORMANCE.md) uses V6 stars and retains the coefficient of 1.2.
+[Performance V4](PERFORMANCE.md) uses V7 stars and retains the coefficient of 1.2.
 Earlier difficulty/PP versions remain history, not current PP.

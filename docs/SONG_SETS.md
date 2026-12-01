@@ -234,7 +234,7 @@ the taps of an isolated doublet costs extra.
   anchors, contours or drifting streams. The fastest occurrence of a motif
   informs its first layout. An isolated double can stay on one key. Finger
   retrigger, chord coordination and hand workload have continuous costs;
-  input impulses share physical-strain primitives with the difficulty calculator (`core/input_strain_primitives.h`); this conversion objective is not the final V6 rating. Reading combines
+  input impulses share physical-strain primitives with the difficulty calculator (`core/input_strain_primitives.h`); this conversion objective is not the final V7 rating. Reading combines
   invisible turns (same heading), reversals, diagonal transitions, and
   local geometric clutter. For cardinal notes an invisible turn costs more
   than a reversal at equal timing; diagonal weights are unchanged.

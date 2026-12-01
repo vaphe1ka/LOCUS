@@ -7,10 +7,10 @@
 
 namespace locus::core {
 
-// Difficulty V6: physical key strain only, on an uncapped nonnegative scale.
+// Difficulty V7: physical key strain only, on an uncapped nonnegative scale.
 // Reading and peak density remain diagnostics; neither affects overall.
 // Not a grade, a player skill rating or a promise of sight-readability.
-inline constexpr int kChartDifficultyVersion = 6;
+inline constexpr int kChartDifficultyVersion = 7;
 // No skin, key binding or song duration dependence. Default is native rate.
 struct ChartDifficulty {
     double overall = 0.0;
@@ -23,7 +23,7 @@ struct ChartDifficulty {
     double peak = 0.0;
     double notesPerSecondPeak = 0.0;
     double keysPerSecondPeak = 0.0;
-    double activeSeconds = 0.0; // Gaps >1.5s don't train stamina.
+    double activeSeconds = 0.0; // Soft time coverage diagnostic, not stamina input.
     std::size_t notes = 0;
     std::size_t keyPresses = 0;
 };

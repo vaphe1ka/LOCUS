@@ -1,7 +1,7 @@
-# Performance V3 and Online Ranking V1
+# Performance V4 and Online Ranking V1
 
 Performance estimates physical execution of an individual completed attempt.
-It is distinct from chart stars (Difficulty V6), judgement rules and
+It is distinct from chart stars (Difficulty V7), judgement rules and
 server ranking eligibility. All constants are provisional, not fitted to
 player data.
 
@@ -28,7 +28,7 @@ The portable core calculator accepts authoritative chart and score data.
 The desktop saves optional `performanceDifficulty` inputs (difficulty
 version, effective stars, physical key count) inside Results v3, captured
 once at completion, outside the per-frame judging path. PP is derived, not
-stored as a permanent score. Native Results displays local V3 PP when the
+stored as a permanent score. Native Results displays local V4 PP when the
 inputs are supported. Existing v3 files without this optional field remain
 readable but unrated. If difficulty versions change, recomputation requires
 the exact chart revision and timing; do not silently reinterpret old stars.
@@ -52,13 +52,13 @@ mod eligibility. Native profile and private ranking APIs already exist.
 
 ## Online Ranking V1
 
-For each active player, select the best positive rank-approved Performance V3 score per stable server difficulty ID across published ranked revisions (PP, accuracy, attempt UUID). Sort descending, then sum the first 100 contributions as PP[i] × 0.95^i, i=0…99. Round aggregate PP to six decimal places, order descending then player UUID. No retry, play-count or participation bonus. Provisional, distinct from live per-revision profile count and the local unlimited projection. The durable materialized ranking is refreshed atomically by supported private moderation commands; out-of-band edits require explicit refresh. Public readiness requires incremental refresh, moderation authorization and calibration.
+For each active player, select the best positive rank-approved Performance V4 score per stable server difficulty ID across published ranked revisions (PP, accuracy, attempt UUID). Sort descending, then sum the first 100 contributions as PP[i] × 0.95^i, i=0…99. Round aggregate PP to six decimal places, order descending then player UUID. No retry, play-count or participation bonus. Provisional, distinct from live per-revision profile count and the local unlimited projection. The durable materialized ranking is refreshed atomically by supported private moderation commands; out-of-band edits require explicit refresh. Public readiness requires incremental refresh, moderation authorization and calibration.
 
 Private rank policy: published deliverable current-rule revisions are explicitly ranked by an operator, and verified server-issued current-rule attempts are individually approved/revoked. Trusted local scheduler auto-approval is opt-in only; no competitive anti-cheat decision is implied. Approval and Ranking V1 refresh commit atomically. Unranking excludes scores without erasing approval flags; ranking again restores them. Existing scores require explicit approval.
 
 
 ## Version and recalculation policy
 
-Performance V3 uses Difficulty V6 (execution density weights a diagonal as 1.5 actions) and retains the PP coefficient 1.2. V5 and earlier snapshots remain readable but cannot contribute current PP. Existing publications with older difficulty ratings must be republished for current-version verified play. Append-only migration 019 retains historical rows and rebuilds the active competition ranking for V6/PP V3 only. The chart JSON, Results and replay formats are unchanged.
+Performance V4 uses Difficulty V7 (continuous rhythm memory and endurance reserve; execution density still weights a diagonal as 1.5 actions) and retains the PP coefficient 1.2. V6 and earlier snapshots remain readable but cannot contribute current PP. Existing publications with older difficulty ratings must be republished for current-version verified play. Append-only migration 021 retains historical rows and rebuilds the active competition ranking for V7/PP V4 only. The chart JSON, Results and replay formats are unchanged.
 
 Runtime scheduling and memory budgets are documented separately in [runtime performance](RUNTIME_PERFORMANCE.md).

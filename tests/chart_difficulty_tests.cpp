@@ -1,4 +1,5 @@
 #include "core/chart_difficulty.h"
+#include "core/input_strain_primitives.h"
 #include "core/chart_editor.h"
 
 #include <algorithm>
@@ -97,6 +98,16 @@ bool SameDimensions(const ChartDifficulty& a, const ChartDifficulty& b) {
 }
 int main() {
     bool ok = true;
+    using input_strain::RhythmMemory;
+    using input_strain::ReserveLoad;
+    ok &= Check(RhythmMemory(1.499)>RhythmMemory(1.501) &&
+                RhythmMemory(1.499)-RhythmMemory(1.501)<.01 &&
+                RhythmMemory(10.)<.001,"rhythm history fades continuously across pauses");
+    ok &= Check(ReserveLoad(0.,2.,.25)==0. &&
+                ReserveLoad(1.99,2.,.25)>0. &&
+                ReserveLoad(2.01,2.,.25)>ReserveLoad(1.99,2.,.25) &&
+                ReserveLoad(2.01,2.,.25)-ReserveLoad(1.99,2.,.25)<.02,
+                "endurance has a smooth reserve rather than an activation cutoff");
     Chart empty;
     const auto blank = CalculateChartDifficulty(empty);
     ok &= Check(blank.overall == 0 && blank.notes == 0 &&
@@ -369,7 +380,7 @@ int main() {
         const auto jack=CalculateChartDifficulty(Sequence(120,{gap},{Heading::Up}));
         const auto chord=CalculateChartDifficulty(Sequence(120,{gap},{Heading::UpRight}));
         ok &= Check(roll.overall<trill.overall && trill.overall<jack.overall && jack.overall<chord.overall,
-                    "V6 calibrated pattern ordering at equal event speed");
+                    "V7 calibrated pattern ordering at equal event speed");
         if (gap==1000) ok &= Check(roll.overall<0.8 && chord.overall<1.0,"slow actions remain beginner level");
         if (gap==125) ok &= Check(roll.overall>4.3 && roll.overall<4.8 &&
             chord.overall>8.0 && chord.overall<8.6,"125ms reference pattern calibration");
@@ -403,8 +414,8 @@ int main() {
                     sparseFast.keyPresses==sparse.keyPresses && streamFast.notes==stream.notes &&
                     streamFast.reading==0 && streamFast.speed==0,
                     "stars-only PP path is identical without unused diagnostics");
-        if (rate==1.0) ok &= Check(std::abs(sparse.overall-1.7286)<0.035 &&
-            std::abs(stream.overall-2.6050)<0.035,"V6 supplied chart calibration anchors");
+        if (rate==1.0) ok &= Check(std::abs(sparse.overall-1.7294)<0.035 &&
+            std::abs(stream.overall-2.6040)<0.035,"V7 supplied chart calibration anchors");
         priorSparse=sparse.overall; priorStream=stream.overall;
     }
     Chart invalid = transformed;
@@ -429,6 +440,6 @@ int main() {
                 "new blank editor does not reuse previous cached score");
 
     if (!ok) return 1;
-    std::cout << "DIFFICULTY_V6_PASS physical key strain and recovery\n";
+    std::cout << "DIFFICULTY_V7_PASS physical key strain and recovery\n";
     return 0;
 }

@@ -58,7 +58,7 @@ Unmodified Perfect/Good/Bad timing windows are ±50/110/180 ms of song time. Acc
 
 At startup HOME chooses a random installed Song Set when the initial asynchronous library scan publishes (uniform by song, not chart count). HOME and Song Select share its preview transport and cover background; gameplay/results suspend that transport and returning to the menu resumes it. Settings, skins and editor do not inherit menu artwork or music. Missing artwork uses the normal HOME atmosphere.
 
-HOME → PLAY opens a searchable song tree, with metadata and saved chart attempts on the left. Search is Unicode case-insensitive, matches partial terms in any order across song title, artist, mapper, tags and difficulty names. Click the selected chart again or press Enter when a text field is not focused to play. EDIT, MODS and RESCAN share the library footer. PACKS/CHARTS switches between grouped sets and individual chart rows; difficulty sorting is global. Chart rows show the best local grade beside stars. Import is handled by the editor's Song Setup. MODS opens a separate panel with speed sliders and modifier toggles. Difficulty V6 ranks charts by execution density (diagonals count as 1.5 actions), individual key strain, coordination, rhythm and stamina. Read* is diagnostic only. Ratings are computed on demand, never serialized.
+HOME → PLAY opens a searchable song tree, with metadata and saved chart attempts on the left. Search is Unicode case-insensitive, matches partial terms in any order across song title, artist, mapper, tags and difficulty names. Click the selected chart again or press Enter when a text field is not focused to play. EDIT, MODS and RESCAN share the library footer. PACKS/CHARTS switches between grouped sets and individual chart rows; difficulty sorting is global. Chart rows show the best local grade beside stars. Import is handled by the editor's Song Setup. MODS opens a separate panel with speed sliders and modifier toggles. Difficulty V7 ranks charts by execution density (diagonals count as 1.5 actions), individual key strain, coordination, rhythm and stamina. Read* is diagnostic only. Ratings are computed on demand, never serialized.
 
 HOME → EDIT opens a clean **Song Setup** draft. Attach WAV/MP3/OGG Vorbis and configure timing; select the draft and click it again or press Enter to open **Chart Editor**, installing the initial Song Set if necessary. Managed Song Sets expose title/artist/mapper/tags, shared tempo map, menu preview start, background and difficulty management in Song Setup. Esc returns to Song Setup without losing the draft.
 
@@ -124,7 +124,7 @@ There is a specific exception for community creators: **monetized videos, stream
 
 Your chart and media rights remain yours; any music, artwork or other third-party material still requires permission from its rights holder. External dependencies retain their own licenses.
 
-Local [Performance V3](docs/PERFORMANCE.md) is experimental; supported completed attempts show PP in native Results. A local profile and owner-scoped best scores are implemented; private online rankings also use the current PP version.
+Local [Performance V4](docs/PERFORMANCE.md) is experimental; supported completed attempts show PP in native Results. A local profile and owner-scoped best scores are implemented; private online rankings also use the current PP version.
 
 ## Private online playtest
 
@@ -168,7 +168,7 @@ Start with the [documentation index](docs/README.md).
 - [Game design](docs/GDD.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Architecture](docs/ARCHITECTURE.md)
-- [Difficulty V6](docs/CHART_DIFFICULTY.md)
+- [Difficulty V7](docs/CHART_DIFFICULTY.md)
 - [Input and audio timing](docs/TIMING_CONTRACT.md)
 - [Native UI architecture](docs/UI_RML_MIGRATION.md)
 - [Engineering status and open defects](docs/REFACTORING_PLAN.md)

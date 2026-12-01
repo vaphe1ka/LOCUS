@@ -15,6 +15,23 @@ inline int Bits(unsigned mask) noexcept {
 inline double Pressure(double gap,double reference,double exponent) noexcept {
     return std::pow(reference/(gap+0.04),exponent);
 }
+// Smooth confidence of recent rhythm evidence. A long pause gradually
+// disconnects the neighbouring patterns rather than resetting at one time.
+inline double RhythmMemory(double gap) noexcept {
+    constexpr double memoryTime=1.5;
+    const double ratio=gap/memoryTime;
+    const double cube=ratio*ratio*ratio;
+    return 1.0/(1.0+cube*cube);
+}
+
+// Smooth positive load above a reserve, normalized to zero at rest.
+// Reserve and width are response scales, not a minimum required density.
+inline double ReserveLoad(double value,double reserve,double width) noexcept {
+    const double excess=value-reserve;
+    const double origin=std::sqrt(reserve*reserve+width*width)-reserve;
+    return .5*(excess+std::sqrt(excess*excess+width*width)-origin);
+}
+
 inline double RatingFingerImpulse(double gap) noexcept {
     return 0.75*Pressure(gap,0.20,1.25);
 }

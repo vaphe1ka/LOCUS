@@ -192,10 +192,13 @@ private:
 // The bounded history requires actual evidence, not an accidental match.
 double RhythmSurprise(double dt, const std::array<double, 8>& gaps,
                       std::size_t count) {
-    if (count == 0 || dt > 1.5 || gaps[0] > 1.5) return 0.0;
+    if (count == 0) return 0.0;
+    using input_strain::RhythmMemory;
     const auto distance = [](double a, double b) {
-        return std::clamp(std::abs(std::log2(a/b))-0.04,0.0,2.0);
+        // Ignore integer timestamp rounding; soften the upper outlier scale.
+        return 2.0*std::tanh(.5*std::max(0.0,std::abs(std::log2(a/b))-0.04));
     };
+    const double memory=std::min(RhythmMemory(dt),RhythmMemory(gaps[0]));
     const double adjacent = distance(dt, gaps[0]);
     double novelty = adjacent;
     for (std::size_t period = 2; period <= 4; ++period) {
@@ -204,9 +207,12 @@ double RhythmSurprise(double dt, const std::array<double, 8>& gaps,
         for (std::size_t j = 0; j < period-1; ++j)
             error += distance(gaps[j], gaps[j+period]);
         error /= static_cast<double>(period);
-        novelty = std::min(novelty, error);
+        double confidence=memory;
+        for (std::size_t j=1;j<2*period-1;++j)
+            confidence=std::min(confidence,RhythmMemory(gaps[j]));
+        novelty = std::min(novelty, adjacent+(error-adjacent)*confidence);
     }
-    return 0.20 * adjacent + 0.80 * novelty;
+    return memory*(0.20 * adjacent + 0.80 * novelty);
 }
 
 class InputStrain {
@@ -237,8 +243,7 @@ public:
         coordination_=coordination_*Decay(dt,kCoordinationTau)+
             input_strain::RatingCoordinationImpulse(note.mask,prev?prev->mask:0,dt);
         double surprise=0.0;
-        if (dt>1.5) gapCount_=0;
-        else {
+        if (prev) {
             if (gapCount_)
                 surprise=RhythmSurprise(dt,gaps_,gapCount_)*
                     input_strain::Pressure(std::min(dt,gaps_[0]),0.25,0.8);
@@ -249,7 +254,7 @@ public:
         rhythm_=rhythm_*Decay(dt,kRhythmTau)+0.45*surprise;
         endurance_=endurance_*Decay(dt,kStaminaTau)+
             (1.0+0.25*(note.keys-1)+0.35*retrigger)/kStaminaTau;
-        return {speed_,fingerLoad,coordination_,rhythm_,std::max(0.0,endurance_-2.0)};
+        return {speed_,fingerLoad,coordination_,rhythm_,input_strain::ReserveLoad(endurance_,2.0,.25)};
     }
 private:
     struct FingerState {
@@ -335,19 +340,22 @@ ChartDifficulty CalculateChartDifficulty(const Chart& chart,
         peaks.Add(cur.timeMs, input.Add(cur, prev));
         if (!diagnostics || !prev) continue;
         const double dt = (cur.timeMs - prev->timeMs) / 1000.0;
-        result.activeSeconds += std::min(1.5, dt);
+        const double activeRatio=dt/1.5;
+        result.activeSeconds += dt/std::sqrt(1.0+activeRatio*activeRatio);
         const int angle = std::abs(HeadingIndex(cur.heading) - HeadingIndex(prev->heading));
         const int eighths = std::min(angle, 8-angle);
-        const double urgency = 1.0 + 0.8 * std::clamp((0.40 - dt) / 0.40, 0.0, 1.0);
+        const double urgency = 1.0 + 0.8 * Decay(dt,0.40);
         cur.reading = (static_cast<double>(eighths) / 4.0) * urgency;
         double clutter = 0.0;
         for (std::size_t back = 2; back <= 12 && back < i; ++back) {
             const auto j = i - back;
-            if (j == 0 || cur.timeMs - notes[j].timeMs > 4000) break;
+            if (j == 0) break;
             const double gap = SegmentDistance(prev->pos, cur.pos, notes[j-1].pos, notes[j].pos);
-            if (gap < 0.7) clutter += 0.35 + 0.42 * (1.0 - gap / 0.7);
+            const double proximity=gap/0.7;
+            const double age=(cur.timeMs-notes[j].timeMs)/1000.0;
+            clutter += 0.77*Decay(age,1.5)/(1.0+proximity*proximity);
         }
-        cur.reading += std::min(1.9, clutter) + (eighths == 4 ? 0.40 : 0.0);
+        cur.reading += 1.9*clutter/(1.9+clutter) + (eighths == 4 ? 0.40 : 0.0);
     }
     const auto physical=peaks.Finish();
     result.overall=Nonnegative(1.8*std::pow(physical.combined,0.85));
@@ -386,9 +394,9 @@ ChartDifficulty CalculateChartDifficulty(const Chart& chart,
     const double n85 = Percentile(noteRates, 0.85);
     result.reading = Nonnegative(
         0.80 * (0.75 * Percentile(readRates, 0.85) + 0.25 * Percentile(readRates, 0.95)) *
-        std::max(0.45, std::sqrt(n85 / 3.0)));
-    result.peak = Nonnegative(0.58 * (0.75 * Percentile(keyRates, 0.99) +
-        0.25 * result.keysPerSecondPeak - 1.0));
+        std::sqrt(0.45*0.45+n85/3.0));
+    result.peak = Nonnegative(0.58 * input_strain::ReserveLoad(
+        0.75 * Percentile(keyRates, 0.99) + 0.25 * result.keysPerSecondPeak,1.0,.15));
 
     return result;
 }

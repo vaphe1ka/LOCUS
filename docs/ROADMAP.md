@@ -361,7 +361,7 @@ tasks and acceptance only when starting each milestone.
 
 ## 4. Gameplay and mapping (parallel product work)
 
-- Calibrate Difficulty V6 and Performance V3 on matched-density patterns and
+- Calibrate Difficulty V7 and Performance V4 on matched-density patterns and
   real attempts (streams, jacks, alternating keys, diagonals, stamina).
   Reading remains a separate diagnostic. W9.4 owns competitive sign-off.
 - Play representative osu!taiko conversions and improve comfort/diversity
