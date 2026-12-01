@@ -115,11 +115,11 @@ E: PASS / FAIL / не проверено
 Проблемы и шаги:
 ```
 
-T02 и T15 уже приняты по автоматическим критериям. Остальные карточки
-отмечаются только после выполнения всех соответствующих критериев
-[REFACTORING_PLAN](REFACTORING_PLAN.md); непроверенный сценарий не считается
-прошедшим.
+Номера T01–T16 относятся к архивному аудиту. Этот документ — справочник
+для аппаратной и релизной проверки, не активный список рефакторинга.
+Непроверенные измерения не считаются выполненными, но не блокируют
+обычную разработку. Активные дефекты — в [REFACTORING_PLAN](REFACTORING_PLAN.md).
 
 Owner report on `1de3572`: Bluetooth reconnect restored twice, then disconnect crashed with access violation immediately after audio streams were unloaded. Backported raylib teardown order and disabled overlapping WASAPI auto-routing. Retest with 5+ connect/disconnect cycles while HOME/Song Select music plays. Verify random startup song and artwork (fallback when absent), Home ↔ Song Select preserves the track, gameplay/Results suspend/resume menu playback, Editor/Settings/Skins do not inherit menu music or artwork. On any crash, attach the launcher diagnostics archive; new logs distinguish device close/open stages.
 
-**Повторная проверка владельца на `93c8f18` (01.12.2026):** Bluetooth-наушники после исправления закрытия raylib работают нормально. Функциональный дефект повторного подключения/вылета закрыт. Это не заменяет численные измерения аппаратных задержек T03/T04. Не требуется повторять обычный тест подключения без новой регрессии.
+**Повторная проверка владельца после исправлений в `93c8f18` (01.12.2026):** Bluetooth-наушники после исправления закрытия raylib работают нормально. Функциональный дефект повторного подключения/вылета закрыт. Это не заменяет численные измерения аппаратных задержек T03/T04. Не требуется повторять обычный тест подключения без новой регрессии.

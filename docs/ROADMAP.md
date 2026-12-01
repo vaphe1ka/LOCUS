@@ -2,14 +2,17 @@
 
 Current gameplay, formats and ownership are described in [GDD](GDD.md),
 [architecture](ARCHITECTURE.md), [chart format](CHART_FORMAT.md) and
-[Difficulty V5](CHART_DIFFICULTY.md). The [engineering acceptance checklist](REFACTORING_PLAN.md)
-tracks implementation and remaining validation separately. The game is pre-release.
+[Difficulty V5](CHART_DIFFICULTY.md). The [engineering backlog](REFACTORING_PLAN.md)
+tracks concrete remaining defects. The game is pre-release.
 
-## 1. Stabilize the existing foundation
+## 1. Targeted stability and release QA
 
 The local game, editor, native menus, compact Song Set catalog, recovery,
 portable packages, exact-time route and per-key judgement are implemented.
-Complete acceptance instead of starting another broad refactor:
+Finish the small active [engineering backlog](REFACTORING_PLAN.md) and
+continue product development. The checks below are release/ranked readiness
+work, not prerequisites for ordinary development or reasons to repeat a
+broad refactor:
 
 - [ ] Real Windows input/audio timing at 100/50/125% PLAY and 10% editor preview, calibration, seek, pause,
   end-of-song and first slow-playback startup; see [timing contract](TIMING_CONTRACT.md).
@@ -60,8 +63,9 @@ Keep exact input timestamps, authoritative route and grading independent of rend
 
 ## 4. Release and community
 
-- [ ] First public Windows release: complete the acceptance checklist,
-  package and onboarding, known limitations and licensing notices.
+- [ ] First public Windows release: run the relevant
+  [Windows release checks](WINDOWS_ACCEPTANCE.md), package and onboarding,
+  known limitations and licensing notices.
 - [x] Record deterministic scoring replays and provide local spectator playback
   for matching revisions in native Results.
 - [x] Seekable replay and Autoplay playback with scoring reconstruction.
