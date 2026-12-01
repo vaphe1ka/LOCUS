@@ -239,6 +239,13 @@ Phrase Describe(const TaikoBeatmap& map, std::size_t begin, std::size_t end,
             const double beat=(hits[i].timeMs-timing.startMs)/timing.beatMs;
             salience+=weights[W::StrongHits]*weights[W::Downbeats]*taiko::MetricalAccent(beat,timing.meter,gap/timing.beatMs);
         }
+        // Use the full source neighbourhood, not the current phrase boundary.
+        // A sustained musical stream can accent a beat without a big-hit flag.
+        if (style==TaikoStyle::Musical && i>=4 && i+4<hits.size()) {
+            const double span=(hits[i+4].timeMs-hits[i-4].timeMs)/1000.;
+            const double beat=(hits[i].timeMs-timing.startMs)/timing.beatMs;
+            salience=std::max(salience,weights[W::Downbeats]*taiko::DenseBeatAccent(span,beat,timing.meter));
+        }
         p.accent.push_back(weights[W::Diagonals]*salience);
     }
     return p;

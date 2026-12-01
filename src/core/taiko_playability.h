@@ -42,7 +42,21 @@ inline double ReadingTransition(unsigned previous,unsigned current,double gap,
 }
 
 inline double ChordContext(double before,double after) noexcept {
-    return 2.0*(input_strain::SameFingerImpulse(before)+input_strain::SameFingerImpulse(after));
+    // This is preparation cost, not a second estimate of finger reuse.
+    // The actual pressed masks already contribute retrigger and recovery.
+    return input_strain::SameFingerImpulse(before)+input_strain::SameFingerImpulse(after);
+}
+
+// Eight surrounding intervals supply local absolute density, independently
+// of the source BPM or difficulty name. Reward metrically salient hits in
+// sustained streams even if a mapper never marked strong hits. This is a
+// soft musical reward, not a chord quota or minimum interval.
+inline double DenseBeatAccent(double spanSeconds,double beat,int meter) noexcept {
+    if (!(spanSeconds>0.) || meter<=0) return 0.;
+    const double density=std::clamp((8./spanSeconds-4.5)/3.5,0.,1.);
+    const double phase=std::max(0.,1.-std::abs(beat-std::round(beat))/.08);
+    const double bar=std::max(0.,1.-std::abs(beat/meter-std::round(beat/meter))/.08);
+    return density*phase*(6.5+1.5*bar);
 }
 
 // Absolute deviation above the best distribution possible for this total.

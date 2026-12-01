@@ -86,6 +86,28 @@ void Playability() {
     const auto spaced=Convert(map);
     Check(chords(spaced)>chords(dense));
     Check(spaced==Convert(map));
+
+    // Unmarked but sustained 8 NPS source: meter supplies optional accents.
+    Check(taiko::DenseBeatAccent(1.,0.,4)>taiko::DenseBeatAccent(1.,1.,4));
+    Check(taiko::DenseBeatAccent(1.,.5,4)==0.);
+    Check(taiko::DenseBeatAccent(2.,0.,4)==0.);
+    TaikoBeatmap sustained;
+    sustained.timing={{0,500,125,4}};
+    for (int i=0;i<128;++i) sustained.notes.push_back({125*i,i%4>=2,false});
+    const auto layout=Convert(sustained);
+    Check(layout==Convert(sustained));
+    Check(chords(layout)>0 && chords(layout)<layout.size()/2);
+    for (std::size_t i=0;i<layout.size();++i)
+        if (IsDiagonal(layout[i])) Check(i%4==0);
+    TaikoOptions disabled;
+    disabled.weights.Set(TaikoWeight::Diagonals,0.);
+    Check(chords(Convert(sustained,disabled))==0);
+    disabled={};
+    disabled.weights.Set(TaikoWeight::RateDiagonals,0.);
+    Check(chords(Convert(sustained,disabled))==0);
+    disabled={};
+    disabled.weights.Set(TaikoWeight::Downbeats,0.);
+    Check(chords(Convert(sustained,disabled))==0);
 }
 
 void PatternDistribution() {

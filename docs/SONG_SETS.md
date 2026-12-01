@@ -234,7 +234,7 @@ the taps of an isolated doublet costs extra.
   anchors, contours or drifting streams. The fastest occurrence of a motif
   informs its first layout. An isolated double can stay on one key. Finger
   retrigger, chord coordination and hand workload have continuous costs;
-  input impulses share physical-strain primitives with the difficulty calculator (`core/input_strain_primitives.h`); this conversion objective is not the final V5 rating. Reading combines
+  input impulses share physical-strain primitives with the difficulty calculator (`core/input_strain_primitives.h`); this conversion objective is not the final V6 rating. Reading combines
   invisible turns (same heading), reversals, diagonal transitions, and
   local geometric clutter. For cardinal notes an invisible turn costs more
   than a reversal at equal timing; diagonal weights are unchanged.
@@ -245,7 +245,14 @@ the taps of an isolated doublet costs extra.
   A bounded articulation search considers cardinal and both adjacent
   diagonal forms for accented hits. Accent salience competes with strain,
   reading and preparation/recovery on both sides without a minimum chord
-  interval or cooldown. These weights are authoring preferences, not
+  interval or cooldown. Preparation cost is kept separate from actual shared-key
+  retrigger and is half the previous amount. In sustained Musical streams, the
+  eight surrounding intervals estimate absolute note density; above 4.5 NPS a
+  bounded beat/downbeat reward grows to full strength at 8 NPS. This allows
+  optional diagonal accents even without big-hit flags or audio evidence.
+  The existing Diagonals and metrical accent controls scale this reward;
+  the hard occurrence ban still applies. No minimum chord quota is imposed.
+  These weights are authoring preferences, not
   gameplay limits. A shared comfort weight of 1.20 scales physical and reading
   costs relative to musical rewards throughout candidate and orientation search.
   Reading does not affect stars. The physical-key tally
