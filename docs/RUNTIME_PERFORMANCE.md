@@ -13,7 +13,7 @@ Home and Song Select share a single menu preview transport. Menu music separates
 
 Best grades reuse the profile worker's owner-scoped scan and shared immutable rank index. Visible chart identity and membership use cached reverse positions and borrowed stable ID/revision views, rather than copying strings or scanning matching charts each frame. History and rank lookups use the same revision-aware identity.
 
-PP requests the stars-only core path: identical V5 stars and key counts without geometry, per-skill section sorting or density telemetry. Library ratings retain full diagnostics; three retired successful modifier matrices are cached for the current catalog revision, and Mirror shares the unreflected rating key. Returning to a cached configuration publishes immediately. A catalog revision invalidates all retired matrices.
+PP requests the stars-only core path: identical V7 stars and key counts without geometry, per-skill section sorting or density telemetry. Library ratings retain full diagnostics; three retired successful modifier matrices are cached for the current catalog revision, and Mirror shares the unreflected rating key. Returning to a cached configuration publishes immediately. A catalog revision invalidates all retired matrices.
 
 Song artwork uses one in-flight CPU decode worker, with generation-checked publication. Obsolete decoded pixels are released, an empty selection invalidates any pending work, and texture upload remains on the graphics owner thread. The encoded JPEG/PNG dimensions are checked before decoder allocation. Explicit teardown joins the current decode (including online workspace release); GPU upload and teardown are not claimed to be nonblocking.
 

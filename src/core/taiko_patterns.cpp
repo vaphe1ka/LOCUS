@@ -414,7 +414,10 @@ double NoteCost(H h,const Phrase& phrase,std::size_t j,
                 const std::vector<TaikoHit>& hits,Hands& hands,TaikoStyle style) {
     const auto i=phrase.begin+j;
     const auto ms=hits[i].timeMs;
-    const double recovered=hands.previous ? hands.coordination.Recovered((ms-hands.lastTime)/1000.) : 0.;
+    const double inferredExcess=phrase.accent[j]-phrase.explicitAccent[j];
+    const double recovered=style==TaikoStyle::Musical && IsDiagonal(h) &&
+        inferredExcess>0. && hands.previous ?
+        hands.coordination.Recovered((ms-hands.lastTime)/1000.) : 0.;
     double cost=hands.Press(h,ms,style);
     cost+=hands.reading.Add(h,i+1<hits.size() ? hits[i+1].timeMs-ms : 0,phrase.weights);
     if (IsDiagonal(h)) {
@@ -427,7 +430,7 @@ double NoteCost(H h,const Phrase& phrase,std::size_t j,
     cost*=phrase.weights.Value(W::Comfort);
     if (!IsDiagonal(h)) cost+=phrase.accent[j];
     else if (style==TaikoStyle::Musical)
-        cost+=taiko::InferredAccentPenalty(phrase.accent[j]-phrase.explicitAccent[j],
+        cost+=taiko::InferredAccentPenalty(inferredExcess,
             phrase.weights[W::Recovery]*recovered);
     if (phrase.weights.HasDistribution()) cost+=hands.patterns.Add(h,phrase.weights);
     return cost;

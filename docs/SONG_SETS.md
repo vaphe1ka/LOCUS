@@ -221,6 +221,14 @@ find an allowed route it reports an error without exporting invalid notes.
 Bans can override motif geometry, including Literal repeats.
 Classic's fixed cycle does not use these controls.
 
+There are no fixed absolute-density tiers for choosing a gesture or chord.
+Reference times, exponents and objective weights define continuous response
+curves, not required rates. Discrete choices remain for source snap/meter,
+timbre/voice identification, evidence for repeated motifs and search budgets;
+these are musical classification or bounded work, not a physical difficulty
+cutoff. Explicit user bans are the only pattern occurrence constraints in
+Musical/Flow.
+
 **Reset to defaults** restores Musical, automatic grouping, rotation and reflection,
 and every coefficient to its individual default. Tab or Shift+Tab selects controls. The left and right
 arrow keys adjust the focused slider. All configurations preserve source hit times.

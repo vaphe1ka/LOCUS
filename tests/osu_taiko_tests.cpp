@@ -105,10 +105,13 @@ void Playability() {
     for (int i=0;i<128;++i) sustained.notes.push_back({125*i,i%4>=2,false});
     const auto layout=Convert(sustained);
     Check(layout==Convert(sustained));
-    Check(chords(layout)>0 && chords(layout)<layout.size()/2);
+    Check(chords(layout)>0 && chords(layout)<=layout.size()/4);
     for (std::size_t i=0;i<layout.size();++i)
         if (IsDiagonal(layout[i])) Check(i%4==0);
     TaikoOptions disabled;
+    disabled.style=TaikoStyle::Flow;
+    Check(chords(Convert(sustained,disabled))==0);
+    disabled={};
     disabled.weights.Set(TaikoWeight::Diagonals,0.);
     Check(chords(Convert(sustained,disabled))==0);
     disabled={};
