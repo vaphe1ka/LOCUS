@@ -375,7 +375,13 @@ tasks and acceptance only when starting each milestone.
 
 ## 5. Acceptance record
 
-No new W7–W12 task is marked complete by this planning change.
+W7.1 implementation in progress: new disposable bootstrap generates two
+distinct credentials and provisions both player identities. The stand has
+a read-only status command; the private stand guide includes restart/update
+and two-account acceptance. Existing single-account stands use manual B
+provisioning. Automated checks: bootstrap fixture and real Keycloak CI
+cover both identities; CI result and physical Windows acceptance pending.
+No W7 task is marked complete.
 Use the private stand and Windows acceptance guides as execution procedures,
 not separate roadmaps. For each completed task record in this section (or link
 to its GitHub issue with evidence): task ID, commit, CI/test command and result,
