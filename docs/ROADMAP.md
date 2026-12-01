@@ -411,8 +411,10 @@ and attempt/publication generation invalidation (schema 15). Owner read
 endpoints retain hidden current identities. SET has explicit WITHDRAW ONLINE /
 RESTORE ONLINE actions with confirmation; local files stay untouched.
 Integration tests cover withdrawal, direct-ID access, ranking, queued work,
-foreign owners and restoration. Individual difficulty withdrawal and physical
-acceptance remain pending.
+foreign owners and restoration. Schema 16 makes omission from a replacement snapshot revoke all published
+revisions of the removed difficulty, with an audit record. Archives containing
+a removed chart are no longer publicly deliverable; verified history is retained.
+Editor confirmation and physical acceptance remain pending.
 No W7 task is marked complete.
 Use the private stand and Windows acceptance guides as execution procedures,
 not separate roadmaps. For each completed task record in this section (or link
