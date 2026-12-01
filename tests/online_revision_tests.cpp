@@ -163,6 +163,34 @@ int main() {
     Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::InvalidDescriptor,"malformed descriptor");
     Check(fs::is_empty(*scoped/"staging"),"staging cleanup");
 
+    // A real explicit download persists its exact descriptor across a
+    // restart, even if the transfer fails or is cancelled.
+    const std::string owner="50000000-0000-0000-0000-000000000001";
+    const std::string other="50000000-0000-0000-0000-000000000002";
+    const auto durable=StoreForOrigin(root,"https://queue.example");
+    Check(durable.has_value(),"durable queue root");
+    remote.description={net::HttpError::None,200,Encode(r).dump(),"application/json"};
+    remote.status=429;
+    const auto beforeDownloads=remote.downloads;
+    Check(FetchRevision(remote,*durable,r.revisionId,cancel,{},owner)==FetchStatus::RateLimited,"queue survives rate limit");
+    auto pending=LoadPendingDownload(*durable,owner);
+    Check(pending.readable&&pending.pending&&pending.pending->revision.archive.sha256==hash.sha256&&
+        pending.pending->revision.revisionId==r.revisionId,"exact persisted descriptor");
+    Check(!LoadPendingDownload(*durable,other).pending&&!LoadPendingDownload(*scoped,owner).pending,
+        "queue owner and origin isolation");
+    auto changedDescriptor=r;changedDescriptor.audioDurationMs++;
+    remote.description.body=Encode(changedDescriptor).dump();
+    Check(FetchRevision(remote,*durable,r.revisionId,cancel,{},owner)==FetchStatus::LocalFailure&&
+        remote.downloads==beforeDownloads+1,"conflicting descriptor cannot replace journal");
+    Check(!DiscardPendingDownload(*durable,owner,r.difficultyId),"discard exact pending identity only");
+    remote.description.body=Encode(r).dump();remote.status=200;
+    remote.cancelAfterDownload=&cancel;
+    Check(FetchRevision(remote,*durable,r.revisionId,cancel,{},owner)==FetchStatus::Cancelled&&
+        LoadPendingDownload(*durable,owner).pending.has_value(),"pause retains journal");
+    cancel=false;remote.cancelAfterDownload=nullptr;
+    Check(FetchRevision(remote,*durable,r.revisionId,cancel,{},owner)==FetchStatus::Success&&
+        !LoadPendingDownload(*durable,owner).pending,"successful retry retires journal");
+    remote.downloads=beforeDownloads; // following cache tests use original counters
     // Prepare uses freshly authorized metadata and retains exactly the
     // validated extraction, with no redundant archive transfer or unpack.
     remote.description={net::HttpError::None,200,Encode(r).dump(),"application/json"};

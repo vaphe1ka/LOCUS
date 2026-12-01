@@ -166,6 +166,46 @@ bool RecoverTransfers(const fs::path& root,std::string& error) {
     }
     return !ec||Fail(error,"Cannot enumerate download staging.");
 }
+// Queue file uses the same exclusive origin lock as archive admission.
+std::optional<fs::path> QueuePath(const fs::path& root,std::string_view owner) {
+    if(!Uuid(owner))return {};
+    const auto base=root/"download-queue",queue=base/std::string(owner);
+    if(!Directory(base)||!Directory(queue)||!IsPathWithinDirectory(root,queue))return {};
+    return queue/"pending.json";
+}
+std::optional<Revision> ReadDownload(const fs::path& path,const fs::path& root,std::string_view owner,bool& readable) {
+    readable=false;
+    std::error_code ec;
+    const auto type=fs::symlink_status(path,ec).type();
+    if(type==fs::file_type::not_found){readable=true;return {};}
+    if(ec||!Plain(path,fs::file_type::regular))return {};
+    const auto size=fs::file_size(path,ec);
+    if(ec||!size||size>DescriptorLimit*2)return {};
+    std::ifstream in(path,std::ios::binary);
+    std::string bytes(static_cast<std::size_t>(size),'\0'),error;
+    if(!in.read(bytes.data(),static_cast<std::streamsize>(size))||
+        in.peek()!=std::char_traits<char>::eof()||in.bad()||
+        !core::detail::ValidateJsonStructure(bytes,error))return {};
+    try{
+        const auto j=Json::parse(bytes,nullptr,false);
+        if(!j.is_object()||j.size()!=4||j.at("version")!=1||
+            j.at("owner")!=owner||j.at("origin")!=root.filename().u8string())return {};
+        const auto& value=j.at("revision");
+        auto r=Decode(value.dump(),value.at("revisionId").get<std::string>());
+        readable=r.has_value();
+        return r;
+    }catch(const Json::exception&){return {};}
+}
+bool StageDownload(const fs::path& path,const fs::path& root,std::string_view owner,
+    const Revision& revision,std::string& error) {
+    bool readable=false;
+    const auto saved=ReadDownload(path,root,owner,readable);
+    if(!readable)return Fail(error,"Invalid download journal.");
+    if(saved)return Encode(*saved)==Encode(revision)||Fail(error,"Another download is pending or descriptor changed.");
+    const Json record={{"version",1},{"owner",std::string(owner)},{"origin",root.filename().u8string()},
+        {"revision",Encode(revision)}};
+    return AtomicCreateTextFile(path,record.dump(),error)==AtomicTextWriteStatus::Published;
+}
 bool AdmitArchive(const fs::path& root,const Revision& r,bool cached,std::string& error) {
     std::error_code ec;
     const auto space=fs::space(root,ec);
@@ -198,6 +238,32 @@ bool FitsArchiveBudget(std::uint64_t available,std::uint64_t stored,std::size_t 
     if(available<reserve+bytes*(cached?1:2))return false;
     return cached||(count<OnlineArchiveCountLimit&&stored<=OnlineArchiveBudget&&
         bytes<=OnlineArchiveBudget-stored);
+}
+DownloadQueueSnapshot LoadPendingDownload(const fs::path& root,std::string_view owner) {
+    std::string error;
+    if(!Store(root,true,error))return {false,{}};
+    ExclusiveFileLock lock;
+    if(!lock.Open(root/"transfer.lock"))return {false,{}};
+    const auto path=QueuePath(root,owner);
+    if(!path)return {false,{}};
+    bool readable=false;
+    auto revision=ReadDownload(*path,root,owner,readable);
+    return {readable,revision?std::optional<PendingDownload>{PendingDownload{std::move(*revision)}}:std::nullopt};
+}
+bool DiscardPendingDownload(const fs::path& root,std::string_view owner,std::string_view id) {
+    std::string error;
+    if(!Uuid(id)||!Store(root,true,error))return false;
+    ExclusiveFileLock lock;
+    if(!lock.Open(root/"transfer.lock"))return false;
+    const auto path=QueuePath(root,owner);
+    if(!path)return false;
+    bool readable=false;
+    const auto revision=ReadDownload(*path,root,owner,readable);
+    if(!readable)return false;
+    if(!revision)return true;
+    if(revision->revisionId!=id)return false;
+    std::error_code ec;
+    return fs::remove(*path,ec)&&!ec;
 }
 bool ValidRevision(const Revision& r) {
     return Uuid(r.revisionId)&&Uuid(r.difficultyId)&&Uuid(r.setId)&&Uuid(r.publicationId)&&
@@ -333,7 +399,7 @@ FetchStatus TransportStatus(const net::HttpResult& result) {
 }
 namespace {
 FetchStatus FetchRevisionImpl(RevisionSource& source,const fs::path& root,std::string_view id,
-                              const std::atomic_bool& cancel,std::unique_ptr<PreparedRevision>* prepared,const MapProgress& progress) {
+                              const std::atomic_bool& cancel,std::unique_ptr<PreparedRevision>* prepared,const MapProgress& progress,std::string_view owner) {
     if(progress)progress({TransferPhase::Resolving,0,0});
     if (cancel.load()) return FetchStatus::Cancelled;
     const auto path=PackagePath(id);
@@ -349,6 +415,12 @@ FetchStatus FetchRevisionImpl(RevisionSource& source,const fs::path& root,std::s
     ExclusiveFileLock lock;
     if(!lock.Open(root/"transfer.lock"))return FetchStatus::LocalFailure;
     if(!RecoverTransfers(root,error))return FetchStatus::LocalFailure;
+    std::optional<fs::path> queue;
+    if(!owner.empty()){
+        queue=QueuePath(root,owner);
+        // Freeze the descriptor before any archive bytes can arrive.
+        if(!queue||!StageDownload(*queue,root,owner,*revision,error))return FetchStatus::LocalFailure;
+    }
     std::error_code ec;
     const bool cached=fs::exists(ArchivePath(root,*revision),ec);
     if(ec||!AdmitArchive(root,*revision,cached,error))return FetchStatus::LocalFailure;
@@ -375,17 +447,19 @@ FetchStatus FetchRevisionImpl(RevisionSource& source,const fs::path& root,std::s
     }
     // Validation/storage faults fail closed; never automatically replace a
     // corrupt cached object. Detailed internal paths do not enter UI.
-    return installed?FetchStatus::Success:FetchStatus::LocalFailure;
+    if(!installed)return FetchStatus::LocalFailure;
+    if(queue&&(!fs::remove(*queue,ec)||ec))return FetchStatus::LocalFailure;
+    return FetchStatus::Success;
 }
 }
 FetchStatus FetchRevision(RevisionSource& source,const fs::path& root,std::string_view id,
-                          const std::atomic_bool& cancel,const MapProgress& progress) {
-    return FetchRevisionImpl(source,root,id,cancel,nullptr,progress);
+                          const std::atomic_bool& cancel,const MapProgress& progress,std::string_view owner) {
+    return FetchRevisionImpl(source,root,id,cancel,nullptr,progress,owner);
 }
 PrepareResult PrepareRevision(RevisionSource& source,const fs::path& root,std::string_view id,
                               const std::atomic_bool& cancel) {
     PrepareResult result;
-    result.status=FetchRevisionImpl(source,root,id,cancel,&result.lease,{});
+    result.status=FetchRevisionImpl(source,root,id,cancel,&result.lease,{},{});
     if (result.status!=FetchStatus::Success) result.lease.reset();
     return result;
 }

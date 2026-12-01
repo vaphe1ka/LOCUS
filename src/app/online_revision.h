@@ -83,8 +83,21 @@ struct MapTransferProgress {
     std::uint64_t received=0,total=0;
 };
 using MapProgress=std::function<void(const MapTransferProgress&)>;
+// One durable explicit transfer per authenticated owner/origin. Only an
+// exact verified descriptor is persisted; credentials and partial bytes are
+// never kept. Recovery reauthorizes the same immutable revision.
+struct PendingDownload {
+    Revision revision;
+};
+struct DownloadQueueSnapshot {
+    bool readable=true;
+    std::optional<PendingDownload> pending;
+};
+DownloadQueueSnapshot LoadPendingDownload(const std::filesystem::path& root,std::string_view owner);
+bool DiscardPendingDownload(const std::filesystem::path& root,std::string_view owner,std::string_view revisionId);
 FetchStatus FetchRevision(RevisionSource& source, const std::filesystem::path& root,
-                          std::string_view id, const std::atomic_bool& cancel,const MapProgress& progress={});
+                          std::string_view id, const std::atomic_bool& cancel,const MapProgress& progress={},
+                          std::string_view owner={});
 
 struct PrepareResult {
     FetchStatus status=FetchStatus::TransportFailed;
