@@ -75,12 +75,15 @@ public:
         saveCompletion_.reset();
         return result;
     }
+    bool RequestRenameInactive(const std::filesystem::path& file,
+                               const std::string& title,std::string& error);
     bool RenameInactiveDifficulty(const std::filesystem::path& file,
                                   const std::string& title, std::string& error);
 
     // Same-song comparison panes can become editable without losing the
     // active draft. Every visited difficulty owns an independent Undo stack.
     bool FocusChart(const std::filesystem::path& file, std::string& error);
+    bool RequestFocusChart(const std::filesystem::path& file,std::string& error);
     const core::ChartEditor* ParkedEditor(const std::filesystem::path& file) const;
     bool AnyDirty() const noexcept;
     bool HasDirtyParked() const noexcept;
@@ -114,7 +117,7 @@ public:
                                   std::string& error);
 
 private:
-    enum class OpenKind { Chart, AttachAudio, NewDifficulty };
+    enum class OpenKind { Chart, AttachAudio, NewDifficulty, FocusComparison };
     struct OpenRequest {
         OpenKind kind=OpenKind::Chart;
         std::wstring file;
@@ -123,12 +126,16 @@ private:
         std::string setId;
         std::vector<core::TempoMarker> tempo;
         bool focusTitle=false;
+        double duration=0;
+        std::uint64_t audioRevision=0;
+        std::filesystem::path previousFocus;
         std::uint64_t catalogRevision=0,diskEpoch=0;
         EditorTab tab=EditorTab::Set;
     };
     struct OpenOutcome {
         OpenRequest request;
         core::LoadedChart chart;
+        std::optional<core::ChartEditor> preparedFocus;
         std::uint64_t fingerprint=0;
         std::wstring audio;
         std::shared_ptr<const EncodedMusicSource> source;
@@ -141,6 +148,9 @@ private:
     bool QueueOpen(OpenRequest request,std::string& error);
     static OpenOutcome ReadOpen(OpenRequest request,const std::atomic_bool* stop=nullptr);
     bool AdoptOpen(OpenOutcome outcome,std::string& error);
+    bool FocusChartPrepared(const std::filesystem::path& file,std::string& error,
+                            std::optional<core::ChartEditor> prepared,
+                            std::optional<std::uint64_t> fingerprint);
     std::future<OpenOutcome> openJob_;
     std::shared_ptr<std::atomic_bool> openCancel_;
     struct SaveRequest {
@@ -151,6 +161,7 @@ private:
         std::optional<std::uint64_t> fingerprint;
         double duration=0;
         bool saveAs=false;
+        std::optional<std::string> renameOnly;
     };
     struct SaveOutcome {
         std::filesystem::path destination;
@@ -159,7 +170,12 @@ private:
         std::wstring audio;
         std::string status;
         bool indexed=false;
+        bool inactiveRename=false;
     };
+    static SaveOutcome WriteInactiveRename(SaveRequest request,SongLibrary& index,bool refresh);
+    bool ApplyInactiveRename(const std::filesystem::path& file,SaveOutcome out);
+    std::optional<SaveRequest> CaptureInactiveRename(const std::filesystem::path& file,
+                                      const std::string& title,std::string& error);
     static bool VerifySavedIndex(const SaveOutcome& outcome,const SongLibrary& index);
     std::optional<SaveRequest> CaptureSave(bool saveAs,double now);
     static SaveOutcome WriteSave(SaveRequest request,SongLibrary& index,bool refresh=true);

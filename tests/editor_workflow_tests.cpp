@@ -278,11 +278,14 @@ int main() {
     // change the current chart. The stable ID survives metadata refresh.
     const auto selectedId = editorUi.setSelectedId;
     ok &= Check(sets.CommitDifficultyTitle("Hard selection probe", now) &&
+                files.Saving() && chartPath==installedEasy.wstring() &&
+                waitEditorFiles() && files.TakeSaveCompletion()==std::optional<bool>{true} &&
                 chartPath == installedEasy.wstring() && editor.Data().title == "Easy" &&
                 editorUi.setSelectedId == selectedId &&
                 sets.View().difficulties[static_cast<std::size_t>(indexFor(installedHard))] ==
                     "Hard selection probe" &&
-                sets.CommitDifficultyTitle("Hard", now),
+                sets.CommitDifficultyTitle("Hard",now) && waitEditorFiles() &&
+                files.TakeSaveCompletion()==std::optional<bool>{true},
                 "rename selected inactive difficulty without opening or saving current chart");
     ok &= Check(sets.SelectDifficultyId(idFor(installedHard)) &&
                 files.Loading() && chartPath==installedEasy.wstring() &&
@@ -305,8 +308,9 @@ int main() {
     editorUi.layout.native = true;
     editorUi.layout.coordinates = app::ViewportTransform::NativeUi(1.5f);
     editorUi.layout.preview = {15,70,820,450};
-    ok &= Check(files.FocusChart(installedHard, error) &&
-                editorUi.layout.native && editorUi.layout.preview.width == 820 &&
+    ok &= Check(files.RequestFocusChart(installedHard,error) && files.Loading() &&
+                chartPath==installedEasy.wstring() && editor.Dirty() &&
+                waitEditorFiles() && editorUi.layout.native && editorUi.layout.preview.width == 820 &&
                 editorUi.layout.coordinates.scale == 1.5f &&
                 editor.Data().title == "Hard" &&
                 files.ParkedEditor(installedEasy) &&

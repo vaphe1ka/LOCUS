@@ -534,11 +534,11 @@ bool EditorSetController::CommitDifficultyTitle(const std::string& value, double
     if (view.selected >= 0 && view.selected != view.current) {
         const auto file = view.comparisonOptions[static_cast<std::size_t>(view.selected)].file;
         std::string error;
-        if (!ctx_.files.RenameInactiveDifficulty(file, value, error)) {
+        if (!ctx_.files.RequestRenameInactive(file,value,error)) {
             Notice(error, true);
             return false;
         }
-        Notice("DIFFICULTY NAME UPDATED");
+        Notice(ctx_.files.Saving()?"SAVING DIFFICULTY NAME":"DIFFICULTY NAME UPDATED");
         return true;
     }
     if (value == ctx_.editor.Data().title) return true;
@@ -606,7 +606,7 @@ void EditorSetController::HandleControls(const EditorControls& input) {
                     const fs::path chosen = ui.comparisonFiles[
                         static_cast<std::size_t>(refIndex)];
                     std::string problem;
-                    if (!ctx_.files.FocusChart(chosen, problem))
+                    if (!ctx_.files.RequestFocusChart(chosen,problem))
                         Notice(problem, true);
                     return;
                 }

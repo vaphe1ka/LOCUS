@@ -113,6 +113,21 @@ EditorFileActions::OpenOutcome EditorFileActions::ReadOpen(OpenRequest request,c
     OpenOutcome out;
     out.request=std::move(request);
     if (stop && stop->load(std::memory_order_relaxed)) return out;
+    if (out.request.kind==OpenKind::FocusComparison) {
+        const auto& indexed=out.request.indexed;
+        if (!indexed || !indexed->CopyPayload(out.chart,out.error) ||
+            !core::PrepareChartForSong(out.chart,out.request.duration,out.error)) return out;
+        if (stop && stop->load(std::memory_order_relaxed)) return out;
+        core::ChartEditor prepared;
+        prepared.Load(out.chart);
+        if (!prepared.SetSongDuration(out.request.duration)) {
+            out.error="Comparison chart timeline exceeds the shared audio.";
+            return out;
+        }
+        out.fingerprint=indexed->indexedContentFingerprint;
+        out.preparedFocus=std::move(prepared);
+        return out;
+    }
     if (out.request.kind!=OpenKind::Chart) {
         if (!out.request.expectedAudio.empty()) {
             std::error_code ec;
@@ -146,6 +161,14 @@ EditorFileActions::OpenOutcome EditorFileActions::ReadOpen(OpenRequest request,c
 }
 
 bool EditorFileActions::AdoptOpen(OpenOutcome out,std::string& error) {
+    if (out.request.kind==OpenKind::FocusComparison) {
+        if (!out.preparedFocus || context_.music.SourceRevision()!=out.request.audioRevision ||
+            std::filesystem::path(context_.chartPath)!=out.request.previousFocus) {
+            error=out.error.empty()?"Comparison preparation became stale.":std::move(out.error);
+            return false;
+        }
+        return FocusChartPrepared(out.request.file,error,std::move(out.preparedFocus),out.fingerprint);
+    }
     if (!out.source) {
         error=out.error.empty()?"Cannot prepare editor audio.":std::move(out.error);
         return false;
@@ -373,6 +396,7 @@ std::optional<EditorFileActions::SaveRequest> EditorFileActions::CaptureSave(boo
 EditorFileActions::SaveOutcome EditorFileActions::WriteSave(SaveRequest request,SongLibrary& index,bool refresh) {
     namespace fs=std::filesystem;
     SaveOutcome out;
+    if (request.renameOnly) return WriteInactiveRename(std::move(request),index,refresh);
     auto& checked=request.chart;
     std::string error;
     if (!core::PrepareChartForSong(checked,request.duration,error)) {
@@ -681,7 +705,9 @@ void EditorFileActions::PollSave() {
             }
         }
         for (auto& entry:batch.writes) {
-            const bool saved=entry.first.empty()?ApplySave(std::move(entry.second)):
+            const bool saved=entry.second.inactiveRename?
+                ApplyInactiveRename(entry.first,std::move(entry.second)):
+                entry.first.empty()?ApplySave(std::move(entry.second)):
                 ApplyParkedSave(entry.first,std::move(entry.second));
             success&=saved;
         }
@@ -706,63 +732,122 @@ void EditorFileActions::PollSave() {
     saveCompletion_=success;
 }
 
-bool EditorFileActions::RenameInactiveDifficulty(const std::filesystem::path& file,
-                                                   const std::string& title, std::string& error) {
-    namespace fs = std::filesystem;
-    int s = -1, c = -1;
-    if (file == fs::path(context_.chartPath) ||
-        !context_.library.FindChart(file, s, c) ||
-        file.parent_path() != ActiveSetFolder()) {
-        error = "Selected difficulty no longer belongs to this Song Set.";
-        return false;
+std::optional<EditorFileActions::SaveRequest> EditorFileActions::CaptureInactiveRename(
+        const std::filesystem::path& file,const std::string& title,std::string& error) {
+    namespace fs=std::filesystem;
+    int s=-1,c=-1;
+    if (Busy() || file==fs::path(context_.chartPath) ||
+        !context_.library.FindChart(file,s,c) || file.parent_path()!=ActiveSetFolder()) {
+        error="Selected difficulty no longer belongs to this Song Set.";
+        return {};
     }
-    auto parked = parked_.find(file);
-    if (parked != parked_.end() && parked->second.editor.Dirty()) {
-        auto& draft = parked->second.editor;
-        if (draft.Data().title==title) return true;
-        if (draft.SetTitle(title)) {
-            MarkWorkspaceViewChanged();
-            return true;
-        }
-        error = "Invalid difficulty name.";
-        return false;
-    }
-    // Rename metadata directly without opening or saving the unrelated
-    // active document. The file path remains stable for inactive charts.
-    context_.library.MarkDiskMutation();
-    FolderWriteLock libraryLock, setLock;
-    if (!libraryLock.Acquire(context_.library.Root(), error) ||
-        !setLock.Acquire(file.parent_path(), error)) return false;
     const auto& indexed=context_.library.Songs()[static_cast<std::size_t>(s)]
         .charts[static_cast<std::size_t>(c)];
+    auto parked=parked_.find(file);
+    if (parked!=parked_.end() && parked->second.editor.Dirty()) {
+        auto& draft=parked->second.editor;
+        if (draft.Data().title==title || draft.SetTitle(title)) {
+            MarkWorkspaceViewChanged();
+            error.clear(); // a dirty draft remains unsaved
+        } else error="Invalid difficulty name.";
+        return {};
+    }
+    if (indexed.metadata.title==title) { error.clear();return {}; }
+    if (!indexed.indexedFingerprintValid) { error="Difficulty is not indexed.";return {}; }
+    SaveRequest request;
+    request.current=file;
+    request.installed=indexed;
+    request.fingerprint=parked!=parked_.end()?parked->second.documentFingerprint:
+        std::optional<std::uint64_t>{indexed.indexedContentFingerprint};
+    request.renameOnly=title;
+    context_.library.MarkDiskMutation();
+    error.clear();
+    return request;
+}
+
+EditorFileActions::SaveOutcome EditorFileActions::WriteInactiveRename(
+        SaveRequest request,SongLibrary& index,bool refresh) {
+    SaveOutcome out;
+    out.inactiveRename=true;
+    std::string error;
     core::LoadedChart stored;
     std::wstring audio;
-    if (!indexed.indexedFingerprintValid ||
-        !OpenChartWithAudioPath(file.wstring(),stored,audio,error,&indexed.indexedContentFingerprint))
-        return false;
-    if (stored.difficultyId != indexed.metadata.difficultyId) {
-        error = "Difficulty identity changed on disk.";
-        return false;
+    const auto& file=request.current;
+    const auto& indexed=*request.installed;
+    {
+        FolderWriteLock rootLock,setLock;
+        SongSetManifest manifest;
+        if (!rootLock.Acquire(index.Root(),error) ||
+            !setLock.Acquire(file.parent_path(),error) ||
+            !LoadSongSetManifest(file.parent_path()/L"set.locus.json",manifest,error) ||
+            manifest.id!=indexed.songSetId ||
+            manifest.audioFile!=indexed.audioFile.filename().u8string() ||
+            !request.fingerprint ||
+            !OpenChartWithAudioPath(file.wstring(),stored,audio,error,&*request.fingerprint) ||
+            stored.difficultyId!=indexed.metadata.difficultyId) {
+            out.status="SAVE FAILED: "+(error.empty()?"Difficulty or set changed on disk.":error);
+            return out;
+        }
+        core::ChartEditor validation;
+        validation.Load(stored);
+        if (!validation.SetTitle(*request.renameOnly)) {
+            out.status="SAVE FAILED: Invalid difficulty name.";
+            return out;
+        }
+        stored.title=validation.Data().title;
+        std::uint64_t fingerprint=0;
+        // Inactive rename deliberately keeps the existing filename, ID
+        // and authored data; do not adopt stale shared timing into bytes.
+        if (!SaveChartWithAudioPath(file.wstring(),audio,stored,error,true,
+                ChartWriteMode::Replace,&fingerprint)) {
+            out.status="SAVE FAILED: "+error;
+            return out;
+        }
+        out.destination=file;
+        out.fingerprint=fingerprint;
+        out.saved=std::move(stored);
+        out.audio=std::move(audio);
     }
-    if (stored.title == title) return true;
-    core::ChartEditor validation;
-    validation.Load(stored);
-    if (!validation.SetTitle(title)) {
-        error = "Invalid difficulty name.";
+    out.indexed=!refresh || index.Refresh(error,nullptr,true);
+    if (!out.indexed || (refresh && !VerifySavedIndex(out,index)))
+        out.status="CHART SAVED ON DISK; LIBRARY RESCAN FAILED: "+error;
+    return out;
+}
+
+bool EditorFileActions::ApplyInactiveRename(const std::filesystem::path& file,SaveOutcome out) {
+    if (!out.destination.empty()) {
+        if (parked_.erase(file)) MarkWorkspaceViewChanged();
+    }
+    context_.status=out.status.empty()?"DIFFICULTY NAME UPDATED":std::move(out.status);
+    return out.indexed && context_.status=="DIFFICULTY NAME UPDATED";
+}
+
+bool EditorFileActions::RequestRenameInactive(const std::filesystem::path& file,
+        const std::string& title,std::string& error) {
+    try {
+        auto request=CaptureInactiveRename(file,title,error);
+        if (!request) return error.empty();
+        SaveBatch batch;
+        batch.emplace_back(file,std::move(*request));
+        if (QueueSave(std::move(batch))) return true;
+        error=context_.status;
         return false;
-    }
-    stored.title = validation.Data().title;
-    if (!SaveChartWithAudioPath(file.wstring(), audio, stored, error, true)) return false;
-    if (parked!=parked_.end()) {
-        parked_.erase(parked);
-        MarkWorkspaceViewChanged();
-    }
-    std::string notice;
-    if (!context_.library.Refresh(notice)) {
-        error = "Name saved on disk; refresh library: " + notice;
-        return false;
-    }
-    return true;
+    } catch (const std::exception& e) { error=e.what();return false; }
+}
+
+bool EditorFileActions::RenameInactiveDifficulty(const std::filesystem::path& file,
+        const std::string& title,std::string& error) {
+    auto request=CaptureInactiveRename(file,title,error);
+    if (!request) return error.empty();
+    const auto bookmark=CaptureLibrarySelection(context_.library,context_.libraryUi);
+    const auto revision=context_.library.Revision();
+    auto out=WriteInactiveRename(std::move(*request),context_.library,true);
+    if (context_.library.Revision()!=revision)
+        RestoreLibrarySelection(context_.library,context_.libraryUi,bookmark,
+            context_.libraryUi.notice,context_.menuStatus);
+    const bool success=ApplyInactiveRename(file,std::move(out));
+    if (!success) error=context_.status;
+    return success;
 }
 
 bool EditorFileActions::RestoreWorkspaceAudio(std::string& error) {
@@ -815,8 +900,34 @@ bool EditorFileActions::AnyDirty() const noexcept {
     return false;
 }
 
-bool EditorFileActions::FocusChart(const std::filesystem::path& file,
-                                   std::string& error) {
+bool EditorFileActions::RequestFocusChart(const std::filesystem::path& file,std::string& error) {
+    if (Busy()) { error="Editor file operation in progress.";return false; }
+    if (file==std::filesystem::path(context_.chartPath) || parked_.find(file)!=parked_.end())
+        return FocusChart(file,error);
+    auto request=CaptureOpen(file,EditorTab::Route);
+    EditorComparisonFocusOrder order;
+    if (!request.indexed || !context_.music.Ready() ||
+        context_.audioPath!=context_.loadedAudioPath ||
+        file.parent_path()!=ActiveSetFolder() ||
+        !PlanEditorComparisonFocus(context_.ui,context_.chartPath,file,order)) {
+        error="Comparison requires an available difficulty in the current Song Set.";
+        return false;
+    }
+    request.kind=OpenKind::FocusComparison;
+    request.previousFocus=context_.chartPath;
+    request.audioRevision=context_.music.SourceRevision();
+    request.duration=context_.music.DurationSeconds();
+    return QueueOpen(std::move(request),error);
+}
+
+bool EditorFileActions::FocusChart(const std::filesystem::path& file,std::string& error) {
+    if (Busy()) { error="Editor file operation in progress.";return false; }
+    return FocusChartPrepared(file,error,{},{});
+}
+
+bool EditorFileActions::FocusChartPrepared(const std::filesystem::path& file,
+        std::string& error,std::optional<core::ChartEditor> prepared,
+        std::optional<std::uint64_t> fingerprint) {
     namespace fs = std::filesystem;
     const fs::path current(context_.chartPath);
     if (file.empty() || current.empty()) {
@@ -870,16 +981,22 @@ bool EditorFileActions::FocusChart(const std::filesystem::path& file,
         // The library has parsed and validated every difficulty. Preparing
         // the target against the already decoded duration avoids loading the
         // SAME MP3 on every focus click or restarting the audio device.
-        core::LoadedChart candidate;
-        if (!set.charts[static_cast<std::size_t>(toChart)].CopyPayload(candidate,error))
-            return false;
-        if (!core::PrepareChartForSong(candidate,
-                                       context_.music.DurationSeconds(), error))
-            return false;
-        target.editor.Load(candidate);
-        if (!target.editor.SetSongDuration(context_.music.DurationSeconds())) {
-            error = "Comparison chart timeline exceeds the shared audio.";
-            return false;
+        const auto& indexed=set.charts[static_cast<std::size_t>(toChart)];
+        if (prepared) {
+            if (!fingerprint || *fingerprint!=indexed.indexedContentFingerprint) {
+                error="Comparison generation changed.";return false;
+            }
+            target.editor=std::move(*prepared);
+        } else {
+            core::LoadedChart candidate;
+            if (!indexed.CopyPayload(candidate,error) ||
+                !core::PrepareChartForSong(candidate,context_.music.DurationSeconds(),error))
+                return false;
+            target.editor.Load(candidate);
+            if (!target.editor.SetSongDuration(context_.music.DurationSeconds())) {
+                error="Comparison chart timeline exceeds the shared audio.";
+                return false;
+            }
         }
         target.chartPath = file.wstring();
         target.audioPath = context_.audioPath;
