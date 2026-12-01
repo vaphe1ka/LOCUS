@@ -386,13 +386,11 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         presenter.BeginFrame(library,selection,1.6f);
         auto* scope=document->GetElementById("search-field");
         auto* reset=document->GetElementById("library-reset");
-        for (int i=0;i<5 && scope;++i) scope->Click();
-        if (search) { search->Focus(); context->ProcessTextInput("Hard"); }
+        if (search) { search->Focus(); context->ProcessTextInput("hArD"); }
         presenter.Sync();
         context->Update();
-        ok &= Check(scope && selection.filter.field==LibrarySearchField::DifficultyName &&
-                    selection.selectedChart==1 && ChartRow(tree,1,1) &&
-                    !ChartRow(tree,1,0),"field control filters and selects a real difficulty");
+        ok &= Check(!scope && selection.selectedChart==1 && ChartRow(tree,1,1) &&
+                    !ChartRow(tree,1,0),"all-fields search filters and selects a real difficulty without case sensitivity");
         if (reset) reset->Click();
         presenter.Sync();
         context->Update();

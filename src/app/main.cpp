@@ -472,7 +472,9 @@ int main(int argc, char** argv) try {
             previewHitSounds.Clear();
             hitSounds.Clear();
             editorMetronome.Clear();
+            std::cerr<<"AUDIO_OUTPUT_DEVICE_CLOSE_BEGIN\n";
             audioDevice.Shutdown();
+            std::cerr<<"AUDIO_OUTPUT_DEVICE_OPEN_BEGIN\n";
             const bool deviceReady=audioDevice.Initialize();
             bool restored=false;
             if (deviceReady) {

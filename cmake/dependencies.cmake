@@ -21,6 +21,13 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(raylib)
 
+# raylib 6.0 destroys the mixer mutex before joining the device callback.
+# Backport upstream's corrected teardown order. LOCUS also owns default
+# endpoint migration explicitly, so disable miniaudio's competing WASAPI
+# automatic reroute. Apply exactly once to the pinned source (also on an
+# existing FetchContent checkout); fail loudly if a future pin changes it.
+include("${CMAKE_CURRENT_LIST_DIR}/raylib_audio_lifecycle.cmake")
+
 # raylib 6 disables JPEG by default, while LOCUS allows JPEG song artwork.
 # Set this on the decoder's actual library target, not just our game executable.
 target_compile_definitions(raylib PRIVATE SUPPORT_FILEFORMAT_JPG=1 SUPPORT_FILEFORMAT_OGG=1)
