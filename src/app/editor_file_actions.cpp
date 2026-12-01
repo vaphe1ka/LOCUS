@@ -357,7 +357,7 @@ std::optional<EditorFileActions::SaveRequest> EditorFileActions::CaptureSave(boo
     return request;
 }
 
-EditorFileActions::SaveOutcome EditorFileActions::WriteSave(SaveRequest request,SongLibrary& index) {
+EditorFileActions::SaveOutcome EditorFileActions::WriteSave(SaveRequest request,SongLibrary& index,bool refresh) {
     namespace fs=std::filesystem;
     SaveOutcome out;
     auto& checked=request.chart;
@@ -460,7 +460,7 @@ EditorFileActions::SaveOutcome EditorFileActions::WriteSave(SaveRequest request,
             }
             out.saved=std::move(reopened);
         } // release locks before catalog scanning
-        out.indexed=index.Refresh(error,nullptr,true);
+        out.indexed=!refresh || index.Refresh(error,nullptr,true);
     } else {
         const auto target=!request.targetSet.empty()?request.targetSet:
             installed?current.parent_path():fs::path{};
@@ -535,20 +535,99 @@ bool EditorFileActions::Save(bool saveAs,double& now) {
     }
 }
 
+bool EditorFileActions::QueueSave(SaveBatch requests) {
+    if (Busy() || requests.empty()) return false;
+    try {
+        saveCompletion_.reset();
+        saveJob_=std::async(std::launch::async,
+            [requests=std::move(requests),root=context_.library.Root()]() mutable {
+                BatchSaveOutcome batch;
+                auto index=std::make_unique<SongLibrary>(root);
+                bool diskChanged=false;
+                batch.writes.reserve(requests.size());
+                for (auto& entry:requests) {
+                    const auto path=std::move(entry.first);
+                    try {
+                        auto out=WriteSave(std::move(entry.second),*index,false);
+                        diskChanged|=!out.destination.empty();
+                        const bool success=out.status.empty();
+                        batch.writes.emplace_back(path,std::move(out));
+                        if (!success) break;
+                    } catch (const std::exception& e) {
+                        batch.error=std::string("SAVE FAILED: ")+e.what();
+                        break;
+                    } catch (...) {
+                        batch.error="SAVE FAILED: UNEXPECTED DISK FAILURE";
+                        break;
+                    }
+                }
+                // Installed charts need only one scan after the entire
+                // batch, even when a later write failed. Publish partial
+                // successes as a coherent index, never discard their IDs.
+                if (diskChanged) {
+                    try {
+                        std::string notice;
+                        if (index->Refresh(notice,nullptr,true)) batch.index=std::move(index);
+                        else if (batch.error.empty())
+                            batch.error="CHART SAVED ON DISK; LIBRARY RESCAN FAILED: "+notice;
+                    } catch (const std::exception& e) {
+                        if (batch.error.empty())
+                            batch.error=std::string("CHART SAVED ON DISK; LIBRARY RESCAN FAILED: ")+e.what();
+                    }
+                }
+                return batch;
+            });
+        context_.status="SAVING CHARTS...";
+        return true;
+    } catch (const std::exception& e) {
+        context_.status=std::string("SAVE FAILED: ")+e.what();
+        return false;
+    }
+}
+
 bool EditorFileActions::RequestSave(bool saveAs,double now) {
-    if (Busy()) return false;
     try {
         auto request=CaptureSave(saveAs,now);
         if (!request) return false;
-        saveJob_=std::async(std::launch::async,
-            [request=std::move(*request),root=context_.library.Root()]() mutable {
-                auto index=std::make_unique<SongLibrary>(root);
-                auto out=WriteSave(std::move(request),*index);
-                out.index=std::move(index);
-                return out;
-            });
-        context_.status="SAVING CHART...";
-        return true;
+        SaveBatch requests;
+        requests.emplace_back(std::filesystem::path{},std::move(*request));
+        return QueueSave(std::move(requests));
+    } catch (const std::exception& e) {
+        context_.status=std::string("SAVE FAILED: ")+e.what();
+        return false;
+    }
+}
+
+bool EditorFileActions::RequestSaveAll(double now) {
+    if (Busy()) return false;
+    try {
+        SaveBatch requests;
+        if (context_.editor.Dirty()) {
+            auto request=CaptureSave(false,now);
+            if (!request) return false;
+            requests.emplace_back(std::filesystem::path{},std::move(*request));
+        }
+        for (const auto& entry:parked_) {
+            if (!entry.second.editor.Dirty()) continue;
+            auto request=CaptureParkedSave(entry.first,now);
+            if (!request) return false;
+            requests.emplace_back(entry.first,std::move(*request));
+        }
+        return QueueSave(std::move(requests));
+    } catch (const std::exception& e) {
+        context_.status=std::string("SAVE FAILED: ")+e.what();
+        return false;
+    }
+}
+
+bool EditorFileActions::RequestSaveComparison(double now) {
+    if (Busy() || pendingClose_.empty()) return false;
+    try {
+        auto request=CaptureParkedSave(pendingClose_,now);
+        if (!request) return false;
+        SaveBatch requests;
+        requests.emplace_back(pendingClose_,std::move(*request));
+        return QueueSave(std::move(requests));
     } catch (const std::exception& e) {
         context_.status=std::string("SAVE FAILED: ")+e.what();
         return false;
@@ -557,15 +636,32 @@ bool EditorFileActions::RequestSave(bool saveAs,double now) {
 
 void EditorFileActions::PollSave() {
     if (!Saving() || saveJob_.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
-    try { ApplySave(saveJob_.get()); }
-    catch (const std::exception& e) {
+    bool success=true;
+    try {
+        auto batch=saveJob_.get();
+        context_.library.MarkDiskMutation();
+        if (batch.index && !context_.library.PublishScannedIndex(std::move(*batch.index))) {
+            batch.error="CHART SAVED ON DISK; LIBRARY RESCAN FAILED";
+        }
+        for (auto& entry:batch.writes) {
+            const bool saved=entry.first.empty()?ApplySave(std::move(entry.second)):
+                ApplyParkedSave(entry.first,std::move(entry.second));
+            success&=saved;
+        }
+        if (!batch.error.empty()) {
+            context_.status=std::move(batch.error);
+            success=false;
+        }
+    } catch (const std::exception& e) {
         context_.library.MarkDiskMutation();
         context_.status=std::string("SAVE FAILED: ")+e.what();
-    }
-    catch (...) {
+        success=false;
+    } catch (...) {
         context_.library.MarkDiskMutation();
         context_.status="SAVE FAILED: UNEXPECTED WORKER FAILURE";
+        success=false;
     }
+    saveCompletion_=success;
 }
 
 bool EditorFileActions::RenameInactiveDifficulty(const std::filesystem::path& file,

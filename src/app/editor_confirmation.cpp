@@ -9,16 +9,16 @@ EditorPromptOwner EditorNavigation::Owner() const noexcept {
         discard_.Pending());
 }
 bool EditorNavigation::HasPrompt() const noexcept {
-    return files_.Busy() || Owner()!=EditorPromptOwner::None;
+    return files_.Busy() || deferred_!=DeferredSave::None || Owner()!=EditorPromptOwner::None;
 }
 ConfirmationView EditorNavigation::View() const {
-    if (files_.Busy()) {
+    if (files_.Busy() || deferred_!=DeferredSave::None) {
         ConfirmationView view;
         view.visible=true;
         view.canApprove=false;
         view.canCancel=files_.Loading();
-        view.heading=files_.Saving()?"SAVING CHART":"OPENING EDITOR DOCUMENT";
-        view.message=files_.Saving()?"Writing the chart and refreshing its library index.":
+        view.heading=files_.Loading()?"OPENING EDITOR DOCUMENT":"SAVING CHARTS";
+        view.message=!files_.Loading()?"Writing charts and refreshing the library index.":
             "Reading the chart and audio. Your previous document is unchanged.";
         view.cancelLabel="Cancel";
         return view;
@@ -34,6 +34,26 @@ void EditorNavigation::Handle(FrameInput& input,ConfirmationChoice choice) {
         if (files_.Loading() && (choice==ConfirmationChoice::Cancel || input.closeRequested))
             files_.CancelOpen();
         input=FrameInput{};
+        return;
+    }
+    if (deferred_!=DeferredSave::None && deferred_!=DeferredSave::Quit) {
+        const auto action=deferred_;
+        deferred_=DeferredSave::None;
+        const bool saved=files_.TakeSaveCompletion().value_or(false);
+        input=FrameInput{};
+        if (!saved) return; // original confirmation remains open
+        switch (action) {
+            case DeferredSave::Set: sets_.Confirm(!files_.AnyDirty(),false); break;
+            case DeferredSave::ClosePane: {
+                double now=clock_();
+                if (files_.ResolveClose(false,true,now)) status_="CHART SAVED AND CLOSED";
+                break;
+            }
+            case DeferredSave::Discard:
+                if (!files_.AnyDirty()) discard_.Handle(input,false,true,false);
+                break;
+            default: break;
+        }
         return;
     }
     const auto owner=Owner();
@@ -52,33 +72,31 @@ void EditorNavigation::Handle(FrameInput& input,ConfirmationChoice choice) {
     const bool cancel=choice==ConfirmationChoice::Cancel;
     switch (owner) {
         case EditorPromptOwner::Set: {
-            bool accepted=approve;
-            if (save) {
-                double now=clock_();
-                accepted=files_.SaveAll(now);
-            }
             input=FrameInput{};
-            sets_.Confirm(accepted,cancel);
+            if (save && files_.AnyDirty()) {
+                if (files_.RequestSaveAll(clock_())) deferred_=DeferredSave::Set;
+            } else sets_.Confirm(approve || save,cancel);
             return;
         }
         case EditorPromptOwner::ClosePane: {
             input=FrameInput{};
-            if (save || approve || cancel) {
+            if (save) {
+                if (files_.RequestSaveComparison(clock_())) deferred_=DeferredSave::ClosePane;
+            } else if (approve || cancel) {
                 double now=clock_();
-                files_.ResolveClose(save,approve,now);
+                files_.ResolveClose(false,approve,now);
             }
             return;
         }
         case EditorPromptOwner::Discard:
         case EditorPromptOwner::None: {
-            bool saved=false;
-            if (owner==EditorPromptOwner::Discard && save) {
-                double now=clock_();
-                saved=files_.SaveAll(now);
-                if (!saved) input=FrameInput{};
+            if (owner==EditorPromptOwner::Discard && save && files_.AnyDirty()) {
+                input=FrameInput{};
+                if (files_.RequestSaveAll(clock_())) deferred_=DeferredSave::Discard;
+                return;
             }
             const auto outcome=discard_.Handle(input,files_.AnyDirty(),
-                saved || (owner==EditorPromptOwner::Discard && approve),
+                owner==EditorPromptOwner::Discard && (approve || save),
                 owner==EditorPromptOwner::Discard && cancel);
             if (outcome==EditorDiscardOutcome::ChangesKept)
                 status_="CHANGES KEPT - CTRL+S TO SAVE";
@@ -91,8 +109,14 @@ void EditorNavigation::SaveForQuit(FrameInput& input,bool blockedByUncommittedEd
     // Save and quit may never discard an unrelated skin or native edit buffer.
     input.quitConfirmed=false;
     input.quitCanceled=false;
+    if (QuitSaving()) {
+        if (files_.Busy()) return;
+        deferred_=DeferredSave::None;
+        input.quitConfirmed=files_.TakeSaveCompletion().value_or(false) &&
+            !files_.AnyDirty() && !blockedByUncommittedEdit;
+        return;
+    }
     if (files_.Busy() || blockedByUncommittedEdit || !files_.AnyDirty()) return;
-    double now=clock_();
-    input.quitConfirmed=files_.SaveAll(now);
+    if (files_.RequestSaveAll(clock_())) deferred_=DeferredSave::Quit;
 }
 } // namespace locus::app

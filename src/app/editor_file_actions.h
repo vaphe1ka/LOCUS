@@ -68,6 +68,13 @@ public:
     bool RequestSave(bool saveAs,double now);
     bool Saving() const noexcept { return saveJob_.valid(); }
     void PollSave();
+    bool RequestSaveAll(double now);
+    bool RequestSaveComparison(double now);
+    std::optional<bool> TakeSaveCompletion() noexcept {
+        auto result=saveCompletion_;
+        saveCompletion_.reset();
+        return result;
+    }
     bool RenameInactiveDifficulty(const std::filesystem::path& file,
                                   const std::string& title, std::string& error);
 
@@ -146,12 +153,20 @@ private:
         std::unique_ptr<SongLibrary> index;
     };
     std::optional<SaveRequest> CaptureSave(bool saveAs,double now);
-    static SaveOutcome WriteSave(SaveRequest request,SongLibrary& index);
+    static SaveOutcome WriteSave(SaveRequest request,SongLibrary& index,bool refresh=true);
     bool ApplySave(SaveOutcome outcome);
     std::optional<SaveRequest> CaptureParkedSave(const std::filesystem::path& file,double now);
     bool ApplyParkedSave(const std::filesystem::path& file,SaveOutcome outcome,
                          std::filesystem::path* updatedFile=nullptr);
-    std::future<SaveOutcome> saveJob_;
+    struct BatchSaveOutcome {
+        std::vector<std::pair<std::filesystem::path,SaveOutcome>> writes;
+        std::unique_ptr<SongLibrary> index;
+        std::string error;
+    };
+    using SaveBatch=std::vector<std::pair<std::filesystem::path,SaveRequest>>;
+    bool QueueSave(SaveBatch requests);
+    std::future<BatchSaveOutcome> saveJob_;
+    std::optional<bool> saveCompletion_;
     EditorFileContext context_;
     EditorFilePickers pickers_;
     std::uint64_t workspaceViewRevision_=0;

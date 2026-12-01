@@ -454,7 +454,14 @@ int main() {
             const auto focusedBeat=editor.SelectedBeat();
             const auto focusedSlot=editorUi.comparisonFocusedSlot;
             const auto references=editorUi.comparisonFiles;
-            ok &= Check(!files.SaveAll(now) &&
+            const auto saveDeadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+            ok &= Check(files.RequestSaveAll(now) && files.Saving() && editor.Dirty(),
+                        "Save All snapshots both dirty documents without publishing");
+            while (files.Saving() && std::chrono::steady_clock::now()<saveDeadline) {
+                files.PollSave();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            ok &= Check(!files.Saving() && files.TakeSaveCompletion()==std::optional<bool>{false} &&
                         editor.SelectedBeat()==focusedBeat &&
                         editorUi.comparisonFocusedSlot==focusedSlot &&
                         editorUi.comparisonFiles==references &&
@@ -477,6 +484,14 @@ int main() {
 #endif
     app::FrameInput saveAndQuit;
     editorNavigation.SaveForQuit(saveAndQuit,false);
+    ok &= Check(!saveAndQuit.quitConfirmed && editorNavigation.QuitSaving() && files.Saving(),
+                "Save + Quit waits for background commit");
+    const auto quitDeadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+    while (editorNavigation.QuitSaving() && std::chrono::steady_clock::now()<quitDeadline) {
+        files.PollSave();
+        editorNavigation.SaveForQuit(saveAndQuit,false);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     ok &= Check(saveAndQuit.quitConfirmed && !files.AnyDirty(),
                 "Save + Quit retries remaining dirty document without duplicating first");
 

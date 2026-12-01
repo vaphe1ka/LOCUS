@@ -94,7 +94,10 @@ public:
     ConfirmationView View() const;
     void Handle(FrameInput& input,ConfirmationChoice choice);
     void SaveForQuit(FrameInput& input,bool blockedByUncommittedEdit);
+    bool QuitSaving() const noexcept { return deferred_==DeferredSave::Quit; }
 private:
+    enum class DeferredSave { None, Set, ClosePane, Discard, Quit };
+    DeferredSave deferred_=DeferredSave::None;
     EditorPromptOwner Owner() const noexcept;
     EditorFileActions& files_;
     EditorSetController& sets_;

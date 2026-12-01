@@ -530,6 +530,7 @@ int main(int argc, char** argv) try {
         };
         const auto globalConfirmation = [&]() {
             if (!state.quitConfirmation && !state.levelExitConfirmation) return locus::app::ConfirmationView{};
+            if (state.quitConfirmation && editorNavigation.QuitSaving()) return editorNavigation.View();
             return locus::app::GlobalConfirmationView(state.quitConfirmation,
                 state.levelExitConfirmation,editorFiles.AnyDirty(),dirtySkin(),
                 dirtyEditorText(),editorStatus);
@@ -669,7 +670,7 @@ int main(int argc, char** argv) try {
         const Screen previousScreen = state.screen;
         if (state.screen==Screen::Editor && !wasAnyModal)
             editorNavigation.Handle(input,editorChoice);
-        if (wasQuitConfirmation && globalChoice==ConfirmationChoice::Save)
+        if (wasQuitConfirmation && (globalChoice==ConfirmationChoice::Save || editorNavigation.QuitSaving()))
             editorNavigation.SaveForQuit(input,dirtySkin() || dirtyEditorText());
         // TEST is a temporary view of the *same unsaved editor document*.
         // Returning through SongSelect previously reopened the last selected
