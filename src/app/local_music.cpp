@@ -201,8 +201,8 @@ bool LocalMusic::PitchPrepared() const noexcept {
 
 bool LocalMusic::AdoptPreparedPitch(std::unique_ptr<PreparedPitchAudio> pcm,std::string& error) {
     if (PitchPrepared()) { error.clear(); return true; }
-    if (!ready_ || !backend_->SupportsPitchPreserving()) {
-        error="Pitch-preserving output is unavailable.";
+    if (!ready_ || !backend_->SupportsPitchPreserving() || !pcm || pcm->source!=source_) {
+        error="Pitch-preserving output is unavailable or belongs to another audio source.";
         return false;
     }
     auto candidate=std::make_unique<PitchPreservingStream>();

@@ -83,7 +83,7 @@ int main() {
     bool customChart = false;
     std::string title = "EXISTING CHART";
     app::EditorTestTarget target{activeChart, title, judge, game, customChart};
-    ok &= Check(!session.BeginTest(target, 3.0, error) &&
+    ok &= Check(!session.RequestTest(3.0,0,error) &&
                 status == "TEST NEEDS AUDIO - CLICK LOAD SONG" &&
                 activeChart.turns.size() == stableChart.turns.size() &&
                 title == "EXISTING CHART" && !customChart &&

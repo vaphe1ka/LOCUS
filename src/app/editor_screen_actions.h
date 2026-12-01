@@ -28,7 +28,7 @@ inline EditorFileCommand ChooseEditorCommand(
 }
 
 // Only the Editor screen's file/UI actions. No AppState, renderer, transport
-// ownership or game navigation is held; true asks caller to enter Play.
+// ownership or game navigation is held; a prepared TEST asks the caller to enter Play.
 struct EditorScreenContext {
     EditorSession& session;
     EditorFileActions& files;
@@ -43,7 +43,8 @@ class EditorScreenActions {
 public:
     explicit EditorScreenActions(EditorScreenContext context) noexcept
         : context_(context) {}
-    bool Apply(const FrameInput& input, double& now);
+    void Apply(const FrameInput& input,double& now);
+    bool PollTest(bool allow,double now);
 
 private:
     EditorScreenContext context_;

@@ -381,10 +381,23 @@ int main() {
         activeChart, builtinDemo, judge, game, playback, song, editorUi,
         custom, completed, activeTitle
     };
-    ok &= Check(author.BeginTest(
-                    {activeChart, activeTitle, judge, game, custom},
-                    now, error) && game.IsEditorTest() && custom,
-                "Easy > TEST starts from unsaved in-memory chart");
+    const app::EditorTestTarget testTarget{activeChart,activeTitle,judge,game,custom};
+    const auto awaitTest=[&](bool allow,std::uint64_t workspace) {
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while (author.TestPreparing() && std::chrono::steady_clock::now()<deadline) {
+            if (author.PollTest(allow,testTarget,now,workspace,error)) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return false;
+    };
+    const auto workspace=files.WorkspaceViewRevision();
+    ok &= Check(author.RequestTest(now,workspace,error) && author.TestPreparing() &&
+                !awaitTest(true,workspace+1) && !author.TestPreparing() &&
+                !game.IsEditorTest() && !custom && activeTitle=="BUILT-IN DEMO",
+                "superseded workspace cannot publish prepared TEST");
+    ok &= Check(author.RequestTest(now,workspace,error) && awaitTest(true,workspace) &&
+                game.IsEditorTest() && custom,
+                "Easy > TEST starts from a validated unsaved in-memory snapshot");
     app::NavigationInput toPlay;
     toPlay.requestedScreen = Screen::Play;
     app::UpdateScreenFlow(nav, toPlay, false);

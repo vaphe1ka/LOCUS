@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/chart_editor_ui.h"
+#include "app/prepared_pitch_audio.h"
 #include "core/chart_json.h"
 #include "core/tempo_map.h"
 #include "core/metronome.h"
@@ -27,7 +28,7 @@ struct EditorTestPlan {
     int firstScoredBeat = 0;
 };
 
-bool PrepareEditorTest(const core::LoadedChart& source, double audioSeconds,
+bool PrepareEditorTest(core::LoadedChart source, double audioSeconds,
                        double durationSeconds, EditorTestPlan& plan,
                        std::string& error);
 
@@ -68,7 +69,13 @@ public:
 
     EditorRenderClock SampleRenderClock(double now) const noexcept;
     EditorUiAction ApplyControls(const EditorControls& input, double now);
-    bool BeginTest(EditorTestTarget target, double now, std::string& error);
+    // Freeze the in-memory draft, cursor, rate and audio identity. The
+    // worker never borrows a mutable editor or an audio device.
+    bool RequestTest(double now,std::uint64_t workspaceRevision,std::string& error);
+    bool PollTest(bool allow,EditorTestTarget target,double now,
+                  std::uint64_t workspaceRevision,std::string& error);
+    bool TestPreparing() const noexcept { return testJob_.valid(); }
+    void CancelTest() noexcept;
     void UpdatePreview(double now);
     void UpdateWaveform();
     void ToggleMetronome() noexcept { ui_.metronomeEnabled=!ui_.metronomeEnabled; metronome_.Reset(); }
@@ -87,6 +94,22 @@ private:
     void SetCursorTime(double seconds);
     bool SeekSongTime(long long ms);
     double previewStartSeconds_=0.0;
+    struct TestRequest {
+        std::uint64_t sourceRevision=0,routeRevision=0,workspaceRevision=0;
+        int selectedBeat=0,rate=100;
+        double focus=0;
+        std::wstring audioPath;
+    };
+    struct TestOutcome {
+        EditorTestPlan plan;
+        std::unique_ptr<PreparedPitchAudio> pitch;
+        std::string error;
+        bool valid=false;
+    };
+    std::optional<TestRequest> testRequest_;
+    std::shared_ptr<std::atomic_bool> testCancel_;
+    std::future<TestOutcome> testJob_;
+    bool TestMatches(std::uint64_t workspaceRevision) const noexcept;
 
     core::MetronomeCursor metronome_;
     std::future<std::shared_ptr<const core::AudioWaveform>> waveformJob_;

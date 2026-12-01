@@ -40,10 +40,10 @@ EditorRenderClock EditorSession::SampleRenderClock(double now) const noexcept {
     return ProjectEditorRenderClock(editor_,ui_,playback_.Snapshot(now));
 }
 
-bool PrepareEditorTest(const core::LoadedChart& source, double audioSeconds,
+bool PrepareEditorTest(core::LoadedChart source, double audioSeconds,
                        double durationSeconds, EditorTestPlan& plan,
                        std::string& error) {
-    core::LoadedChart checked = source;
+    core::LoadedChart checked=std::move(source);
     if (!core::PrepareChartForSong(checked, durationSeconds, error))
         return false;
     if (!std::isfinite(audioSeconds) || audioSeconds >= durationSeconds) {
@@ -196,42 +196,121 @@ void EditorSession::StartPreview(int beat, double now) {
               "S - SPACE PAUSE / R RESTART";
 }
 
-bool EditorSession::BeginTest(EditorTestTarget target, double now,
-                              std::string& error) {
-    // Use the exact paused/current audio position, not the rounded UI tick.
-    const double position = playback_.Playing()
-        ? playback_.AudioSeconds(now)
-        : std::isfinite(ui_.focusSongSeconds)
-            ? ui_.focusSongSeconds
-            : editor_.AudioSecondsAtBeat(editor_.SelectedBeat());
-    playback_.Stop();
-    if (audioPath_.empty() || !music_.Ready()) {
-        status_ = "TEST NEEDS AUDIO - CLICK LOAD SONG";
-        return false;
-    }
-    EditorTestPlan plan;
-    if (!PrepareEditorTest(editor_.Data(), position,
-                           music_.DurationSeconds(), plan, error)) {
-        status_ = "TEST FAILED: " + error;
-        return false;
-    }
+bool EditorSession::TestMatches(std::uint64_t workspaceRevision) const noexcept {
+    if (!testRequest_ || playback_.Playing()) return false;
+    const auto& request=*testRequest_;
+    const double focus=ui_.focusSongSeconds;
+    return request.sourceRevision==music_.SourceRevision() &&
+        request.routeRevision==editor_.RouteRevision() &&
+        request.workspaceRevision==workspaceRevision &&
+        request.selectedBeat==editor_.SelectedBeat() &&
+        request.rate==ui_.previewRatePercent && request.audioPath==audioPath_ &&
+        (request.focus==focus || (std::isnan(request.focus) && std::isnan(focus)));
+}
 
-    // Keep the Chart object identity: TurnJudge and GameSession borrow it.
-    target.activeChart = std::move(plan.chart.route);
-    target.title = std::move(plan.chart.title);
-    playback_.Configure(target.activeChart.bpm,
-                        plan.chart.offsetSeconds,
-                        target.activeChart.tempoMap,
-                        target.activeChart.ticksPerBeat);
-    target.judge.SetOffsetSeconds(plan.chart.offsetSeconds);
-    playback_.SetSpeed(ui_.previewRatePercent / 100.0, now);
-    target.gameSession.SetTestOrigin(
-        {plan.audioSeconds, plan.firstScoredBeat});
-    target.customChart = true;
-    status_ = "TEST FROM BEAT " + std::to_string(plan.exactBeat) +
-              " - R RETRIES FROM HERE";
-    error.clear();
-    return true;
+void EditorSession::CancelTest() noexcept {
+    testRequest_.reset();
+    if (testCancel_) testCancel_->store(true,std::memory_order_relaxed);
+}
+
+bool EditorSession::RequestTest(double now,std::uint64_t workspaceRevision,std::string& error) {
+    if (testJob_.valid()) {
+        if (TestMatches(workspaceRevision)) { error.clear(); return true; }
+        CancelTest();
+        error="Previous TEST preparation is draining; retry.";
+        status_="TEST FAILED: "+error;
+        return false;
+    }
+    const double position=playback_.Playing()?playback_.AudioSeconds(now):
+        std::isfinite(ui_.focusSongSeconds)?ui_.focusSongSeconds:
+        editor_.AudioSecondsAtBeat(editor_.SelectedBeat());
+    if (audioPath_.empty() || !music_.Ready()) {
+        status_="TEST NEEDS AUDIO - CLICK LOAD SONG";
+        error="TEST needs audio.";
+        return false;
+    }
+    playback_.Stop();
+    try {
+        auto chart=editor_.Data();
+        auto source=music_.EncodedSource();
+        const double duration=music_.DurationSeconds();
+        const int rate=ui_.previewRatePercent;
+        const bool preparePitch=rate!=100 && music_.Backend().SupportsPitchPreserving() &&
+            !music_.PitchPrepared();
+        testRequest_=TestRequest{music_.SourceRevision(),editor_.RouteRevision(),workspaceRevision,
+            editor_.SelectedBeat(),rate,ui_.focusSongSeconds,audioPath_};
+        auto stop=std::make_shared<std::atomic_bool>(false);
+        testCancel_=stop;
+        testJob_=std::async(std::launch::async,
+            [chart=std::move(chart),source=std::move(source),duration,position,preparePitch,stop]() mutable {
+                TestOutcome outcome;
+                if (stop->load(std::memory_order_relaxed)) return outcome;
+                if (!PrepareEditorTest(std::move(chart),position,duration,outcome.plan,outcome.error))
+                    return outcome;
+                if (stop->load(std::memory_order_relaxed)) return outcome;
+                if (preparePitch) {
+                    outcome.pitch=PreparePitchAudio(std::move(source),outcome.error);
+                    if (!outcome.pitch) return outcome;
+                }
+                outcome.valid=!stop->load(std::memory_order_relaxed);
+                return outcome;
+            });
+        status_="PREPARING TEST...";
+        error.clear();
+        return true;
+    } catch (const std::exception& e) {
+        CancelTest();
+        error=e.what();
+        status_="TEST FAILED: "+error;
+        return false;
+    }
+}
+
+bool EditorSession::PollTest(bool allow,EditorTestTarget target,double now,
+                            std::uint64_t workspaceRevision,std::string& error) {
+    if (!testJob_.valid()) return false;
+    if (!allow || !TestMatches(workspaceRevision)) {
+        CancelTest();
+        if (status_=="PREPARING TEST...") status_="TEST CANCELLED";
+    }
+    if (testJob_.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return false;
+    const auto request=std::move(testRequest_);
+    testRequest_.reset();
+    TestOutcome outcome;
+    try { outcome=testJob_.get(); }
+    catch (const std::exception& e) { outcome.error=e.what(); }
+    catch (...) { outcome.error="TEST preparation failed."; }
+    testCancel_.reset();
+    if (!request) return false;
+    if (!outcome.valid) {
+        error=outcome.error.empty()?"TEST preparation failed.":std::move(outcome.error);
+        status_="TEST FAILED: "+error;
+        return false;
+    }
+    try {
+        if (outcome.pitch && !music_.AdoptPreparedPitch(std::move(outcome.pitch),error)) {
+            status_="TEST FAILED: "+error;
+            return false;
+        }
+        auto& plan=outcome.plan;
+        // Configure the prepared transport before publishing the borrowed
+        // chart object; a cancelled or invalid plan never reaches the judge.
+        playback_.Configure(plan.chart.route.bpm,plan.chart.offsetSeconds,
+                            plan.chart.route.tempoMap,plan.chart.route.ticksPerBeat);
+        target.activeChart=std::move(plan.chart.route);
+        target.title=std::move(plan.chart.title);
+        target.judge.SetOffsetSeconds(plan.chart.offsetSeconds);
+        playback_.SetSpeed(request->rate/100.0,now);
+        target.gameSession.SetTestOrigin({plan.audioSeconds,plan.firstScoredBeat});
+        target.customChart=true;
+        status_="TEST FROM BEAT "+std::to_string(plan.exactBeat)+" - R RETRIES FROM HERE";
+        error.clear();
+        return true;
+    } catch (const std::exception& e) {
+        error=e.what();
+        status_="TEST FAILED: "+error;
+        return false;
+    }
 }
 
 void EditorSession::StopPreviewForTempoChange() {
@@ -254,6 +333,8 @@ core::MetronomeClick EditorSession::UpdateMetronome(double now) noexcept {
 }
 
 EditorSession::~EditorSession() {
+    CancelTest();
+    if (testJob_.valid()) try { (void)testJob_.get(); } catch (...) {}
     if (waveformCancel_) waveformCancel_->store(true,std::memory_order_relaxed);
     if (waveformJob_.valid()) try { (void)waveformJob_.get(); } catch (...) {}
 }

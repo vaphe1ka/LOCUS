@@ -750,8 +750,13 @@ int main(int argc, char** argv) try {
                     : settings.StepEditorPreviewLength(input.editor.previewLengthDelta);
                 if (changed) settingsRuntime.Persist();
             }
-            if (editorActions.Apply(input, now))
-                state.screen = Screen::Play;
+            editorActions.Apply(input,now);
+        }
+        if (editorActions.PollTest(state.screen==Screen::Editor &&
+                previousScreen==Screen::Editor && !anyModal && !editorNavigation.HasPrompt(),now)) {
+            state.screen=Screen::Play;
+            now=MonotonicSeconds();
+            input=FrameInput{};
         }
         if (input.chooseMusicPressed &&
             (state.screen == Screen::Home || state.screen == Screen::Listen)) {
