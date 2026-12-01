@@ -288,6 +288,52 @@ void CandidateRetention() {
     Check(candidates[0].family==5 && candidates[2].family==2);
 }
 
+// Match every heading under one square symmetry, including chord side.
+// Comparing only the cardinal skeleton would miss the original regression.
+bool EquivalentGesture(const std::vector<H>& reference,const std::vector<H>& candidate) {
+    if (reference.size()!=candidate.size()) return false;
+    for (int mirror=0;mirror<2;++mirror)
+        for (int rotation=0;rotation<4;++rotation) {
+            bool equal=true;
+            for (std::size_t j=0;j<reference.size();++j) {
+                auto h=reference[j];
+                if (mirror) h=MirrorHeadingVertical(h);
+                equal &= RotateHeading(h,2*rotation)==candidate[j];
+            }
+            if (equal) return true;
+        }
+    return false;
+}
+
+void SharedArticulation() {
+    TaikoBeatmap map;
+    map.timing={{0,1000,250,4}};
+    constexpr int offsets[]={0,250,750,1000,1500};
+    for (int repeat=0;repeat<12;++repeat)
+        for (int j=0;j<5;++j)
+            map.notes.push_back({repeat*4000+offsets[j],j==2 || j==4,
+                j==4 || (j==2 && repeat%3==0)});
+    // The source strong flag changes on the second accent, but the
+    // rhythmic/voice identity and the final accent are shared.
+    for (auto style:{TaikoStyle::Musical,TaikoStyle::Flow}) {
+        for (auto variation:{TaikoVariation::Transform,TaikoVariation::Literal}) {
+            TaikoOptions options{TaikoGrid::Automatic,style,variation};
+            const auto layout=Convert(map,options);
+            const std::vector<H> first(layout.begin(),layout.begin()+5);
+            Check(std::any_of(first.begin(),first.end(),IsDiagonal));
+            for (std::size_t i=5;i<layout.size();i+=5) {
+                const std::vector<H> current(layout.begin()+i,layout.begin()+i+5);
+                Check(EquivalentGesture(first,current));
+                if (variation==TaikoVariation::Literal) Check(first==current);
+            }
+            Check(layout==Convert(map,options));
+            options.weights.Set(TaikoWeight::RateDiagonals,0.);
+            const auto single=Convert(map,options);
+            Check(std::none_of(single.begin(),single.end(),IsDiagonal));
+        }
+    }
+}
+
 void CompositionCandidates() {
     using taiko::PhraseBoundaryEvidence;
     Check(PhraseBoundaryEvidence(100,100,100,false)==0);
@@ -374,6 +420,14 @@ void MotifVariations() {
     }
     const auto converted=Convert(map);
     Check(converted==Convert(map));
+    const std::vector<H> first{converted[0],converted[1],converted[2],converted[3]};
+    for (std::size_t start=0,bar=0;bar<8;++bar) {
+        const auto extra=bar%2;
+        const std::vector<H> aligned{converted[start],converted[start+1],
+            converted[start+2],converted[start+3+extra]};
+        Check(EquivalentGesture(first,aligned));
+        start+=5+extra;
+    }
     for (std::size_t i=0;i<converted.size();++i)
         if (!map.notes[i].strong && IsDiagonal(converted[i])) {
             const double beat=(map.notes[i].timeMs-map.timing[0].startMs)/map.timing[0].beatMs;
@@ -542,6 +596,7 @@ int main() {
     OrientationSearch();
     ThemeRecognition();
     MotifVariations();
+    SharedArticulation();
     AudioRhythmAlignment();
     LocalPulse();
     CompositionCandidates();

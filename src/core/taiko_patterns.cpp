@@ -96,7 +96,8 @@ using Shape = std::vector<H>;
 // on the hits; quantization is only used for comparing musical gestures.
 int Token(const TaikoHit& hit, std::int64_t delta, double beat) {
     const auto ticks = static_cast<int>(std::round(std::min(960.0, delta*48.0/beat)));
-    return ticks*8 + (hit.rim ? 2 : 0) + (hit.strong ? 1 : 0);
+    // Strong hits affect articulation evidence, not rhythmic/voice identity.
+    return ticks*8 + (hit.rim ? 2 : 0);
 }
 
 std::size_t PhraseEnd(const TaikoBeatmap& map, std::size_t start, std::size_t section,
@@ -381,7 +382,10 @@ struct Hands {
 };
 
 struct Motif {
-    Shape original; // cardinal skeleton in the orientation first played
+    Shape original; // cardinal skeleton in canonical orientation
+    Shape articulation; // complete eight-direction motif, shared by occurrences
+    const Motif* parent=nullptr;
+    std::vector<std::pair<std::size_t,std::size_t>> aligned;
     int occurrences=0;
     std::size_t uses=0;
     bool reference=false;
@@ -740,9 +744,149 @@ struct AlternatePhrase {
 struct PlannedPhrase {
     Shape played;
     Shape skeleton;
-    const Motif* motif=nullptr;
+    Motif* motif=nullptr;
+    bool lockedArticulation=false;
     std::vector<AlternatePhrase> alternatives;
 };
+
+// A motif is a complete gesture, not a skeleton plus independent accents.
+// Normalize all initial proposals, retain a bounded set of representative
+// articulations, then score each against every occurrence's actual context.
+// This avoids selecting the first (often rested) occurrence as the template.
+int ShapeSymmetry(const Shape& canonical,const Shape& occurrence) {
+    for (int s=0;s<8;++s) {
+        bool equal=canonical.size()==occurrence.size();
+        for (std::size_t j=0;equal && j<canonical.size();++j)
+            equal=Transform(canonical[j],s)==occurrence[j];
+        if (equal) return s;
+    }
+    return -1;
+}
+
+int InverseSymmetry(int symmetry) {
+    return symmetry>=4 ? symmetry : (4-symmetry)%4;
+}
+
+struct MotifOccurrence {
+    std::size_t index;
+    int symmetry;
+    Hands entering;
+};
+struct MotifGroup {
+    Motif* motif;
+    std::vector<MotifOccurrence> occurrences;
+};
+
+bool ResolveMotifArticulation(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
+                             TaikoStyle style,std::vector<PlannedPhrase>& plan,
+                             const std::atomic<bool>* cancelled) {
+    if (plan.empty()) return true;
+    std::map<const Motif*,std::size_t> indices;
+    std::vector<MotifGroup> groups;
+    Hands entering;
+    entering.weights=&phrases.front().weights;
+    for (std::size_t i=0;i<plan.size();++i) {
+        if (TaikoCancelled(cancelled)) return false;
+        auto& p=plan[i];
+        auto& motif=*p.motif;
+        if (p.skeleton.size()>=2 && (motif.uses>1 || motif.reference || motif.parent)) {
+            const int s=ShapeSymmetry(motif.original,p.skeleton);
+            if (s<0) return false; // exact motifs must be square-symmetric
+            const auto [it,inserted]=indices.emplace(&motif,groups.size());
+            if (inserted) groups.push_back({&motif,{}});
+            groups[it->second].occurrences.push_back({i,s,entering});
+        }
+        EvaluatePlayed(p.played,phrases[i],map.notes,entering,style);
+    }
+    // First appearance order is topological: a variation can only refer to
+    // an earlier remembered motif. Shared positions inherit full directions,
+    // while unmatched positions retain their own musical articulation.
+    for (auto& group:groups) {
+        if (TaikoCancelled(cancelled)) return false;
+        auto& motif=*group.motif;
+        auto base=motif.original;
+        std::vector<bool> fixed(base.size());
+        Shape inherited=base;
+        if (motif.parent && !motif.parent->articulation.empty()) {
+            const auto& parent=*motif.parent;
+            std::size_t bestMismatch=motif.aligned.size()+1;
+            int alignment=0;
+            for (int s=0;s<8;++s) {
+                std::size_t mismatch=0;
+                for (const auto& [q,r]:motif.aligned)
+                    mismatch+=base[q]!=Transform(parent.original[r],s);
+                if (mismatch<bestMismatch) { bestMismatch=mismatch; alignment=s; }
+            }
+            for (const auto& [q,r]:motif.aligned) {
+                fixed[q]=true;
+                base[q]=Transform(parent.original[r],alignment);
+                inherited[q]=Transform(parent.articulation[r],alignment);
+            }
+        }
+        const auto applyInheritance=[&](Shape& shape) {
+            for (std::size_t j=0;j<shape.size();++j)
+                if (fixed[j]) shape[j]=inherited[j];
+        };
+        std::map<Shape,std::size_t> votes;
+        for (const auto& occurrence:group.occurrences) {
+            Shape canonical=plan[occurrence.index].played;
+            for (auto& h:canonical) h=Transform(h,InverseSymmetry(occurrence.symmetry));
+            applyInheritance(canonical);
+            ++votes[std::move(canonical)];
+        }
+        // The cardinal alternative remains available even when every local
+        // proposal used a chord. Inherited anchors are not optional.
+        Shape fallback=base;
+        applyInheritance(fallback);
+        std::vector<std::pair<Shape,std::size_t>> candidates(votes.begin(),votes.end());
+        constexpr std::size_t candidateBudget=6;
+        const auto count=std::min(candidateBudget,candidates.size());
+        std::partial_sort(candidates.begin(),candidates.begin()+count,candidates.end(),
+            [](const auto& a,const auto& b) {
+                return a.second!=b.second ? a.second>b.second : a.first<b.first;
+            });
+        candidates.resize(count);
+        if (std::none_of(candidates.begin(),candidates.end(),[&](const auto& candidate) {
+                return candidate.first==fallback;
+            })) candidates.emplace_back(fallback,0);
+        Shape selected;
+        std::pair<std::uint64_t,double> best{std::numeric_limits<std::uint64_t>::max(),
+            std::numeric_limits<double>::infinity()};
+        for (const auto& candidate:candidates) {
+            std::uint64_t violations=0;
+            double cost=0;
+            for (const auto& occurrence:group.occurrences) {
+                if (TaikoCancelled(cancelled)) return false;
+                auto hands=occurrence.entering;
+                const auto before=hands.patterns.violations;
+                const auto& phrase=phrases[occurrence.index];
+                for (std::size_t j=0;j<candidate.first.size();++j)
+                    cost+=NoteCost(Transform(candidate.first[j],occurrence.symmetry),
+                        phrase,j,map.notes,hands,style);
+                // Include the following hit so a locally comfortable
+                // articulation cannot hide an expensive exit transition.
+                if (occurrence.index+1<plan.size())
+                    cost+=NoteCost(plan[occurrence.index+1].played.front(),
+                        phrases[occurrence.index+1],0,map.notes,hands,style);
+                cost+=.42*hands.Imbalance();
+                violations+=hands.patterns.violations-before;
+            }
+            const auto rank=std::make_pair(violations,cost);
+            if (rank<best) { best=rank; selected=candidate.first; }
+        }
+        motif.original=std::move(base);
+        motif.articulation=std::move(selected);
+        for (const auto& occurrence:group.occurrences) {
+            auto& phrase=plan[occurrence.index];
+            phrase.skeleton=motif.original;
+            phrase.played=motif.articulation;
+            for (auto& h:phrase.skeleton) h=Transform(h,occurrence.symmetry);
+            for (auto& h:phrase.played) h=Transform(h,occurrence.symmetry);
+            phrase.lockedArticulation=true;
+        }
+    }
+    return true;
+}
 
 struct ThemeTransition {
     std::array<std::array<bool,8>,8> mismatch{};
@@ -781,8 +925,8 @@ std::vector<ThemeTransition> ThemeTransitions(const std::vector<Phrase>& phrases
         std::array<unsigned,8> before{},after{};
         unsigned anyBefore=0,anyAfter=0;
         for (int s=0;s<8;++s) {
-            before[s]=CompatibleTransforms(plan[ref-1].skeleton,plan[i-1].skeleton,s);
-            after[s]=CompatibleTransforms(plan[ref].skeleton,plan[i].skeleton,s);
+            before[s]=CompatibleTransforms(plan[ref-1].played,plan[i-1].played,s);
+            after[s]=CompatibleTransforms(plan[ref].played,plan[i].played,s);
             anyBefore|=before[s];
             anyAfter|=after[s];
         }
@@ -872,7 +1016,7 @@ void OptimizePlan(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
         candidates.clear();
         const auto& alternatives=plan[i].alternatives;
         const bool allowAlternatives=style==TaikoStyle::Musical &&
-            !incomingTheme && !outgoingTheme && plan[i].motif &&
+            !incomingTheme && !outgoingTheme && !plan[i].lockedArticulation && plan[i].motif &&
             plan[i].motif->uses==1 && !plan[i].motif->reference;
         const auto families=allowAlternatives ? alternatives.size()+1 : std::size_t(1);
         for (std::size_t family=0;family<families;++family) {
@@ -921,15 +1065,17 @@ void OptimizePlan(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
     }
 }
 
-// Phrase selection fixes the cardinal motif. Its original chord choices were
-// made before neighbouring phrases received their final orientations. Revoice
-// just the marked hits with the actual incoming hands and the following notes.
-// All phrase/shape priors are constant in this search.
+// Refine only independent phrases after orientation. Repeated motifs and
+// related variations keep their complete articulation; local hand history
+// may change orientation but cannot rewrite their recognizable gesture.
 void RefineAccents(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
                    std::vector<PlannedPhrase>& plan,const std::atomic<bool>* cancelled) {
-    const bool accented=std::any_of(phrases.begin(),phrases.end(),[](const Phrase& p) {
-        return std::any_of(p.accent.begin(),p.accent.end(),[&](double a){return taiko::AllowsDiagonal(p.weights,a);});
-    });
+    bool accented=false;
+    for (std::size_t i=0;i<phrases.size() && !accented;++i) {
+        if (plan[i].lockedArticulation) continue;
+        const auto& p=phrases[i];
+        accented=std::any_of(p.accent.begin(),p.accent.end(),[&](double a){return taiko::AllowsDiagonal(p.weights,a);});
+    }
     if (!accented) return;
 
     std::vector<BeamState> beam(1),next,choices;
@@ -943,9 +1089,10 @@ void RefineAccents(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
         const auto& p=phrases[i];
         for (std::size_t j=0;j<p.tokens.size();++j) {
             const auto note=p.begin+j;
-            const auto base=plan[i].skeleton[j];
+            const bool locked=plan[i].lockedArticulation;
+            const auto base=locked ? plan[i].played[j] : plan[i].skeleton[j];
             original.cost+=NoteCost(plan[i].played[j],p,j,map.notes,original.hands,TaikoStyle::Musical);
-            const int forms=taiko::AllowsDiagonal(p.weights,p.accent[j]) ? 3 : 1;
+            const int forms=!locked && taiko::AllowsDiagonal(p.weights,p.accent[j]) ? 3 : 1;
             choices.clear();
             for (int k=0;k<forms;++k) {
                 const auto h=RotateHeading(base,k==2 ? -1 : k);
@@ -1105,7 +1252,12 @@ bool GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
                 const auto it=prefixes.find(prefix);
                 if (it!=prefixes.end()) { related=it->second; break; }
             }
-            if (related) related->reference=true;
+            if (related) {
+                related->reference=true;
+                motif.parent=related;
+                if (match) motif.aligned=match->aligned;
+                else for (std::size_t j=0;j<prefix.size();++j) motif.aligned.emplace_back(j,j);
+            }
             for (auto g:gestures) {
                 if (g==Gesture::TwoVoices && (options.style!=TaikoStyle::Musical || p.switches==0)) continue;
                 auto composed=Compose(g,p);
@@ -1174,6 +1326,7 @@ bool GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
         plan.push_back(std::move(planned));
         if (p.onsets.size()>=3) audioIndex.Remember(context,startMs,p.beatMs,phraseIndex);
     }
+    if (!ResolveMotifArticulation(map,phrases,options.style,plan,cancelled)) return false;
     if (options.variation==TaikoVariation::Transform)
         OptimizePlan(map,phrases,options.style,plan,cancelled);
     if (TaikoCancelled(cancelled)) return false;

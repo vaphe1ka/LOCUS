@@ -74,7 +74,9 @@ Default shortcuts: O attach audio, Space preview, T TEST, Ctrl+S save focused di
 
 Song Setup's IMPORT also converts native osu!taiko maps and sets. Musical uses
 drum colours, repeated phrases and the pack's WAV/MP3/OGG Vorbis attacks. Flow favours
-finger alternation. Classic retains the original direction cycle. Choose the
+finger alternation. Musical and Flow preserve full eight-direction gestures across
+recognized repeats, including diagonal positions; rotations and reflections apply
+to the whole motif. Classic retains the original direction cycle. Choose the
 pulse and whether repeating motifs may rotate or reflect, then open the
 difficulty and press TEST. See [taiko import](docs/SONG_SETS.md#import-osutaiko-difficulty).
 

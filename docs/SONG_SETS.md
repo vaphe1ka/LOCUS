@@ -281,16 +281,20 @@ the taps of an isolated doublet costs extra.
   to a metrically prominent hit. Offbeat hits retain their source and audio
   evidence. Ordinary alternating taps
   and rests let it subside across phrase boundaries. After the route is oriented,
-  a bounded pass revisits marked accents across the song: each can stay on its
-  cardinal heading or use either neighbouring diagonal. It keeps the existing
-  articulation on a tie. Musical also considers two-part compositions for
+  a bounded pass revisits marked accents only in independent phrases. Recognised
+  motifs keep their complete eight-direction articulation, not just cardinal
+  geometry. Before orientation, the shared motif is selected using the aggregate
+  cost of all exact occurrences, including the surrounding hand state and exit
+  transition; the search compares up to six common normalized proposals plus
+  a cardinal fallback. No first-occurrence accent is privileged. If chords are
+  too costly, the same motif can remain cardinal everywhere. Musical also considers two-part compositions for
   new motifs of at least six hits. Candidate split locations are ranked by
   local rhythmic fit, with a central alternative. Each part can use its own
   gesture and orientation. A bounded prefix search carries physical/reading
   history into the second part; both compete with unsplit and inherited
   shapes under the same note objective, including balance costs.
   A small composition cost discourages needless changes. The combined
-  skeleton is retained as the motif, not two independently rotated motifs.
+  eight-direction gesture is retained as the motif, not two independently rotated motifs.
 - **Flow** uses the same motif analysis, favours alternating streams and
   uses only source strong-hit evidence for optional diagonals. It needs no audio analysis.
 - **Classic** uses the original cycle NE, W, SE, N, SW, E, NW, S. Off-grid hits
@@ -311,24 +315,27 @@ the first pass retains up to three distinct skeleton families, including the
 local winner, modulo rotation/reflection. This includes composed candidates.
 Each can be evaluated in eight orientations, with its musical prior relative
 to the first-pass winner. Repeated motifs and any motif serving as an
-inheritance reference keep their established skeleton, as do theme-linked
+inheritance reference keep their established full gesture, as do theme-linked
 boundaries. The search evaluates transition strain, decaying per-key workload
 and total physical-key balance. The original
 solution is retained if the search cannot improve the same objective. Exact
 note times never change; independent motifs may change shape and articulation. **Literal repeats**
 keeps a recognised motif's orientation and bypasses the orientation search.
-Local audio accents may still change.
+Both rotation/reflection and Literal repeats preserve the same chord positions
+and relative chord direction. Strong-hit and audio evidence influence the
+shared articulation, but do not change the rhythm/voice motif identity.
 
 Musical recognizes small variations of an established motif, not just identical
 interval sequences. Its index uses beat-normalized onset positions relative
 to the first hit and source/audio voices, ignoring accent decoration. With
 at least four matching hits it can align one inserted, omitted, shifted or
 changed-voice hit without shifting the rest of the correspondence. Matching
-positions can inherit the reference geometry modulo square symmetry; independent
-gestures remain candidates with a soft cost for departing from the reference.
-New hits are generated normally, and the physical strain model can override
-inheritance. Exact motifs still take precedence, and Flow and Classic retain
-their previous matching rules. This index is bounded by phrase length (24 hits),
+positions inherit the complete reference gesture modulo a single square symmetry,
+including diagonal positions and their directions. Only unmatched hits are newly
+articulated. Common prefixes use the same rule. Exact motifs take precedence;
+Flow also shares full exact motifs, and Classic retains its fixed cycle.
+Explicit occurrence bans take precedence over motif identity; the constrained
+fallback can alter individual notes rather than violate a user prohibition. This index is bounded by phrase length (24 hits),
 not by all pairs of phrases.
 
 Musical also searches for recurring sequences of two to eight distinct-in-context
