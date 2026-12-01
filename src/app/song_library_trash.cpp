@@ -14,8 +14,15 @@
 namespace locus::app {
 namespace fs = std::filesystem;
 using namespace detail;
-bool SongLibrary::TrashDifficulty(const fs::path& chart,
-                                  std::string& error) {
+bool SongLibrary::TrashDifficulty(const fs::path& chart,std::string& error) {
+    if (!TrashDifficultyOnDisk(chart,error)) return false;
+    std::string notice;
+    if (!Refresh(notice)) { error="Difficulty moved to Trash; refresh failed: "+notice;return false; }
+    error.clear();
+    return true;
+}
+
+bool SongLibrary::TrashDifficultyOnDisk(const fs::path& chart,std::string& error) {
     MarkDiskMutation();
     int song = -1, index = -1;
     if (!FindChart(chart, song, index)) {
@@ -40,15 +47,18 @@ bool SongLibrary::TrashDifficulty(const fs::path& chart,
         !setLock.Acquire(set.folder, error)) return false;
     SongSetManifest manifest;
     if (!ReadCurrentManifest(set,manifest,error) || !SameSongSetFiles(set,error)) return false;
-    if (!TrashLibraryItem(root,chart,error)) return false;
+    return TrashLibraryItem(root,chart,error);
+}
+
+bool SongLibrary::TrashSongSet(const fs::path& folder,std::string& error) {
+    if (!TrashSongSetOnDisk(folder,error)) return false;
     std::string notice;
-    if (!Refresh(notice)) { error = notice; return false; }
+    if (!Refresh(notice)) { error="Song Set moved to Trash; refresh failed: "+notice;return false; }
     error.clear();
     return true;
 }
 
-bool SongLibrary::TrashSongSet(const fs::path& folder,
-                               std::string& error) {
+bool SongLibrary::TrashSongSetOnDisk(const fs::path& folder,std::string& error) {
     MarkDiskMutation();
     const auto set = std::find_if(songs_.begin(), songs_.end(),
         [&](const LibrarySong& song) {
@@ -77,14 +87,18 @@ bool SongLibrary::TrashSongSet(const fs::path& folder,
         SongSetManifest manifest;
         if (!ReadCurrentManifest(*set,manifest,error) || !SameSongSetFiles(*set,error)) return false;
     }
-    if (!TrashLibraryItem(root,target,error)) return false;
+    return TrashLibraryItem(root,target,error);
+}
+
+bool SongLibrary::RestoreLastDeleted(std::string& error) {
+    if (!RestoreLastDeletedOnDisk(error)) return false;
     std::string notice;
-    if (!Refresh(notice)) { error = notice; return false; }
+    if (!Refresh(notice)) { error="Trash item restored; refresh failed: "+notice;return false; }
     error.clear();
     return true;
 }
 
-bool SongLibrary::RestoreLastDeleted(std::string& error) {
+bool SongLibrary::RestoreLastDeletedOnDisk(std::string& error) {
     MarkDiskMutation();
     std::error_code ec;
     fs::create_directories(root_, ec);
@@ -93,11 +107,7 @@ bool SongLibrary::RestoreLastDeleted(std::string& error) {
     if (ec) { error = "Cannot resolve Songs folder."; return false; }
     FolderWriteLock lock;
     if (!lock.Acquire(root, error)) return false;
-    if (!RestoreLatestTrashItem(root, error)) return false;
-    std::string notice;
-    if (!Refresh(notice)) { error = notice; return false; }
-    error.clear();
-    return true;
+    return RestoreLatestTrashItem(root,error);
 }
 
 } // namespace locus::app

@@ -97,6 +97,26 @@ bool SongLibrary::ImportIntoSet(const fs::path& sourceChart,
 
 bool SongLibrary::DuplicateDifficulty(const fs::path& original,
                                       fs::path& copied, std::string& error) {
+    CreatedDifficulty receipt;
+    copied.clear();
+    if (!DuplicateDifficultyOnDisk(original,receipt,error)) return false;
+    copied=receipt.file;
+    std::string notice;
+    if (!Refresh(notice)) { error="Copy saved on disk; refresh failed: "+notice;return false; }
+    int song=-1,index=-1;
+    if (!FindChart(copied,song,index) ||
+        songs_[static_cast<std::size_t>(song)].charts[static_cast<std::size_t>(index)].indexedContentFingerprint!=receipt.fingerprint ||
+        songs_[static_cast<std::size_t>(song)].charts[static_cast<std::size_t>(index)].metadata.difficultyId!=receipt.difficultyId) {
+        error="Copy saved on disk; its generation changed before indexing.";
+        return false;
+    }
+    error.clear();
+    return true;
+}
+
+bool SongLibrary::DuplicateDifficultyOnDisk(const fs::path& original,
+                                            CreatedDifficulty& receipt,std::string& error) {
+    receipt={};
     int song = -1, index = -1;
     if (!FindChart(original, song, index)) {
         error = "Difficulty is not in the library.";
@@ -107,7 +127,7 @@ bool SongLibrary::DuplicateDifficulty(const fs::path& original,
     core::LoadedChart copy;
     if (!selected.CopyPayload(copy,error)) return false;
     copy.title += " Copy";
-    return CreateDifficulty(selected.audioFile, copy, copied, error, set.folder);
+    return CreateDifficultyOnDisk(selected.audioFile,copy,receipt,error,set.folder,set.id);
 }
 
 bool SongLibrary::CreateDifficulty(const fs::path& sourceAudio,

@@ -1244,8 +1244,11 @@ int main(int argc,char** argv) {
             !library.SetPreviewStartMs(0,before,error),
             "shared metadata respects root writer lock");
     }
-    ok &= Check(library.TrashDifficulty(duplicate, error) &&
-                !fs::exists(duplicate) && library.ChartCount() == 3,
+    const auto deleteRevision=library.Revision();
+    ok &= Check(library.TrashDifficultyOnDisk(duplicate,error) &&
+                !fs::exists(duplicate) && library.ChartCount()==4 &&
+                library.Revision()==deleteRevision &&
+                library.Refresh(note) && library.ChartCount()==3,
                 "deleting a difficulty preserves other difficulties and audio");
     Write(duplicate, "external writer must survive");
     ok &= Check(!library.RestoreLastDeleted(error) &&
@@ -1253,8 +1256,9 @@ int main(int argc,char** argv) {
                 library.ChartCount() == 3,
                 "Trash recovery refuses to overwrite externally created chart");
     fs::remove(duplicate, ec);
-    ok &= Check(library.RestoreLastDeleted(error) &&
-                fs::exists(duplicate) && library.ChartCount() == 4,
+    ok &= Check(library.RestoreLastDeletedOnDisk(error) &&
+                fs::exists(duplicate) && library.ChartCount()==3 &&
+                library.Refresh(note) && library.ChartCount()==4,
                 "recover deleted difficulty from durable local Trash");
 
     const fs::path managedFolder = easyInstalled.parent_path();

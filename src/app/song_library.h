@@ -177,6 +177,11 @@ public:
     bool DuplicateDifficulty(const std::filesystem::path& original,
                              std::filesystem::path& copied,
                              std::string& error);
+    bool DuplicateDifficultyOnDisk(const std::filesystem::path& original,
+                                     CreatedDifficulty& receipt,std::string& error);
+    bool TrashDifficultyOnDisk(const std::filesystem::path& chart,std::string& error);
+    bool TrashSongSetOnDisk(const std::filesystem::path& folder,std::string& error);
+    bool RestoreLastDeletedOnDisk(std::string& error);
     bool TrashDifficulty(const std::filesystem::path& chart,
                          std::string& error);
     bool TrashSongSet(const std::filesystem::path& folder,
