@@ -90,7 +90,9 @@ bool Same(const PendingPublication& a,const PendingPublication& b){
         a.draft.title==b.draft.title&&a.draft.setId==b.draft.setId&&
         a.draft.basePublicationId==b.draft.basePublicationId&&
         a.request.requestId==b.request.requestId&&a.request.archive.bytes==b.request.archive.bytes&&
-        a.request.archive.sha256==b.request.archive.sha256&&a.archive==b.archive;
+        a.request.archive.sha256==b.request.archive.sha256&&
+        a.request.expectedSetId==b.request.expectedSetId&&
+        a.request.expectedBasePublicationId==b.request.expectedBasePublicationId&&a.archive==b.archive;
 }
 Json Encode(const PendingPublication& p,std::string_view originKey){
     return {{"version",1},{"originKey",std::string(originKey)},{"playerId",p.draft.playerId},
@@ -127,7 +129,7 @@ bool Read(const fs::path& folder,std::string_view originKey,std::string_view own
         if(!j.at("setId").is_null())p.draft.setId=j.at("setId").get<std::string>();
         if(!j.at("basePublicationId").is_null())p.draft.basePublicationId=j.at("basePublicationId").get<std::string>();
         p.request={j.at("requestId").get<std::string>(),{j.at("archiveBytes").get<std::uint64_t>(),
-            j.at("archiveSha256").get<std::string>()}};
+            j.at("archiveSha256").get<std::string>()},p.draft.setId,p.draft.basePublicationId};
     }catch(const Json::exception&){return Fail(error,"Invalid publication record fields.");}
     p.archive=folder/"map.locuspack";
     const auto pause=folder/"paused";
@@ -201,7 +203,7 @@ bool StagePublication(const fs::path& data,std::string_view origin,const Publica
     if(!Missing(queue/"pending"))return Fail(error,"A publication is already pending for this account.");
     const auto stage=queue/"staging";
     if(!Directory(stage))return Fail(error,"Cannot allocate publication stage.");
-    PendingPublication p{draft,{std::string(requestId),{}},stage/"map.locuspack",false};
+    PendingPublication p{draft,{std::string(requestId),{},draft.setId,draft.basePublicationId},stage/"map.locuspack",false};
     ContentDigest digest;
     if(!exportArchive(p.archive,error)||!Plain(p.archive,fs::file_type::regular)||
         !HashContentFile(p.archive,net::MaxDownloadBytes,digest,error)||!FlushArchive(p.archive)){

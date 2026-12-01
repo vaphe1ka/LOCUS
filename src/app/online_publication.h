@@ -18,9 +18,11 @@ OwnerSetResult ReadOwnerSet(const net::HttpResult& response,std::string_view aut
 struct PublicationRequest {
     std::string requestId;
     net::DownloadIdentity archive;
+    std::optional<std::string> expectedSetId,expectedBasePublicationId;
 };
 std::optional<std::string> PublicationPath(std::string_view requestId);
 bool ValidPublicationRequest(const PublicationRequest& request);
+std::optional<std::string> PublicationUploadPath(const PublicationRequest& request);
 enum class PublicationState { Uploading, Retryable, Queued, Running, Succeeded, Rejected, Failed };
 struct PublicationReceipt {
     PublicationRequest request;
@@ -29,6 +31,7 @@ struct PublicationReceipt {
     int runs=0;
     std::optional<std::string> publicationId;
     int uploadRuns=1;
+    std::optional<std::string> failureCode;
 };
 enum class PublicationStatus { Success, Cancelled, Unauthorized, Unavailable, Conflict,
     RateLimited, TransportFailed, InvalidResponse, InvalidRequest, LocalFailure };

@@ -204,7 +204,8 @@ void EditorPublication::Tick(account::SessionManager* account) {
         if(manualRetry_){enabled_=true;button_="RETRY";return;}
         switch(view.receipt->state){
         case State::Succeeded:status_=title+"PUBLISHED - FIND IN ONLINE MAPS";break;
-        case State::Rejected:status_=title+"REJECTED BY SERVER";break;
+        case State::Rejected:status_=title+(view.receipt->failureCode?
+            "PUBLICATION CHANGED - CHECK CURRENT VERSION":"REJECTED BY SERVER");break;
         default:status_=title+"SERVER PUBLICATION FAILED";break;
         }
         Retire(*view.receipt);return;

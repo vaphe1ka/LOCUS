@@ -57,7 +57,14 @@ std::optional<std::string> PublicationPath(std::string_view id) {
     return "/api/v1/map-publications/"+std::string(id);
 }
 bool ValidPublicationRequest(const PublicationRequest& request) {
-    return PublicationPath(request.requestId)&&net::ValidDownloadIdentity(request.archive);
+    return PublicationPath(request.requestId)&&net::ValidDownloadIdentity(request.archive)&&
+        request.expectedSetId.has_value()==request.expectedBasePublicationId.has_value()&&
+        (!request.expectedSetId||(PackagePath(*request.expectedSetId)&&PackagePath(*request.expectedBasePublicationId)));
+}
+std::optional<std::string> PublicationUploadPath(const PublicationRequest& request) {
+    if(!ValidPublicationRequest(request))return {};
+    return *PublicationPath(request.requestId)+(request.expectedSetId?
+        "?base="+*request.expectedBasePublicationId+"&set="+*request.expectedSetId:"?base=none");
 }
 bool PublicationTerminal(PublicationState state) noexcept {
     return state==PublicationState::Succeeded||state==PublicationState::Rejected||state==PublicationState::Failed;
@@ -65,7 +72,9 @@ bool PublicationTerminal(PublicationState state) noexcept {
 bool ValidPublicationReceipt(const PublicationReceipt& r,const PublicationRequest& expected) {
     if(!ValidPublicationRequest(expected)||!PublicationPath(r.id)||r.request.requestId!=expected.requestId||
         r.request.archive.bytes!=expected.archive.bytes||r.request.archive.sha256!=expected.archive.sha256||
-        r.runs<0||r.runs>3||r.uploadRuns<1||r.uploadRuns>3)return false;
+        r.request.expectedSetId!=expected.expectedSetId||r.request.expectedBasePublicationId!=expected.expectedBasePublicationId||
+        r.runs<0||r.runs>3||r.uploadRuns<1||r.uploadRuns>3||
+        (r.failureCode&&(r.state!=PublicationState::Rejected||*r.failureCode!="base_conflict")))return false;
     if(r.state==PublicationState::Succeeded)
         return r.runs>0&&r.publicationId&&PublicationPath(*r.publicationId).has_value();
     if(r.publicationId)return false;
@@ -101,7 +110,7 @@ PublicationResult ReadPublication(const net::HttpResult& response,const Publicat
     std::string error;
     if(!core::detail::ValidateJsonStructure(response.body,error))return {S::InvalidResponse,{}};
     const auto j=Json::parse(response.body,nullptr,false);
-    if(!j.is_object()||j.size()!=8)return {S::InvalidResponse,{}};
+    if(!j.is_object()||j.size()!=12)return {S::InvalidResponse,{}};
     try {
         if(!j.at("archiveBytes").is_number_unsigned()||!j.at("runs").is_number_unsigned()||
             j.at("runs").get<std::uint64_t>()>3||!j.at("uploadRuns").is_number_unsigned()||
@@ -111,6 +120,10 @@ PublicationResult ReadPublication(const net::HttpResult& response,const Publicat
         PublicationReceipt receipt;
         receipt.request={j.at("requestId").get<std::string>(),
             {j.at("archiveBytes").get<std::uint64_t>(),j.at("archiveSha256").get<std::string>()}};
+        if(!j.at("hasPrecondition").is_boolean()||!j.at("hasPrecondition").get<bool>())return {S::InvalidResponse,{}};
+        if(!j.at("expectedSetId").is_null())receipt.request.expectedSetId=j.at("expectedSetId").get<std::string>();
+        if(!j.at("expectedBasePublicationId").is_null())receipt.request.expectedBasePublicationId=j.at("expectedBasePublicationId").get<std::string>();
+        if(!j.at("failureCode").is_null())receipt.failureCode=j.at("failureCode").get<std::string>();
         receipt.id=j.at("id").get<std::string>();
         receipt.state=*state;receipt.runs=j.at("runs").get<int>();
         receipt.uploadRuns=j.at("uploadRuns").get<int>();
@@ -134,7 +147,7 @@ PublicationResult SubmitPublication(net::HttpsTransport& transport,std::string_v
     if(status.status!=S::Unavailable&&!(status.status==S::Success&&status.receipt&&
         status.receipt->state==PublicationState::Retryable))return status;
     if(cancel.load())return {S::Cancelled,{}};
-    return ReadPublication(transport.PutFile(*PublicationPath(request.requestId),bearer,request.archive,
+    return ReadPublication(transport.PutFile(*PublicationUploadPath(request),bearer,request.archive,
         archive,PublicationResponseLimit,cancel),request);
 }
 #endif

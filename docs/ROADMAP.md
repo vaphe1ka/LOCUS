@@ -30,7 +30,7 @@ Concrete regressions live in GitHub Issues; see [engineering status](REFACTORING
 ## 2. Online baseline (implemented, not fully accepted)
 
 The private native vertical slice includes Keycloak sign-in, PostgreSQL schema
-11, catalog, immutable package download, server-issued attempts, replay upload
+12, catalog, immutable package download, server-issued attempts, replay upload
 and C++ verification, editor publication, private score history, ranked revision
 leaderboards, public profile and global Ranking V1. Windows/WSL sign-in →
 download → HD play → verified 10.7 PP was confirmed once. It is not proof of
@@ -393,7 +393,12 @@ Native SET now automatically recovers the owner's queue, provides durable
 local pause/resume and same-UUID reconciliation, and retires only on terminal
 server receipts. Schema 11 permits up to three bounded upload reservations
 for the same digest, including a real interrupted-body integration test.
-Server base precondition and physical restart/retry acceptance remain pending.
+Schema 12 also freezes explicit create/update target identity and verifies
+it under the set lock. Success receipt and new pointers commit atomically.
+Physical W7.1/W7.2 acceptance and full CI remain pending.
+W7.3 implementation in progress: wrong-owner/stale-base rejection and
+idempotent exact request retries are implemented; independent competition
+identity and metadata-preserving score/board mapping remain pending.
 No W7 task is marked complete.
 Use the private stand and Windows acceptance guides as execution procedures,
 not separate roadmaps. For each completed task record in this section (or link
