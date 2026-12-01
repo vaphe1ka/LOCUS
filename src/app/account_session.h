@@ -81,6 +81,8 @@ public:
     virtual online::CatalogResult FetchCatalog(const Session&, std::string_view,const online::CatalogQuery&, const std::atomic_bool&) {
         return {online::FetchStatus::Unavailable,{}};
     }
+    virtual online::DownloadQueueSnapshot LoadMapDownload(const Session&) {return {};}
+    virtual bool DiscardMapDownload(const Session&,std::string_view) {return false;}
     virtual online::FetchStatus FetchMap(const Session&, std::string_view, const std::atomic_bool&,const online::MapProgress&) {
         return online::FetchStatus::Unavailable;
     }
@@ -104,6 +106,7 @@ struct MapFetchView {
     online::FetchStatus status = online::FetchStatus::Success;
     std::uint64_t revision = 0;
     online::MapTransferProgress progress;
+    bool pending=false,journalError=false;
 };
 
 // Immutable page snapshots are shared rather than copied every UI frame.
@@ -264,6 +267,8 @@ public:
     OnlineBrowserView BrowserSnapshot() const;
     OnlineDeliveryView DeliverySnapshot() const;
     bool BeginMapFetch(std::string_view revisionId);
+    bool RetryMapFetch(std::uint64_t revision);
+    bool DiscardMapFetch(std::uint64_t revision);
     void CancelMapFetch();
     MapFetchView MapFetchSnapshot() const;
     bool BeginCatalog(bool nextPage = false);
@@ -376,6 +381,7 @@ private:
         std::atomic_bool historyCancel{false};
         std::atomic_bool catalogCancel{false};
         std::atomic_bool mapCancel{false};
+        bool mapDiscard=false;
     } content_;
     // A prepared revision and issued attempt are one single-use lease.
     // Taken leases are owned by the application, never by the account worker.

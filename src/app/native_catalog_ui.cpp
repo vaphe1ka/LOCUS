@@ -281,6 +281,8 @@ void NativeCatalogUi::Details() {
                 std::to_string(p.received/1024)+" / "+std::to_string(p.total/1024)+" KiB)";
         else status="Resolving immutable revision...";
     }
+    else if(fetch_.journalError)status="Download queue unavailable / reopen account";
+    else if(fetch_.pending)status="Pending download "+fetch_.revisionId.substr(0,8)+" / "+Status(fetch_.status);
     else if(row&&row->revisionId==fetch_.revisionId&&fetch_.phase==Phase::Succeeded)status="Installed — verified archive";
     else if(row&&row->revisionId==fetch_.revisionId&&(fetch_.phase==Phase::Failed||fetch_.phase==Phase::Cancelled))status=Status(fetch_.status);
     else if(row&&!supported)status="Unsupported difficulty version";
@@ -302,8 +304,12 @@ void NativeCatalogUi::Details() {
     disable("online-first",!searchEditable_);
     disable("online-next",!allowed||!page_||page_->next.empty());
     disable("online-cancel-page",!catalogBusy);
-    disable("online-download",!allowed||!supported);
+    disable("online-download",!allowed||!supported||fetch_.pending||fetch_.journalError);
     disable("online-cancel-map",!mapBusy);
+    disable("online-download-retry",!allowed||!fetch_.pending||fetch_.journalError);
+    disable("online-download-discard",!allowed||!fetch_.pending||fetch_.journalError);
+    if(auto* actions=document_->GetElementById("online-download-recovery"))
+        actions->SetProperty("display",fetch_.pending&&!mapBusy?"flex":"none");
     if(auto* rows=document_->GetElementById("online-rows"))
         for(int i=0;i<rows->GetNumChildren();++i)if(auto* e=rows->GetChild(i)){
             e->SetClass("selected",e->GetAttribute<Rml::String>("data-revision","")==selected_);
@@ -688,6 +694,11 @@ void NativeCatalogUi::Click(Rml::Element* target) {
                 searchSort_==online::CatalogSort::StarsAscending?online::CatalogSort::StarsDescending:online::CatalogSort::Identity;
             Search();
         }
+        return;
+    }
+    if(action=="online-download-retry"||action=="online-download-discard"){
+        pending_.action=action=="online-download-retry"?CatalogAction::RetryDownload:CatalogAction::DiscardDownload;
+        pending_.downloadRevision=fetch_.revision;
         return;
     }
     if(action=="online-view-set"){

@@ -39,6 +39,8 @@ void OnlineScreenController::Apply(account::SessionManager& session,const Catalo
         case CatalogAction::RankingCancel: session.CancelRanking(); break;
         case CatalogAction::Download:
             session.BeginCatalogMapFetch(command.revisionId,command.pageRevision); break;
+        case CatalogAction::RetryDownload: session.RetryMapFetch(command.downloadRevision);break;
+        case CatalogAction::DiscardDownload: session.DiscardMapFetch(command.downloadRevision);break;
         case CatalogAction::CancelMap: session.CancelMapFetch(); break;
         case CatalogAction::Play:
             ClearPlaybackError();

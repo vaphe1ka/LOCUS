@@ -225,7 +225,12 @@ void SessionManager::Run() {
             // across credential-store operations. Sign-out can still win.
             lock.unlock();
             bool remembered = false;
+            online::DownloadQueueSnapshot downloads;
             try { remembered = backend_->Remember(*result.session); } catch (...) {}
+            if(remembered&&!refreshing){
+                try {downloads=backend_->LoadMapDownload(*result.session);}
+                catch(...){downloads.readable=false;}
+            }
             lock.lock();
             Discard(session);
             session = std::move(result.session);
@@ -233,7 +238,18 @@ void SessionManager::Run() {
             if (!desired_) continue;
             if (remembered) {
                 Publish(SessionPhase::SignedIn, session->player);
-                if(!refreshing){replay_.queueAfter=Clock::now();replay_.queueCursor.clear();}
+                if(!refreshing){
+                    replay_.queueAfter=Clock::now();replay_.queueCursor.clear();
+                    auto& map=content_.mapFetch;
+                    if(downloads.pending){
+                        const auto& r=downloads.pending->revision;
+                        map={MapFetchPhase::Cancelled,r.revisionId,session->player.id,online::FetchStatus::Cancelled,
+                            map.revision+1,{online::TransferPhase::Resolving,0,r.archive.bytes},true,false};
+                    }else if(!downloads.readable){
+                        map={MapFetchPhase::Failed,{},session->player.id,online::FetchStatus::LocalFailure,
+                            map.revision+1,{},false,true};
+                    }
+                }
                 continue;
             }
             result.session.reset();

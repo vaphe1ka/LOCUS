@@ -184,6 +184,16 @@ public:
         if(cancel.load())return {online::FetchStatus::Cancelled,{}};
         return result;
     }
+    online::DownloadQueueSnapshot LoadMapDownload(const Session& current) override {
+        if(!leased_)return {false,{}};
+        const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);
+        return root?online::LoadPendingDownload(*root,current.player.id):online::DownloadQueueSnapshot{false,{}};
+    }
+    bool DiscardMapDownload(const Session& current,std::string_view id) override {
+        if(!leased_)return false;
+        const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);
+        return root&&online::DiscardPendingDownload(*root,current.player.id,id);
+    }
     online::FetchStatus FetchMap(const Session& current,std::string_view id,
                                  const std::atomic_bool& cancel,const online::MapProgress& progress) override {
         return Map(current,id,cancel,false,progress).status;
@@ -314,7 +324,7 @@ private:
             const std::string& bearer_;
         } source(*api_,current.tokens.access);
         if(prepare)return online::PrepareRevision(source,*root,id,cancel);
-        return {online::FetchRevision(source,*root,id,cancel,progress),{}};
+        return {online::FetchRevision(source,*root,id,cancel,progress,current.player.id),{}};
     }
 public:
     bool Revoke(const Session& current, const std::atomic_bool& cancel) override {

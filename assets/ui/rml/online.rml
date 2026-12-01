@@ -45,6 +45,10 @@
       <button id="online-play" data-action="online-play" class="primary" disabled="disabled"><span id="online-play-label" class="button-label">PLAY</span></button>
       <button id="online-cancel-launch" data-action="online-cancel-launch" class="quiet" disabled="disabled"><span class="button-label">CANCEL</span></button>
     </div>
+    <div id="online-download-recovery">
+      <button id="online-download-retry" data-action="online-download-retry" class="secondary" disabled="disabled"><span class="button-label">RETRY DOWNLOAD</span></button>
+      <button id="online-download-discard" data-action="online-download-discard" class="quiet" disabled="disabled"><span class="button-label">DISCARD REQUEST</span></button>
+    </div>
     <div id="online-install-actions">
       <button id="online-download" data-action="online-download" class="primary" disabled="disabled"><span class="button-label">DOWNLOAD</span></button>
       <button id="online-cancel-map" data-action="online-cancel-map" class="quiet" disabled="disabled"><span class="button-label">CANCEL</span></button>

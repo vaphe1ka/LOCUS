@@ -49,6 +49,7 @@ void SessionManager::CancelContentLocked() noexcept {
 void SessionManager::ClearContentLocked() {
     CancelContentLocked();
     content_.mapFetch={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,content_.mapFetch.revision+1};
+    content_.mapDiscard=false;
     content_.catalog={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},content_.catalog.revision+1};
     content_.history={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},content_.history.revision+1};
     content_.leaderboard={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},content_.leaderboard.revision+1};
@@ -66,15 +67,37 @@ bool SessionManager::BeginMapFetch(std::string_view id) {
 }
 bool SessionManager::QueueMapLocked(std::string_view id) {
     if (!online::PackagePath(id) || !CanBeginUserOperationLocked()) return false;
+    auto& map=content_.mapFetch;
+    if(map.journalError||(map.pending&&map.revisionId!=id))return false;
+    const bool pending=map.pending;
+    content_.mapDiscard=false;
     content_.mapCancel.store(false);
-    content_.mapFetch={MapFetchPhase::Queued,std::string(id),view_.player->id,
-        online::FetchStatus::Success,content_.mapFetch.revision+1};
+    map={MapFetchPhase::Queued,std::string(id),view_.player->id,
+        online::FetchStatus::Success,map.revision+1,{},pending,false};
+    wake_.notify_one();
+    return true;
+}
+bool SessionManager::RetryMapFetch(std::uint64_t revision) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto& map=content_.mapFetch;
+    if(map.revision!=revision||!map.pending||!view_.player||map.playerId!=view_.player->id)return false;
+    return QueueMapLocked(map.revisionId);
+}
+bool SessionManager::DiscardMapFetch(std::uint64_t revision) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto& map=content_.mapFetch;
+    if(!CanBeginUserOperationLocked()||!map.pending||map.revision!=revision||
+        map.playerId!=view_.player->id)return false;
+    content_.mapDiscard=true;
+    content_.mapCancel.store(false);
+    map.phase=MapFetchPhase::Queued;++map.revision;
     wake_.notify_one();
     return true;
 }
 void SessionManager::CancelMapFetch() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (content_.mapFetch.phase!=MapFetchPhase::Queued && content_.mapFetch.phase!=MapFetchPhase::Running) return;
+    if(content_.mapDiscard)return; // a confirmed discard is a local atomic operation
     content_.mapCancel.store(true);
     if (content_.mapFetch.phase==MapFetchPhase::Queued) {
         content_.mapFetch.phase=MapFetchPhase::Cancelled;
@@ -496,6 +519,7 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
     if (content_.mapFetch.phase==MapFetchPhase::Queued) {
         const auto id=content_.mapFetch.revisionId;
         const auto owner=content_.mapFetch.playerId;
+        const bool discard=content_.mapDiscard;
         content_.mapFetch.phase=MapFetchPhase::Running;
         ++content_.mapFetch.revision;
         lock.unlock();
@@ -510,11 +534,26 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
             view.progress=value;
             ++view.revision;
         };
-        try { status=backend_->FetchMap(session,id,content_.mapCancel,progress); } catch (...) {}
+        try {
+            if(discard)status=backend_->DiscardMapDownload(session,id)?online::FetchStatus::Success:online::FetchStatus::LocalFailure;
+            else status=backend_->FetchMap(session,id,content_.mapCancel,progress);
+        } catch (...) {}
+        online::DownloadQueueSnapshot downloads;
+        try {downloads=backend_->LoadMapDownload(session);}
+        catch(...){downloads.readable=false;}
         lock.lock();
         if (shutdown_ || !desired_ || content_.mapFetch.phase!=MapFetchPhase::Running ||
             content_.mapFetch.playerId!=owner || content_.mapFetch.revisionId!=id) return;
-        if (content_.mapCancel.load()) status=online::FetchStatus::Cancelled;
+        content_.mapDiscard=false;
+        if (content_.mapCancel.load()&&!discard) status=online::FetchStatus::Cancelled;
+        auto& map=content_.mapFetch;
+        map.pending=downloads.pending.has_value();
+        map.journalError=!downloads.readable;
+        if(downloads.pending)map.revisionId=downloads.pending->revision.revisionId;
+        if(discard&&status==online::FetchStatus::Success&&!map.pending&&!map.journalError){
+            map={MapFetchPhase::Idle,{},owner,online::FetchStatus::Success,map.revision+1};
+            return;
+        }
         content_.mapFetch.status=status;
         content_.mapFetch.phase=status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
             status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
