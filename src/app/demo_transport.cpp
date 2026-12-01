@@ -72,8 +72,12 @@ bool DemoTransport::StartAtAudioSeconds(double audioSeconds,
     finished_ = false;
     startPositionSeconds_ = audioSeconds;
     PlayMusicStream(music_);
+    PauseMusicStream(music_);
     if (audioSeconds > 0.0)
         SeekMusicStream(music_, static_cast<float>(audioSeconds));
+    UpdateMusicStream(music_);
+    ResumeMusicStream(music_);
+    refill_.Start();
     clock_.Start(monotonicSeconds);
     playing_ = true;
     std::cout << "DEMO_AUDIO_PLAY\n";
@@ -82,6 +86,7 @@ bool DemoTransport::StartAtAudioSeconds(double audioSeconds,
 
 void DemoTransport::Pause(double monotonicSeconds) {
     if (!playing_ || paused_) return;
+    refill_.Suspend();
     PauseMusicStream(music_);
     clock_.Pause(monotonicSeconds);
     paused_ = true;
@@ -91,12 +96,14 @@ void DemoTransport::Pause(double monotonicSeconds) {
 void DemoTransport::Resume(double monotonicSeconds) {
     if (!playing_ || !paused_) return;
     ResumeMusicStream(music_);
+    refill_.Start();
     clock_.Resume(monotonicSeconds);
     paused_ = false;
     std::cout << "DEMO_AUDIO_RESUME\n";
 }
 
 void DemoTransport::Stop() {
+    refill_.Suspend();
     if (musicLoaded_ && playing_) {
         StopMusicStream(music_);
     }
@@ -110,7 +117,7 @@ void DemoTransport::Update(double monotonicSeconds) {
     if (!playing_ || paused_) {
         return;
     }
-    UpdateMusicStream(music_);
+    if (!refill_.Running()) UpdateMusicStream(music_);
     if (SongSeconds(monotonicSeconds) >= durationSeconds_) {
         Stop();
         finished_ = true;
@@ -120,6 +127,7 @@ void DemoTransport::Update(double monotonicSeconds) {
 
 void DemoTransport::Shutdown() {
     Stop();
+    refill_.Shutdown();
     if (musicLoaded_) {
         UnloadMusicStream(music_);
         musicLoaded_ = false;

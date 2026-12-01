@@ -2,6 +2,7 @@
 
 #include "core/route.h"
 #include "core/song_clock.h"
+#include "app/audio_refill_worker.h"
 
 #include "raylib.h"
 
@@ -53,6 +54,7 @@ private:
     bool playing_ = false;
     bool paused_ = false;
     bool finished_ = false;
+    AudioRefillWorker refill_{[this]{UpdateMusicStream(music_);}};
 };
 
 } // namespace locus::app

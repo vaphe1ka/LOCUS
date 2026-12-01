@@ -1,6 +1,7 @@
 #include "app/local_music.h"
 #include "raylib.h"
 #include "app/pitch_preserving_stream.h"
+#include "app/audio_refill_worker.h"
 
 #include "core/music_file.h"
 #include "app/local_file_io.h"
@@ -19,10 +20,14 @@ namespace locus::app {
 namespace {
 class RaylibOutputStream final : public MusicOutputStream {
 public:
-    explicit RaylibOutputStream(Music music) : music_(music) {
+    explicit RaylibOutputStream(Music music)
+        :music_(music),refill_([this]{UpdateMusicStream(music_);}) {
         music_.looping = false;
     }
-    ~RaylibOutputStream() override { UnloadMusicStream(music_); }
+    ~RaylibOutputStream() override {
+        refill_.Shutdown();
+        UnloadMusicStream(music_);
+    }
     double DurationSeconds() const override {
         return static_cast<double>(GetMusicTimeLength(music_));
     }
@@ -32,14 +37,40 @@ public:
     bool Playing() const override { return IsMusicStreamPlaying(music_); }
     void SetVolume(float v) override { SetMusicVolume(music_, v); }
     void SetPitch(float p) override { SetMusicPitch(music_, p); }
-    void Play() override { PlayMusicStream(music_); }
-    void Seek(float at) override { SeekMusicStream(music_, at); }
-    void Pause() override { PauseMusicStream(music_); }
-    void Resume() override { ResumeMusicStream(music_); }
-    void Stop() override { StopMusicStream(music_); }
-    void Update() override { UpdateMusicStream(music_); }
+    void Play() override { StartAt(0.0f); }
+    void StartAt(float at) override {
+        refill_.Suspend();
+        PlayMusicStream(music_);
+        PauseMusicStream(music_);
+        if (at>0.0f) SeekMusicStream(music_,at);
+        UpdateMusicStream(music_);
+        ResumeMusicStream(music_);
+        refill_.Start();
+    }
+    void Seek(float at) override {
+        const bool wasRunning=refill_.Running();
+        refill_.Suspend();
+        SeekMusicStream(music_,at);
+        if (wasRunning) refill_.Start();
+    }
+    void Pause() override {
+        refill_.Suspend();
+        PauseMusicStream(music_);
+    }
+    void Resume() override {
+        ResumeMusicStream(music_);
+        refill_.Start();
+    }
+    void Stop() override {
+        refill_.Suspend();
+        StopMusicStream(music_);
+    }
+    void Update() override {
+        if (!refill_.Running()) UpdateMusicStream(music_);
+    }
 private:
     Music music_{};
+    AudioRefillWorker refill_;
 };
 class RaylibOutputBackend final : public MusicOutputBackend {
 public:
@@ -214,9 +245,7 @@ void LocalMusic::StartAt(double monotonicSeconds, double audioSeconds) {
         // A decode failure in the optional DSP path falls back to audio,
         // rather than silently dropping preview sound.
         stream_->SetPitch(static_cast<float>(speed_));
-        stream_->Play();
-        if (audioSeconds > 0.0)
-            stream_->Seek(static_cast<float>(audioSeconds));
+        stream_->StartAt(static_cast<float>(audioSeconds));
     }
     clock_.Start(monotonicSeconds);
     playing_ = true;

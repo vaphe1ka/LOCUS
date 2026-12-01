@@ -25,6 +25,12 @@ public:
     virtual void SetPitch(float) = 0;
     virtual void Play() = 0;
     virtual void Seek(float) = 0;
+    // The production backend primes after play/seek as one serialized
+    // operation; injected backends retain their simple Play/Seek contract.
+    virtual void StartAt(float seconds) {
+        Play();
+        if (seconds>0.0f) Seek(seconds);
+    }
     virtual void Pause() = 0;
     virtual void Resume() = 0;
     virtual void Stop() = 0;

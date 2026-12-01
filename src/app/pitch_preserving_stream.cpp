@@ -141,31 +141,45 @@ bool PitchPreservingStream::StartAt(double songSeconds, double tempo,
         return false;
     flushed_ = false;
     SetVolume(volume);
-    Prime();
+    // raylib PlayAudioStream resets BOTH processed flags and its cursor.
+    // Priming before Play silently discarded the first two source blocks.
     PlayAudioStream(stream_);
-    playing_ = true;
+    PauseAudioStream(stream_);
+    Prime();
+    ResumeAudioStream(stream_);
+    playing_=true;
+    refill_.Start();
     return true;
 }
 void PitchPreservingStream::Pause() {
-    if (playing_) PauseAudioStream(stream_);
+    if (playing_) {
+        refill_.Suspend();
+        PauseAudioStream(stream_);
+    }
 }
 void PitchPreservingStream::Resume() {
-    if (playing_) ResumeAudioStream(stream_);
+    if (playing_) {
+        ResumeAudioStream(stream_);
+        refill_.Start();
+    }
 }
 void PitchPreservingStream::Stop() {
+    refill_.Suspend();
     if (ready_ && playing_) StopAudioStream(stream_);
     playing_ = false;
 }
 void PitchPreservingStream::Update() {
     if (!playing_) return;
-    // No decoding/allocations on the hardware callback thread.
-    Prime();
+    // Normal playback is serviced independently of the render frame.
+    // Only an unavailable/failed refill worker uses the old frame path.
+    if (!refill_.Running()) Prime();
 }
 void PitchPreservingStream::SetVolume(float volume) {
     if (ready_) SetAudioStreamVolume(stream_, volume);
 }
 void PitchPreservingStream::Close() noexcept {
     Stop();
+    refill_.Shutdown();
     if (ready_) {
         UnloadAudioStream(stream_);
         ready_ = false;

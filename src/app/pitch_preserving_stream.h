@@ -2,6 +2,7 @@
 
 #include "raylib.h"
 #include "app/prepared_pitch_audio.h"
+#include "app/audio_refill_worker.h"
 #include <soundtouch/SoundTouch.h>
 
 #include <cstddef>
@@ -57,5 +58,6 @@ private:
     bool flushed_ = false;
     bool ready_ = false;
     bool playing_ = false;
+    AudioRefillWorker refill_{[this]{Prime();}};
 };
 } // namespace locus::app
