@@ -576,6 +576,34 @@ int main() {
             "async rename round trip preserves chart identity");
     }
 
+    // Opening another difficulty does not destroy the live editor until
+    // the owner accepts the prepared payload. Cancellation retains it.
+    {
+        const auto awaitOpen=[&] {
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+            while (files.Loading() && std::chrono::steady_clock::now()<deadline) {
+                files.PollOpen();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return !files.Loading();
+        };
+        editor.SetTitle("Retained draft");
+        const auto sourceRevision=song.SourceRevision();
+        ok &= Check(files.RequestOpenFromLibrary(installedHard.wstring(),app::EditorTab::Route,error) &&
+            files.Loading() && editor.Dirty() && chartPath==installedEasy.wstring(),
+            "open worker does not replace current draft before adoption");
+        files.CancelOpen();
+        ok &= Check(awaitOpen() && editor.Dirty() && editor.Data().title=="Retained draft" &&
+            chartPath==installedEasy.wstring() && song.SourceRevision()==sourceRevision,
+            "cancelled open preserves live editor and decoder");
+        editor.SetTitle("Easy");
+        ok &= Check(files.Save(false,now),"restore original focused draft");
+        ok &= Check(files.RequestOpenFromLibrary(installedEasy.wstring(),app::EditorTab::Set,error) &&
+            awaitOpen() && chartPath==installedEasy.wstring() && !editor.Dirty() &&
+            song.SourceRevision()!=sourceRevision,
+            "prepared document and decoder commit together");
+    }
+
     // A saved difficulty may have a new filename while the library still
     // holds its old index. Saving it must first rescan, not create a copy.
     {

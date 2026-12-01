@@ -446,6 +446,7 @@ int main(int argc, char** argv) try {
         }
         settingsRuntime.PollAudioOutput();
         editorFiles.PollSave();
+        editorFiles.PollOpen();
         if (editorSet.PollImport()) libraryRefresh.Request(library,menuStatus);
         if(state.screen==Screen::Editor||editorPublication.Active())editorPublication.Tick(onlineAccount.get());
         if(state.screen==Screen::Editor)editorSet.SetPublicationPresentation(editorPublication.Status(),editorPublication.Button(),editorPublication.Enabled());
@@ -466,7 +467,7 @@ int main(int argc, char** argv) try {
         // Publish the worker result only from the main thread. Any import or
         // editor Save that advanced the catalog revision while scanning
         // invalidates the worker snapshot and queues a fresh scan.
-        if (!editorSet.ImportBusy() && !editorFiles.Saving() && libraryRefresh.Ready()) {
+        if (!editorSet.ImportBusy() && !editorFiles.Busy() && libraryRefresh.Ready()) {
             // Capture the current selection only at the completed scan
             // boundary, not on every frame while a worker is still running.
             const auto bookmark = locus::app::CaptureLibrarySelection(
@@ -1008,7 +1009,9 @@ int main(int argc, char** argv) try {
                 const auto action = locus::app::ChooseEditorEntry(
                     previousScreen, state.screen, playCameFromEditor,
                     customChart, !playedChartPath.empty());
-                if (editorFiles.AnyDirty()) {
+                if (editorFiles.Loading()) {
+                    // Library EDIT already owns the pending replacement.
+                } else if (editorFiles.AnyDirty()) {
                     // A TEST launch may be followed by another PLAY or a
                     // library visit. Even an entry classified KeepLoaded
                     // must restore the ORIGINAL audio before resuming edits.

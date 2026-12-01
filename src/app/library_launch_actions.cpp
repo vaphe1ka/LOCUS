@@ -43,8 +43,8 @@ bool LaunchLibrarySelection(const LibraryLaunchContext& ctx,
                 ctx.app.screen = Screen::Editor;
                 return false;
             }
-            if (ctx.editorFiles.OpenFromLibrary(intent.chart.wstring(),
-                                                ctx.error))
+            if (ctx.editorFiles.RequestOpenFromLibrary(intent.chart.wstring(),
+                    EditorTab::Set,ctx.error))
                 ctx.app.screen = Screen::Editor;
             else
                 ctx.ui.notice = "EDIT FAILED: " + ctx.error;

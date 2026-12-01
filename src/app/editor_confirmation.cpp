@@ -9,15 +9,18 @@ EditorPromptOwner EditorNavigation::Owner() const noexcept {
         discard_.Pending());
 }
 bool EditorNavigation::HasPrompt() const noexcept {
-    return files_.Saving() || Owner()!=EditorPromptOwner::None;
+    return files_.Busy() || Owner()!=EditorPromptOwner::None;
 }
 ConfirmationView EditorNavigation::View() const {
-    if (files_.Saving()) {
+    if (files_.Busy()) {
         ConfirmationView view;
         view.visible=true;
-        view.canApprove=view.canCancel=false;
-        view.heading="SAVING CHART";
-        view.message="Writing the chart and refreshing its library index.";
+        view.canApprove=false;
+        view.canCancel=files_.Loading();
+        view.heading=files_.Saving()?"SAVING CHART":"OPENING EDITOR DOCUMENT";
+        view.message=files_.Saving()?"Writing the chart and refreshing its library index.":
+            "Reading the chart and audio. Your previous document is unchanged.";
+        view.cancelLabel="Cancel";
         return view;
     }
     return EditorConfirmationView(sets_.Pending(),discard_.Pending(),
@@ -27,7 +30,12 @@ ConfirmationView EditorNavigation::View() const {
 void EditorNavigation::Handle(FrameInput& input,ConfirmationChoice choice) {
     // A committed write cannot be cancelled. Keep the editor alive and
     // responsive while excluding concurrent workspace mutations/navigation.
-    if (files_.Saving()) { input=FrameInput{}; return; }
+    if (files_.Busy()) {
+        if (files_.Loading() && (choice==ConfirmationChoice::Cancel || input.closeRequested))
+            files_.CancelOpen();
+        input=FrameInput{};
+        return;
+    }
     const auto owner=Owner();
     GuardEditorNavigation(input,ui_,owner==EditorPromptOwner::None);
     if (input.closeRequested) {
@@ -83,7 +91,7 @@ void EditorNavigation::SaveForQuit(FrameInput& input,bool blockedByUncommittedEd
     // Save and quit may never discard an unrelated skin or native edit buffer.
     input.quitConfirmed=false;
     input.quitCanceled=false;
-    if (files_.Saving() || blockedByUncommittedEdit || !files_.AnyDirty()) return;
+    if (files_.Busy() || blockedByUncommittedEdit || !files_.AnyDirty()) return;
     double now=clock_();
     input.quitConfirmed=files_.SaveAll(now);
 }

@@ -58,75 +58,138 @@ void EditorFileActions::NewDraft() {
     context_.status = "SONG SETUP - ATTACH AUDIO TO BEGIN";
 }
 
-bool EditorFileActions::OpenFromLibrary(const std::wstring& chartFile,
-                                        std::string& error) {
-    int songIndex = -1, difficultyIndex = -1;
-    core::LoadedChart canonical;
-    std::wstring indexedAudio;
-    std::uint64_t fingerprint=0;
-    if (context_.library.FindChart(std::filesystem::path(chartFile),
-                                   songIndex, difficultyIndex)) {
-        const auto& selected = context_.library.Songs()[
-            static_cast<std::size_t>(songIndex)].charts[
-            static_cast<std::size_t>(difficultyIndex)];
-        if (!selected.CopyPayload(canonical,error)) return false;
-        fingerprint=selected.indexedContentFingerprint;
-        indexedAudio = selected.audioFile.wstring();
+EditorFileActions::OpenRequest EditorFileActions::CaptureOpen(const std::wstring& file,EditorTab tab) const {
+    OpenRequest request;
+    request.file=file;
+    request.tab=tab;
+    request.catalogRevision=context_.library.Revision();
+    request.diskEpoch=context_.library.DiskMutationEpoch();
+    int song=-1,chart=-1;
+    if (context_.library.FindChart(std::filesystem::path(file),song,chart))
+        request.indexed=context_.library.Songs()[static_cast<std::size_t>(song)]
+            .charts[static_cast<std::size_t>(chart)];
+    return request;
+}
+
+EditorFileActions::OpenOutcome EditorFileActions::ReadOpen(OpenRequest request,const std::atomic_bool* stop) {
+    OpenOutcome out;
+    out.request=std::move(request);
+    if (stop && stop->load(std::memory_order_relaxed)) return out;
+    if (out.request.indexed) {
+        const auto& indexed=*out.request.indexed;
+        if (!indexed.CopyPayload(out.chart,out.error)) return out;
+        out.fingerprint=indexed.indexedContentFingerprint;
+        out.audio=indexed.audioFile.wstring();
+    } else if (!OpenChartWithAudioPath(out.request.file,out.chart,out.audio,
+                                      out.error,nullptr,&out.fingerprint)) return out;
+    if (stop && stop->load(std::memory_order_relaxed)) return out;
+    out.source=ReadEncodedMusic(out.audio,out.error,stop);
+    return out;
+}
+
+bool EditorFileActions::AdoptOpen(OpenOutcome out,std::string& error) {
+    if (!out.source) {
+        error=out.error.empty()?"Cannot prepare editor audio.":std::move(out.error);
+        return false;
     }
-    // One commit point: failed audio or Song Set timing cannot erase a draft.
+    LocalMusic replacement(context_.music.Backend());
+    replacement.SetVolume(context_.music.Volume());
+    replacement.SetSpeed(context_.music.Speed(),0.0);
+    if (!replacement.LoadPrepared(out.audio,std::move(out.source))) {
+        error=replacement.Error();
+        return false;
+    }
+    const double duration=replacement.DurationSeconds();
+    if (!core::PrepareChartForSong(out.chart,duration,error)) return false;
+    core::ChartEditor prepared;
+    prepared.Load(out.chart);
+    if (!prepared.SetSongDuration(duration)) {
+        error="Chart timeline is incompatible with its audio.";
+        return false;
+    }
+    // Only the owner thread publishes the new editor and audio together.
     context_.preview.Stop();
-    const bool loaded = !indexedAudio.empty()
-        ? LoadDraftFromPayload(chartFile,std::move(canonical),indexedAudio,
-              context_.editor,context_.music,context_.chartPath,context_.audioPath,error)
-        : LoadDraftFromDisk(chartFile,context_.editor,context_.music,
-              context_.chartPath,context_.audioPath,error,&fingerprint);
-    if (!loaded) return false;
-    documentFingerprint_=fingerprint;
+    context_.music.SwapWith(replacement);
+    context_.editor=std::move(prepared);
+    context_.chartPath=std::move(out.request.file);
+    context_.audioPath=out.audio;
+    context_.loadedAudioPath=std::move(out.audio);
+    documentFingerprint_=out.fingerprint;
     DiscardParked();
-    if (!newDifficultySet_.empty()) MarkWorkspaceViewChanged();
     newDifficultySet_.clear();
-    context_.loadedAudioPath = context_.audioPath;
+    MarkWorkspaceViewChanged();
     ResetDocumentUi(context_.ui);
-    context_.previewStartBeat = context_.editor.SelectedBeat();
-    context_.status = "LIBRARY CHART READY - EDIT AND CTRL+S";
+    context_.previewStartBeat=context_.editor.SelectedBeat();
+    context_.ui.tab=out.request.tab;
+    context_.status="CHART LOADED - EDIT AND CTRL+S";
+    error.clear();
     return true;
 }
 
-void EditorFileActions::Open(double& now, std::string& error) {
+bool EditorFileActions::OpenFromLibrary(const std::wstring& file,std::string& error) {
+    if (Busy()) { error="Editor file operation in progress."; return false; }
+    return AdoptOpen(ReadOpen(CaptureOpen(file,EditorTab::Set)),error);
+}
+
+void EditorFileActions::Open(double& now,std::string& error) {
+    if (Busy()) return;
     context_.preview.Stop();
-    const auto picked = pickers_.chooseChart();
-    now = pickers_.now();
+    const auto picked=pickers_.chooseChart();
+    now=pickers_.now();
     if (picked.path.empty()) {
-        if (!picked.canceled)
-            context_.status = "OPEN FAILED: " + picked.error;
+        if (!picked.canceled) context_.status="OPEN FAILED: "+picked.error;
         return;
     }
-    int librarySong = -1, libraryChart = -1;
-    if (context_.library.FindChart(std::filesystem::path(picked.path),
-                                   librarySong, libraryChart)) {
-        if (!OpenFromLibrary(picked.path, error)) {
-            context_.status = "OPEN FAILED: " + error;
+    if (!OpenFromLibrary(picked.path,error)) context_.status="OPEN FAILED: "+error;
+}
+
+bool EditorFileActions::RequestOpenFromLibrary(const std::wstring& file,EditorTab tab,std::string& error) {
+    if (Busy()) { error="Editor file operation in progress."; return false; }
+    try {
+        auto request=CaptureOpen(file,tab);
+        auto stop=std::make_shared<std::atomic_bool>(false);
+        openJob_=std::async(std::launch::async,[request=std::move(request),stop]() mutable {
+            return ReadOpen(std::move(request),stop.get());
+        });
+        openCancel_=std::move(stop);
+        context_.status="PREPARING EDITOR AUDIO...";
+        error.clear();
+        return true;
+    } catch (const std::exception& e) { error=e.what(); return false; }
+}
+
+void EditorFileActions::RequestOpen(double& now,std::string& error) {
+    if (Busy()) return;
+    context_.preview.Stop();
+    const auto picked=pickers_.chooseChart();
+    now=pickers_.now();
+    if (picked.path.empty()) {
+        if (!picked.canceled) context_.status="OPEN FAILED: "+picked.error;
+        return;
+    }
+    if (!RequestOpenFromLibrary(picked.path,EditorTab::Set,error))
+        context_.status="OPEN FAILED: "+error;
+}
+
+void EditorFileActions::CancelOpen() noexcept {
+    if (openCancel_) openCancel_->store(true,std::memory_order_relaxed);
+}
+
+void EditorFileActions::PollOpen() {
+    if (!Loading() || openJob_.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
+    const bool cancelled=openCancel_ && openCancel_->load(std::memory_order_relaxed);
+    openCancel_.reset();
+    try {
+        auto out=openJob_.get();
+        if (cancelled || out.request.catalogRevision!=context_.library.Revision() ||
+            out.request.diskEpoch!=context_.library.DiskMutationEpoch()) {
+            context_.status="OPEN CANCELLED - PREVIOUS DOCUMENT RETAINED";
             return;
         }
-        context_.ui.tab = EditorTab::Set;
-        return;
-    }
-    std::uint64_t fingerprint=0;
-    if (!LoadDraftFromDisk(
-            picked.path, context_.editor, context_.music,
-            context_.chartPath, context_.audioPath, error,&fingerprint)) {
-        context_.status = "OPEN FAILED: " + error;
-        return;
-    }
-    documentFingerprint_=fingerprint;
-    DiscardParked();
-    if (!newDifficultySet_.empty()) MarkWorkspaceViewChanged();
-    newDifficultySet_.clear();
-    ResetDocumentUi(context_.ui);
-    context_.previewStartBeat = 0;
-    context_.loadedAudioPath = context_.audioPath;
-    context_.ui.tab = EditorTab::Set;
-    context_.status = "CHART LOADED - SONG SETUP";
+        std::string error;
+        if (!AdoptOpen(std::move(out),error)) context_.status="OPEN FAILED: "+error;
+    } catch (const std::exception& e) { context_.status=std::string("OPEN FAILED: ")+e.what(); }
+    catch (...) { context_.status="OPEN FAILED: UNEXPECTED WORKER FAILURE"; }
 }
 
 void EditorFileActions::AttachAudio(double& now) {
@@ -243,7 +306,7 @@ std::filesystem::path EditorFileActions::ActiveSetFolder() const {
 }
 
 std::optional<EditorFileActions::SaveRequest> EditorFileActions::CaptureSave(bool saveAs,double now) {
-    if (Saving()) return {};
+    if (Busy()) return {};
     if (context_.audioPath!=context_.loadedAudioPath) {
         context_.status="SAVE FAILED: REOPEN THIS CHART TO RESTORE ITS AUDIO";
         return {};
@@ -446,7 +509,7 @@ bool EditorFileActions::Save(bool saveAs,double& now) {
 }
 
 bool EditorFileActions::RequestSave(bool saveAs,double now) {
-    if (Saving()) return false;
+    if (Busy()) return false;
     try {
         auto request=CaptureSave(saveAs,now);
         if (!request) return false;

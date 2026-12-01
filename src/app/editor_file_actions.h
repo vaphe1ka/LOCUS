@@ -16,6 +16,7 @@ namespace locus::core { class ChartEditor; }
 namespace locus::app {
 struct EditorUiState;
 class LocalMusic;
+struct EncodedMusicSource;
 class ChartPlayback;
 class SongLibrary;
 struct SongSelectUi;
@@ -54,6 +55,12 @@ public:
     void NewDraft();
     void Open(double& now, std::string& error);
     void AttachAudio(double& now);
+    void RequestOpen(double& now,std::string& error);
+    bool RequestOpenFromLibrary(const std::wstring& chartFile,EditorTab tab,std::string& error);
+    bool Loading() const noexcept { return openJob_.valid(); }
+    bool Busy() const noexcept { return Saving() || Loading(); }
+    void CancelOpen() noexcept;
+    void PollOpen();
     bool Save(bool saveAs, double& now);
     // Ordinary save commands stage the same disk transaction on a worker.
     // The workspace remains exclusively owned by the UI thread.
@@ -97,6 +104,25 @@ public:
                                   std::string& error);
 
 private:
+    struct OpenRequest {
+        std::wstring file;
+        std::optional<LibraryChart> indexed;
+        std::uint64_t catalogRevision=0,diskEpoch=0;
+        EditorTab tab=EditorTab::Set;
+    };
+    struct OpenOutcome {
+        OpenRequest request;
+        core::LoadedChart chart;
+        std::uint64_t fingerprint=0;
+        std::wstring audio;
+        std::shared_ptr<const EncodedMusicSource> source;
+        std::string error;
+    };
+    OpenRequest CaptureOpen(const std::wstring& file,EditorTab tab) const;
+    static OpenOutcome ReadOpen(OpenRequest request,const std::atomic_bool* stop=nullptr);
+    bool AdoptOpen(OpenOutcome outcome,std::string& error);
+    std::future<OpenOutcome> openJob_;
+    std::shared_ptr<std::atomic_bool> openCancel_;
     struct SaveRequest {
         core::LoadedChart chart;
         std::filesystem::path current,sourceAudio,targetSet;
