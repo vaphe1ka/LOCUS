@@ -79,6 +79,7 @@ void LocalMusic::SwapWith(LocalMusic& other) noexcept {
     swap(error_, other.error_);
     swap(durationSeconds_, other.durationSeconds_);
     swap(startPositionSeconds_, other.startPositionSeconds_);
+    swap(pausedPositionSeconds_, other.pausedPositionSeconds_);
     swap(speed_, other.speed_);
     swap(rateMode_,other.rateMode_);
     swap(volume_, other.volume_);
@@ -225,6 +226,9 @@ void LocalMusic::StartAt(double monotonicSeconds, double audioSeconds) {
 
 void LocalMusic::Pause(double monotonicSeconds) {
     if (!playing_ || paused_) return;
+    // Freeze the authoritative cursor before pausing the driver; its
+    // reported position can change while queued output drains or resets.
+    pausedPositionSeconds_=SongSeconds(monotonicSeconds);
     if (activeStretch_) stretch_->Pause();
     else stream_->Pause();
     clock_.Pause(monotonicSeconds);
@@ -235,7 +239,10 @@ void LocalMusic::Resume(double monotonicSeconds) {
     if (!playing_ || !paused_) return;
     if (activeStretch_) stretch_->Resume();
     else stream_->Resume();
-    clock_.Resume(monotonicSeconds);
+    // Anchor the fallback clock to the actual position at pause rather
+    // than to the obsolete wall-clock estimate of a lagging decoder.
+    startPositionSeconds_=pausedPositionSeconds_;
+    clock_.Start(monotonicSeconds);
     paused_ = false;
 }
 
@@ -257,9 +264,15 @@ void LocalMusic::SetSpeed(double fraction,double monotonicSeconds,MusicRateMode 
     speed_ = fraction;
     rateMode_=mode;
     clock_.SetRate(fraction, monotonicSeconds);
-    if (wasPlaying && position < durationSeconds_) {
-        StartAt(monotonicSeconds, position);
-        if (wasPaused) Pause(monotonicSeconds);
+    if (wasPlaying) {
+        if (position < durationSeconds_) {
+            StartAt(monotonicSeconds, position);
+            if (wasPaused) Pause(monotonicSeconds);
+        } else {
+            // A rate change can land exactly at EOF before Update sees it.
+            // Never reset the live chart cursor to zero in that case.
+            finished_=true;
+        }
     }
 }
 
@@ -301,6 +314,7 @@ void LocalMusic::Shutdown() {
 
 double LocalMusic::SongSeconds(double monotonicSeconds) const noexcept {
     if (finished_) return durationSeconds_;
+    if (paused_) return pausedPositionSeconds_;
     // The raylib stream's consumed PCM frame position is the source of truth
     // for slowed authoring playback. A second synthetic rate clock drifts
     // ahead when audio output stalls, making authored turns seem late.

@@ -271,6 +271,22 @@ int main() {
                 Close(cursorPlay.AudioSeconds(202.1), 1.85),
                 "switch 50 to 100 percent cannot jump to stale preroll clock");
 
+    cursorPlay.SetSpeed(0.5,203.0);
+    cursorDevice.state->position=2.2;
+    cursorPlay.Pause(204.0);
+    cursorDevice.state->position=2.3; // late buffered update while paused
+    ok &= Check(Close(cursorPlay.AudioSeconds(210.0),2.2),
+                "pause freezes consumed position despite driver cursor changes");
+    cursorDevice.state->position=0.0; // temporarily unavailable cursor
+    cursorPlay.Resume(210.0);
+    ok &= Check(Close(cursorPlay.AudioSeconds(210.2),2.3),
+                "resume fallback is anchored to the frozen consumed position");
+    cursorDevice.state->position=4.0;
+    cursorPlay.SetSpeed(1.0,212.0);
+    cursorPlay.Update(212.0);
+    ok &= Check(cursorPlay.Finished() && Close(cursorPlay.AudioSeconds(212.0),4.0),
+                "rate change at EOF cannot restart the chart clock at zero");
+
     // Integration regression: the real GameSession must NOT ask the slow
     // device cursor separately for each historical key press. Both lookups
     // would return 1.054 and produce Good + Good, losing the 7ms skew.

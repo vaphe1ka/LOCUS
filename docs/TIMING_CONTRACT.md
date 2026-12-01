@@ -73,7 +73,7 @@ every transition between two frames.
 | Start with a note at song 0 | `ScoredChartStartSeconds` chooses a negative start at least one second ahead of the note, rounded to musical measures |
 | Silent preroll | Same continuous, rate-scaled `SongClock` and authored route. No audio stream or scoring-time shift |
 | Crossing song time 0 | Start the physical audio stream once; preserve the overshoot and existing clock anchor |
-| Pause | Freeze song time; do not judge newly pressed keys or build up pending input |
+| Pause | Freeze the last sampled authoritative song position, even if a driver cursor changes while paused; do not judge newly pressed keys or build up pending input |
 | Resume | Exclude paused wall time; no new origin for chart timestamps |
 | Change editor preview rate | Preserve the exact song position while changing slope; a rate change while paused must remain paused. PLAY and replay use a fixed rate from launch. |
 | Seek / retry | Explicit new origin and clear the presentation cursor. Replay/AT seek with Left/Right or the bottom timeline, preserving pause and reconstructing judge state without skipped hitsounds. Normal scored PLAY cannot seek except its pre-note intro skip. |
@@ -128,3 +128,5 @@ fabricating a scored event. The marker and ribbon use one route window before,
 through and after the endpoint, not a separately drawn straight line.
 
 ChartPlayback now builds the shared TempoProjection once at Configure and performs indexed lookups rather than scanning the tempo map on every tick query. Exact authored event times and judgement rules are unchanged. A native input queue overflow is surfaced as lost input integrity for the active attempt; the truncated event batch cannot be scored as a saved local or submitted online result. Retry resets this flag. Suppression tracks keys pressed during the overflow until all physical keys release.
+
+Pause snapshots the consumed position before stopping output. Resume reanchors the fallback rate clock to that position. A rate change at EOF preserves the completed cursor. Deterministic fake-driver regressions cover these transitions; physical device timing is not yet validated.

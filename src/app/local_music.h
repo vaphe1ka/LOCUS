@@ -117,6 +117,7 @@ private:
     std::string error_;
     double durationSeconds_ = 0.0;
     double startPositionSeconds_ = 0.0;
+    double pausedPositionSeconds_ = 0.0;
     double speed_ = 1.0;
     MusicRateMode rateMode_=MusicRateMode::PreservePitch;
     float volume_ = 0.7f;
