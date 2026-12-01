@@ -451,7 +451,13 @@ int main() {
         ok &= Check(held != INVALID_HANDLE_VALUE,
                     "fixture can block second difficulty replacement");
         if (held != INVALID_HANDLE_VALUE) {
+            const auto focusedBeat=editor.SelectedBeat();
+            const auto focusedSlot=editorUi.comparisonFocusedSlot;
+            const auto references=editorUi.comparisonFiles;
             ok &= Check(!files.SaveAll(now) &&
+                        editor.SelectedBeat()==focusedBeat &&
+                        editorUi.comparisonFocusedSlot==focusedSlot &&
+                        editorUi.comparisonFiles==references &&
                         chartPath == installedEasy.wstring() &&
                         !editor.Dirty() &&
                         files.ParkedEditor(installedHard) &&

@@ -465,8 +465,10 @@ void EditorSetController::Request(EditorSetAction action) {
             Notice("SELECT A DIFFICULTY FIRST", true);
             return;
         }
-        request.chart = song->charts[static_cast<std::size_t>(
-            view.selected)].file;
+        const auto& selected=song->charts[static_cast<std::size_t>(view.selected)];
+        request.chart=selected.file;
+        request.setId=song->id;
+        request.difficultyId=selected.metadata.difficultyId;
 
     }
     const bool affectsCurrent = request.action == EditorSetAction::DeleteDifficulty &&
@@ -500,6 +502,16 @@ void EditorSetController::Confirm(bool approve, bool cancel) {
     if (pending_->action==EditorSetAction::ImportTaiko) lastTaiko_=pending_->taiko;
     EditorSetRequest saved = std::move(*pending_);
     pending_.reset();
+    if (!saved.difficultyId.empty()) {
+        int song=-1,chart=-1;
+        if (!ctx_.library.FindChartById(saved.setId,saved.difficultyId,song,chart)) {
+            Notice("SELECTED DIFFICULTY NO LONGER EXISTS",true);
+            return;
+        }
+        const auto& set=ctx_.library.Songs()[static_cast<std::size_t>(song)];
+        saved.folder=set.folder;
+        saved.chart=set.charts[static_cast<std::size_t>(chart)].file;
+    }
     Execute(saved);
 }
 

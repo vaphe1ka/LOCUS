@@ -31,6 +31,7 @@ struct EditorSetRequest {
     TaikoTuningView tuning;
     bool importRunning=false;
     std::string importStatus;
+    std::string setId,difficultyId; // stable target across save-before-confirm renames
 };
 bool EditorSetNeedsConfirmation(const EditorSetRequest& request) noexcept;
 // Parse a whole-millisecond Song Set preview position without touching the chart.

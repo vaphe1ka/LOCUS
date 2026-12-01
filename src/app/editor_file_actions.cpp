@@ -850,25 +850,94 @@ bool EditorFileActions::RequestCloseComparison(
     return true;
 }
 
+std::optional<EditorFileActions::SaveRequest> EditorFileActions::CaptureParkedSave(
+        const std::filesystem::path& file,double now) {
+    if (Busy()) return {};
+    const auto parked=parked_.find(file);
+    if (parked==parked_.end()) {
+        context_.status="SAVE FAILED: COMPARISON DOCUMENT NO LONGER OPEN";
+        return {};
+    }
+    const auto& document=parked->second;
+    if (!context_.music.Ready() || context_.audioPath!=context_.loadedAudioPath ||
+        document.audioPath!=context_.audioPath || document.loadedAudioPath!=document.audioPath) {
+        context_.status="SAVE FAILED: RESTORE SHARED SONG AUDIO FIRST";
+        return {};
+    }
+    int song=-1,chart=-1;
+    if (!context_.library.FindChart(file,song,chart)) {
+        context_.status="SAVE FAILED: COMPARISON CHART NO LONGER INDEXED";
+        return {};
+    }
+    if (context_.preview.Playing()) context_.preview.Pause(now);
+    SaveRequest request;
+    request.chart=document.editor.Data();
+    request.current=file;
+    request.sourceAudio=document.audioPath;
+    request.fingerprint=document.documentFingerprint;
+    request.duration=context_.music.DurationSeconds();
+    request.installed=context_.library.Songs()[static_cast<std::size_t>(song)]
+        .charts[static_cast<std::size_t>(chart)];
+    context_.library.MarkDiskMutation();
+    return request;
+}
+
+bool EditorFileActions::ApplyParkedSave(const std::filesystem::path& file,
+        SaveOutcome out,std::filesystem::path* updatedFile) {
+    context_.library.MarkDiskMutation();
+    auto it=parked_.find(file);
+    if (it==parked_.end()) {
+        context_.status="SAVE FAILED: COMPARISON DOCUMENT NO LONGER OPEN";
+        return false;
+    }
+    const auto destination=out.destination.empty()?file:out.destination;
+    auto& document=it->second;
+    if (!out.destination.empty()) {
+        document.chartPath=destination.wstring();
+        document.documentFingerprint=out.fingerprint;
+    }
+    if (out.saved) {
+        document.editor.ApplySavedChart(std::move(*out.saved));
+        document.audioPath=out.audio;
+        document.loadedAudioPath=out.audio;
+    }
+    if (destination!=file) {
+        // The workspace references the actual committed filename, not the
+        // old display title. Preserve the active pane, cursor and history.
+        auto node=parked_.extract(it);
+        node.key()=destination;
+        parked_.insert(std::move(node));
+        for (auto& reference:context_.ui.comparisonFiles)
+            if (reference==file) reference=destination;
+        if (pendingClose_==file) pendingClose_=destination;
+    }
+    MarkWorkspaceViewChanged();
+    if (updatedFile) *updatedFile=destination;
+    if (out.indexed && out.index && !context_.library.PublishScannedIndex(std::move(*out.index))) {
+        out.indexed=false;
+        out.status="CHART SAVED ON DISK; LIBRARY RESCAN FAILED";
+    }
+    if (!out.status.empty()) {
+        context_.status=std::move(out.status);
+        return false;
+    }
+    // Never change library selection to an inactive pane.
+    context_.status="COMPARISON CHART SAVED";
+    return true;
+}
+
 bool EditorFileActions::SaveParked(const std::filesystem::path& file,
-                                   double& now, std::filesystem::path* updatedFile) {
-    const std::filesystem::path original(context_.chartPath);
-    std::string error;
-    if (!FocusChart(file, error)) {
-        context_.status = "SAVE FAILED: " + error;
+                                   double& now,std::filesystem::path* updatedFile) {
+    try {
+        auto request=CaptureParkedSave(file,now);
+        if (!request) return false;
+        const bool saved=ApplyParkedSave(file,WriteSave(std::move(*request),context_.library),updatedFile);
+        if (saved) now=pickers_.now();
+        return saved;
+    } catch (const std::exception& e) {
+        context_.status=std::string("SAVE FAILED: ")+e.what();
         return false;
     }
-    const bool saved = Save(false, now);
-    const std::string saveStatus = context_.status;
-    const std::filesystem::path savedPath(context_.chartPath);
-    std::string restoreError;
-    if (!FocusChart(original, restoreError)) {
-        context_.status = "FOCUS RESTORE FAILED: " + restoreError;
-        return false;
-    }
-    if (!saved) context_.status = saveStatus;
-    if (updatedFile) *updatedFile = savedPath;
-    return saved;
 }
 
 bool EditorFileActions::ResolveClose(bool save, bool discard, double& now) {

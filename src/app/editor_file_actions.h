@@ -148,6 +148,9 @@ private:
     std::optional<SaveRequest> CaptureSave(bool saveAs,double now);
     static SaveOutcome WriteSave(SaveRequest request,SongLibrary& index);
     bool ApplySave(SaveOutcome outcome);
+    std::optional<SaveRequest> CaptureParkedSave(const std::filesystem::path& file,double now);
+    bool ApplyParkedSave(const std::filesystem::path& file,SaveOutcome outcome,
+                         std::filesystem::path* updatedFile=nullptr);
     std::future<SaveOutcome> saveJob_;
     EditorFileContext context_;
     EditorFilePickers pickers_;
