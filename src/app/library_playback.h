@@ -105,6 +105,20 @@ private:
 // No local-library identity is synthesized. Decode/validation failure leaves
 // the active chart/audio unchanged; the authoritative server duration fixes
 // the route bounds, not a desktop decoder's estimate.
+struct PreparedOnlineDifficulty {
+    core::LoadedChart chart;
+    std::wstring path;
+    std::string revisionId;
+    std::shared_ptr<const EncodedMusicSource> audio;
+    std::shared_ptr<const PreparedPitchAudio> pcm;
+    bool preservePitch=false;
+};
+std::optional<PreparedOnlineDifficulty> PrepareOnlineDifficulty(
+    const online::PreparedRevision& selected,bool preservePitch,std::string& error,
+    const std::atomic_bool* cancelled=nullptr);
+bool ActivatePreparedOnlineDifficulty(const online::PreparedRevision& selected,
+    PreparedOnlineDifficulty prepared,const LibraryPlaybackContext& context,
+    double now,std::string& error);
 bool ActivateOnlineDifficulty(const online::PreparedRevision& selected,
                               const LibraryPlaybackContext& context,
                               double now,std::string& error);

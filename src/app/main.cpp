@@ -571,6 +571,8 @@ int main(int argc, char** argv) try {
                     onlineAccount && onlineSession.phase==locus::app::account::SessionPhase::SignedIn);
             else if (state.screen == Screen::Online && onlineAccount) {
                 const auto command=nativeMenu.UpdateOnline(input,onlineAccount->BrowserSnapshot(),onlineScreen.PlaybackError());
+                if (command.action==locus::app::CatalogAction::CancelLaunch)
+                    onlineRun.CancelPreparation();
                 onlineScreen.Apply(*onlineAccount,command);
             }
             else if (state.screen == Screen::Profile)
@@ -768,25 +770,42 @@ int main(int argc, char** argv) try {
             onlineRun.Release();
             drainingGameplayAudio=false;
         }
-        if(state.screen==Screen::Online&&previousScreen==Screen::Online&&!anyModal&&onlineAccount&&!onlineRun) {
-            const auto activation=onlineRun.TryActivate(*onlineAccount,[&](const auto& candidate) {
-                const locus::app::LibraryPlaybackContext playback{
-                    localSong,loadedAudioPath,activeChart,chartTitle,chartPlayback,judge,gameSession,customChart};
-                if (!locus::app::ActivateOnlineDifficulty(candidate.Map(),playback,now,musicError))
-                    return false;
-                auto mods=candidate.Attempt().Mods();
-                // Pitch is local presentation, never part of the issued score rules.
-                mods.daycore=libraryUi.mods.daycore;
-                mods.nightcore=libraryUi.mods.nightcore;
-                gameSession.SetMods(mods);
-                return true;
-            });
+        if (onlineAccount && !onlineRun &&
+            (onlineRun.Preparing() || state.screen==Screen::Online)) {
+            const bool canActivate=state.screen==Screen::Online &&
+                previousScreen==Screen::Online && !anyModal;
+            const locus::app::LibraryPlaybackContext playback{
+                localSong,loadedAudioPath,activeChart,chartTitle,chartPlayback,judge,gameSession,customChart};
+            const bool supportsPitch=localSong.Backend().SupportsPitchPreserving();
+            const auto activation=onlineRun.PollActivation(*onlineAccount,canActivate,
+                [playback,supportsPitch,daycore=libraryUi.mods.daycore,nightcore=libraryUi.mods.nightcore]
+                (const auto& candidate,const std::atomic_bool& stop) {
+                    using Prepared=locus::app::OnlineAttemptSession::PreparedActivation;
+                    auto mods=candidate.Attempt().Mods();
+                    mods.daycore=daycore;
+                    mods.nightcore=nightcore;
+                    const int rate=mods.RatePercent();
+                    std::string error;
+                    auto prepared=locus::app::PrepareOnlineDifficulty(candidate.Map(),
+                        supportsPitch && rate!=100 && !mods.PitchFollowsRate(rate),error,&stop);
+                    if (!prepared) return Prepared{{},std::move(error)};
+                    // The lease outlives this closure. App references are
+                    // captured, not accessed, until commit on the UI thread.
+                    return Prepared{
+                        [playback,lease=&candidate,prepared=std::move(*prepared),mods]
+                        (double at,std::string& error) mutable {
+                            if (!locus::app::ActivatePreparedOnlineDifficulty(
+                                    lease->Map(),std::move(prepared),playback,at,error)) return false;
+                            playback.session.SetMods(mods);
+                            return true;
+                        },{}};
+                },now,musicError);
             if (activation==locus::app::OnlineActivation::Activated) {
                 replaySource.reset();
                 loadedNewChart=true;
                 onlineScreen.ClearPlaybackError();
                 state.screen=Screen::Play;
-                now=MonotonicSeconds(); // Audio decode may have taken time.
+                now=MonotonicSeconds();
                 input=FrameInput{};
             } else if (activation==locus::app::OnlineActivation::Failed) {
                 onlineScreen.SetPlaybackError("PLAY FAILED: "+musicError);
@@ -1237,8 +1256,8 @@ int main(int argc, char** argv) try {
 
     if(onlineRun) {
         gameSession.Stop(true);localSong.Shutdown();songBackground.Shutdown();
-        onlineRun.Release();
     }
+    onlineRun.Release(); // Join a pending reader before retiring its lease.
     onlineAccount.reset(); // Cancel and join before destroying the UI/window.
     resultWriter.Finish(); // Accepted completions are durable before normal exit.
     playerSummary.CancelAndJoin();

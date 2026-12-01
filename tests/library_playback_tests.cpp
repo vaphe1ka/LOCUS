@@ -369,6 +369,15 @@ int main() {
             loader.Poll(nullptr,5,ctx,0.0,error,11)==app::AsyncLibraryPlay::State::Idle &&
             !session.IsReplay(),"leaving results cancels replay activation");
     }
+    auto preparedOnline=app::PrepareOnlineDifficulty(*lease,false,error);
+    ok &= Check(preparedOnline && onlineSong.SourceRevision()==previousRevision && !onlineCustom,
+        "online CPU preparation does not mutate live audio or chart");
+    if (preparedOnline) {
+        auto wrong=*preparedOnline;
+        wrong.revisionId="another-revision";
+        ok &= Check(!app::ActivatePreparedOnlineDifficulty(*lease,std::move(wrong),onlineContext,1.0,error) &&
+            onlineSong.SourceRevision()==previousRevision && !onlineCustom,"mismatched online preparation cannot commit");
+    }
     backend.duration=3.010;
     ok &= Check(!app::ActivateOnlineDifficulty(*lease,onlineContext,1.0,error)&&
         onlinePath==audio.wstring()&&onlineTitle=="previous"&&onlineSession.IsEditorTest()&&

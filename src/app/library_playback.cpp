@@ -275,28 +275,56 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
     return State::Pending;
 }
 
-bool ActivateOnlineDifficulty(const online::PreparedRevision& selected,
-                              const LibraryPlaybackContext& context,double now,std::string& error) {
-    // Never reuse a decoder based only on a path for a remote revision.
-    // Audio device calls remain on the device owner thread.
+std::optional<PreparedOnlineDifficulty> PrepareOnlineDifficulty(
+        const online::PreparedRevision& selected,bool preservePitch,std::string& error,
+        const std::atomic_bool* cancelled) {
+    PreparedOnlineDifficulty prepared;
+    prepared.path=selected.Audio().wstring();
+    prepared.revisionId=selected.Identity().revisionId;
+    prepared.preservePitch=preservePitch;
+    prepared.audio=ReadEncodedMusic(prepared.path,error,cancelled);
+    if (!prepared.audio) return {};
+    if (preservePitch) {
+        if (cancelled && cancelled->load(std::memory_order_relaxed)) return {};
+        prepared.pcm=DecodePitchAudio(prepared.audio->bytes,prepared.audio->format.c_str(),error);
+        if (!prepared.pcm) return {};
+    }
+    if (cancelled && cancelled->load(std::memory_order_relaxed)) return {};
+    prepared.chart=selected.Chart();
+    error.clear();
+    return prepared;
+}
+
+bool ActivatePreparedOnlineDifficulty(const online::PreparedRevision& selected,
+        PreparedOnlineDifficulty prepared,const LibraryPlaybackContext& context,
+        double now,std::string& error) {
+    if (!prepared.audio || prepared.path!=selected.Audio().wstring() ||
+        prepared.revisionId!=selected.Identity().revisionId) {
+        error="Prepared audio belongs to another online revision.";
+        return false;
+    }
     LocalMusic replacement(context.song.Backend());
     replacement.SetVolume(context.song.Volume());
-    const auto path=selected.Audio().wstring();
-    if (!replacement.LoadFromFile(path)) {
+    if (!replacement.LoadPrepared(prepared.path,std::move(prepared.audio))) {
         error=replacement.Error();
         return false;
     }
     if (!online::ValidatePlaybackDuration(selected,replacement.DurationSeconds(),error)) return false;
-    // Check the real decoder range too; a note at the duration boundary
-    // must be valid on both the client and the trusted server.
-    auto actual=selected.Chart();
-    if (!core::PrepareChartForSong(actual,replacement.DurationSeconds(),error)) return false;
-    actual.route.firstBeat=selected.Chart().route.firstBeat;
-    actual.route.lengthBeats=selected.Chart().route.lengthBeats;
-    CommitDifficulty(std::move(actual),path,&replacement,context,now);
+    if (!core::PrepareChartForSong(prepared.chart,replacement.DurationSeconds(),error)) return false;
+    prepared.chart.route.firstBeat=selected.Chart().route.firstBeat;
+    prepared.chart.route.lengthBeats=selected.Chart().route.lengthBeats;
+    if (prepared.preservePitch && !replacement.AdoptPreparedPitch(std::move(prepared.pcm),error))
+        return false;
+    CommitDifficulty(std::move(prepared.chart),prepared.path,&replacement,context,now);
     context.session.ClearReplay();
     error.clear();
     return true;
+}
+
+bool ActivateOnlineDifficulty(const online::PreparedRevision& selected,
+                              const LibraryPlaybackContext& context,double now,std::string& error) {
+    auto prepared=PrepareOnlineDifficulty(selected,false,error);
+    return prepared && ActivatePreparedOnlineDifficulty(selected,std::move(*prepared),context,now,error);
 }
 
 } // namespace locus::app
