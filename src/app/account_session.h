@@ -78,7 +78,7 @@ public:
     virtual online::HistoryResult FetchHistory(const Session&,std::string_view,const std::atomic_bool&) {
         return {online::FetchStatus::Unavailable,{}};
     }
-    virtual online::CatalogResult FetchCatalog(const Session&, std::string_view, const std::atomic_bool&) {
+    virtual online::CatalogResult FetchCatalog(const Session&, std::string_view,const online::CatalogQuery&, const std::atomic_bool&) {
         return {online::FetchStatus::Unavailable,{}};
     }
     virtual online::FetchStatus FetchMap(const Session&, std::string_view, const std::atomic_bool&) {
@@ -113,6 +113,7 @@ struct CatalogView {
     online::FetchStatus status = online::FetchStatus::Success;
     std::shared_ptr<const online::CatalogPage> page;
     std::uint64_t revision = 0;
+    online::CatalogQuery query;
 };
 
 struct OwnerSetView {
@@ -265,6 +266,8 @@ public:
     void CancelMapFetch();
     MapFetchView MapFetchSnapshot() const;
     bool BeginCatalog(bool nextPage = false);
+    bool BeginCatalogSearch(const online::CatalogQuery& query,
+        std::optional<std::uint64_t> expectedRevision={});
     void CancelCatalog();
     CatalogView CatalogSnapshot() const;
     // Caller owns the already exported immutable archive and its identity.

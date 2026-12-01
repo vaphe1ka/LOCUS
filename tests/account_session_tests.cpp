@@ -192,7 +192,7 @@ public:
         return {online::FetchStatus::Success,std::move(page)};
     }
     online::CatalogResult FetchCatalog(const Session& current,std::string_view after,
-                                        const std::atomic_bool& cancel) override {
+                                        const online::CatalogQuery& query,const std::atomic_bool& cancel) override {
         Check(current.player.id=="player-a","catalog owner");
         ++c.catalogCalls;
         c.catalogEntered=true;
@@ -204,6 +204,7 @@ public:
         row.revisionId=after.empty()?"10000000-0000-0000-0000-000000000001":
             "10000000-0000-0000-0000-000000000002";
         row.difficultyVersion=core::kChartDifficultyVersion;row.ranked=c.rankedCatalog&&after.empty();
+        row.title=query.text;
         page.items.push_back(row);
         if(after.empty()) page.next=row.revisionId;
         return {online::FetchStatus::Success,std::move(page)};
@@ -523,6 +524,29 @@ int main() {
         Until([&]{return manager.MapFetchSnapshot().phase==MapFetchPhase::Failed;},"map failure");
         Check(manager.MapFetchSnapshot().status==online::FetchStatus::Unauthorized &&
               c.mapCalls==1,"failed fetch retried silently");
+    }
+    {
+        Control c;
+        c.blockCatalog=true;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(manager.BeginSignIn(),"search login");
+        Wait(manager,SessionPhase::SignedIn);
+        online::CatalogQuery old;old.text="old search";
+        online::CatalogQuery latest;latest.text="new search";
+        Check(manager.BeginCatalogSearch(old),"first search");
+        Until([&]{return c.catalogEntered.load();},"old request started");
+        Check(manager.BeginCatalogSearch(latest),"supersede in-flight search");
+        const auto queued=manager.CatalogSnapshot();
+        Check(queued.phase==MapFetchPhase::Queued&&!queued.page&&queued.query.text==latest.text,
+            "old page not selectable during new query");
+        c.catalogRelease=true;
+        Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"new search result");
+        auto view=manager.CatalogSnapshot();
+        Check(view.page&&view.page->items[0].title==latest.text&&view.query.text==latest.text&&c.catalogCalls==2,
+            "late old search never replaces new result");
+        Check(manager.BeginCatalog(true),"filtered next page");
+        Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"filtered next result");
+        Check(manager.CatalogSnapshot().page->items[0].title==latest.text,"pagination preserves query");
     }
     {
         Control c;

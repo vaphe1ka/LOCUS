@@ -94,9 +94,36 @@ bool SessionManager::BeginCatalog(bool nextPage) {
     if (nextPage && (!content_.catalog.page || content_.catalog.page->next.empty() ||
         content_.catalog.playerId!=view_.player->id)) return false;
     auto after=nextPage?content_.catalog.page->next:std::string{};
-    content_.catalogCancel.store(false);
+    auto query=nextPage?content_.catalog.query:online::CatalogQuery{};
     content_.catalog={MapFetchPhase::Queued,view_.player->id,std::move(after),online::FetchStatus::Success,
-        content_.catalog.page,content_.catalog.revision+1};
+        nextPage?content_.catalog.page:nullptr,content_.catalog.revision+1,std::move(query)};
+    wake_.notify_one();
+    return true;
+}
+bool SessionManager::BeginCatalogSearch(const online::CatalogQuery& query,
+    std::optional<std::uint64_t> expectedRevision) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!online::CatalogPath({},query))return false;
+    // Search is the only content operation allowed to supersede its own
+    // running request. All other worker lanes retain their exclusion.
+    const bool replacing=Busy(content_.catalog.phase)&&!shutdown_&&desired_&&
+        view_.phase==SessionPhase::SignedIn&&view_.player&&
+        content_.catalog.playerId==view_.player->id&&!LaunchBusyLocked()&&!replay_.queueAction&&
+        !Busy(content_.mapFetch.phase)&&!Busy(content_.history.phase)&&
+        !Busy(content_.leaderboard.phase)&&!Busy(content_.profile.phase)&&
+        !Busy(content_.ranking.phase)&&!Busy(content_.ownerSet.phase)&&!Busy(content_.publication.phase);
+    if(!CanBeginUserOperationLocked()&&!replacing)return false;
+    if(!query.detailSet.empty()){
+        if(!expectedRevision||*expectedRevision!=content_.catalog.revision||
+            !content_.catalog.page||content_.catalog.playerId!=view_.player->id||
+            std::none_of(content_.catalog.page->items.begin(),content_.catalog.page->items.end(),
+                [&](const auto& row){return row.setId==query.detailSet;}))return false;
+    }
+    // Never reset the shared stop flag while an old transport may be
+    // reading it. Only the worker resets it when it dequeues the new job.
+    content_.catalogCancel.store(true);
+    content_.catalog={MapFetchPhase::Queued,view_.player->id,{},online::FetchStatus::Success,
+        {},content_.catalog.revision+1,query};
     wake_.notify_one();
     return true;
 }
@@ -440,13 +467,15 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
     }
     if (content_.catalog.phase==MapFetchPhase::Queued) {
         const auto after=content_.catalog.after, owner=content_.catalog.playerId;
+        const auto query=content_.catalog.query;
+        content_.catalogCancel.store(false);
         content_.catalog.phase=MapFetchPhase::Running;
-        ++content_.catalog.revision;
+        const auto generation=++content_.catalog.revision;
         lock.unlock();
         online::CatalogResult result;
         std::shared_ptr<const online::CatalogPage> page;
         try {
-            result=backend_->FetchCatalog(session,after,content_.catalogCancel);
+            result=backend_->FetchCatalog(session,after,query,content_.catalogCancel);
             if(result.status==online::FetchStatus::Success && result.page)
                 page=std::make_shared<const online::CatalogPage>(std::move(*result.page));
             else if(result.status==online::FetchStatus::Success)
@@ -454,7 +483,8 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
         } catch (...) { result.status=online::FetchStatus::TransportFailed; }
         lock.lock();
         if (shutdown_ || !desired_ || content_.catalog.phase!=MapFetchPhase::Running ||
-            content_.catalog.playerId!=owner || content_.catalog.after!=after) return;
+            content_.catalog.playerId!=owner || content_.catalog.after!=after ||
+            content_.catalog.revision!=generation) return;
         if(content_.catalogCancel.load()) result.status=online::FetchStatus::Cancelled;
         content_.catalog.status=result.status;
         if(result.status==online::FetchStatus::Success) content_.catalog.page=std::move(page);

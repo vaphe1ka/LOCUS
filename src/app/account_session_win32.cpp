@@ -168,14 +168,15 @@ public:
         return online::ReadHistory(api_->Get(*path,current.tokens.access,online::HistoryResponseLimit,cancel),after);
     }
     online::CatalogResult FetchCatalog(const Session& current,std::string_view after,
-                                        const std::atomic_bool& cancel) override {
+                                        const online::CatalogQuery& query,const std::atomic_bool& cancel) override {
         if(cancel.load()) return {online::FetchStatus::Cancelled,{}};
         if(!leased_) return {online::FetchStatus::Unauthorized,{}};
-        auto path=online::CatalogPath(after);
+        auto path=online::CatalogPath(after,query);
         if(!path) return {online::FetchStatus::InvalidDescriptor,{}};
         if(!api_) api_=net::HttpsTransport::Open(config_.apiOrigin);
         if(!api_) return {online::FetchStatus::TransportFailed,{}};
-        return online::ReadCatalog(api_->Get(*path,current.tokens.access,online::CatalogResponseLimit,cancel),after);
+        const auto limit=query.detailSet.empty()?online::CatalogResponseLimit:online::SetDetailResponseLimit;
+        return online::ReadCatalog(api_->Get(*path,current.tokens.access,limit,cancel),after,query);
     }
     online::FetchStatus FetchMap(const Session& current,std::string_view id,
                                  const std::atomic_bool& cancel) override {

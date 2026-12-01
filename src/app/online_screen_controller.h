@@ -5,7 +5,7 @@
 
 namespace locus::app {
 
-enum class CatalogAction { None, First, Next, CancelPage, Download, CancelMap, Play, RetryLaunch, CancelLaunch, QueueRefresh, QueueRetry, QueueDiscard, HistoryFirst, HistoryNext, HistoryCancel, Leaderboard, LeaderboardCancel, Profile, ProfileCancel, Ranking, RankingCancel };
+enum class CatalogAction { None, First, Search, SetDetail, Next, CancelPage, Download, CancelMap, Play, RetryLaunch, CancelLaunch, QueueRefresh, QueueRetry, QueueDiscard, HistoryFirst, HistoryNext, HistoryCancel, Leaderboard, LeaderboardCancel, Profile, ProfileCancel, Ranking, RankingCancel };
 struct CatalogCommand {
     CatalogAction action=CatalogAction::None;
     std::string revisionId;
@@ -14,6 +14,7 @@ struct CatalogCommand {
     int ratePercent=100;
     core::ModFlags modFlags=0;
     std::uint64_t queueRevision=0;
+    online::CatalogQuery query;
 };
 
 // View-independent screen commands. The controller does not own threads,

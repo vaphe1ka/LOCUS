@@ -23,6 +23,8 @@ void OnlineScreenController::Leave(account::SessionManager* account) {
 void OnlineScreenController::Apply(account::SessionManager& session,const CatalogCommand& command) {
     switch (command.action) {
         case CatalogAction::First: session.BeginCatalog(); break;
+        case CatalogAction::Search: session.BeginCatalogSearch(command.query);break;
+        case CatalogAction::SetDetail: session.BeginCatalogSearch(command.query,command.pageRevision);break;
         case CatalogAction::Next: session.BeginCatalog(true); break;
         case CatalogAction::CancelPage: session.CancelCatalog(); break;
         case CatalogAction::HistoryFirst: session.BeginHistory(); break;
