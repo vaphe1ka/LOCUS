@@ -73,7 +73,14 @@ int main(){
     Check(!ParseAttemptReceipt(Response(bad),r),"noncontract timestamp");
     bad=good;bad["state"]="expired";
     Check(ReadIssuedAttempt(Response(bad,200),r).status==AttemptStatus::NotIssued,"expired receipt");
-    for(auto state:{"uploading","retryable","queued","running","verified","rejected","failed","expired"}){
+    for(auto state:{"revoked","abandoned"}){
+        bad=good;bad["state"]=state;
+        Check(ParseAttemptReceipt(Response(bad,200),r).has_value()&&
+            ReadIssuedAttempt(Response(bad,200),r).status==AttemptStatus::NotIssued,"unused terminal receipt");
+    }
+    bad=good;bad["state"]="abandoned";bad["replaySha256"]=std::string(64,'a');bad["replayBytes"]=36;
+    Check(!ParseAttemptReceipt(Response(bad,200),r),"abandoned replay forbidden");
+    for(auto state:{"uploading","retryable","queued","running","verified","rejected","failed","expired","revoked"}){
         bad=good;bad["state"]=state;bad["replaySha256"]=std::string(64,'a');bad["replayBytes"]=36;
         Check(ParseAttemptReceipt(Response(bad,200),r).has_value()&&
             ReadIssuedAttempt(Response(bad,200),r).status==AttemptStatus::NotIssued,"consumed receipt");

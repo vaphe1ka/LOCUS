@@ -377,7 +377,7 @@ ScoreResult PollVerifiedScore(ScoreSource& source,const AttemptReceipt& expected
         receipt->replay->sha256!=expected.replay->sha256)return {S::InvalidResponse,{}};
     switch(receipt->state){
     case AttemptState::Queued:case AttemptState::Running:return {S::Waiting,{}};
-    case AttemptState::Rejected:return {S::Rejected,{}};
+    case AttemptState::Rejected:case AttemptState::Revoked:case AttemptState::Abandoned:return {S::Rejected,{}};
     case AttemptState::Failed:return {S::Failed,{}};
     case AttemptState::Expired:return {S::Expired,{}};
     case AttemptState::Verified:break;

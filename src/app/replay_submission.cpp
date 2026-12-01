@@ -29,7 +29,8 @@ SubmissionResult Inspect(const PendingReplay& pending,const net::HttpResult& res
     case AttemptState::Uploading:case AttemptState::Retryable:return {Status::Waiting,receipt->state};
     case AttemptState::Queued:case AttemptState::Running:case AttemptState::Verified:
         return {Status::Accepted,receipt->state};
-    case AttemptState::Expired:case AttemptState::Rejected:case AttemptState::Failed:
+    case AttemptState::Expired:case AttemptState::Revoked:case AttemptState::Abandoned:
+    case AttemptState::Rejected:case AttemptState::Failed:
         return {Status::Terminal,receipt->state};
     }
     return {Status::InvalidResponse,{}};
