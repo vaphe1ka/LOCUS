@@ -132,6 +132,10 @@ public:
             "10000000-0000-0000-0000-000000000001",std::string(id),
             "20000000-0000-0000-0000-000000000001","Title","Artist"}};
     }
+    online::OwnerSetResult ChangeOwnerSet(const Session&,const online::OwnerSet& base,bool withdraw,const std::atomic_bool&) override {
+        auto updated=base;updated.visibility=withdraw?"withdrawn":"published";++updated.visibilityVersion;
+        return {online::FetchStatus::Success,std::move(updated)};
+    }
     online::PublicationResult PublishMap(const Session& current,const online::PublicationRequest& request,
         const fs::path&,bool upload,const std::atomic_bool&) override {
         Check(current.player.id=="player-a","publication owner");
@@ -414,6 +418,14 @@ int main() {
             Until([&]{return manager.OwnerSetSnapshot().phase==MapFetchPhase::Succeeded;},"owner lookup succeeded");
             auto snapshot=manager.OwnerSetSnapshot();
             Check(snapshot.entry&&snapshot.entry->authoringId=="local"&&snapshot.playerId=="player-a","owner identity bound");
+            Check(!manager.BeginSetVisibility(snapshot.revision+1,true),"stale visibility confirmation");
+            Check(manager.BeginSetVisibility(snapshot.revision,true),"withdraw owner set");
+            Until([&]{return manager.OwnerSetSnapshot().phase==MapFetchPhase::Succeeded;},"withdraw complete");
+            auto hidden=manager.OwnerSetSnapshot();
+            Check(hidden.entry&&hidden.entry->visibility=="withdrawn"&&hidden.entry->visibilityVersion==1,"withdraw receipt");
+            Check(manager.BeginSetVisibility(hidden.revision,false),"restore owner set");
+            Until([&]{return manager.OwnerSetSnapshot().phase==MapFetchPhase::Succeeded;},"restore complete");
+            Check(manager.OwnerSetSnapshot().entry->visibility=="published","restore receipt");
         }
     }
     for(bool late:{false,true}){

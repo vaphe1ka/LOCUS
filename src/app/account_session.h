@@ -54,6 +54,9 @@ public:
     virtual online::OwnerSetResult FetchOwnerSet(const Session&,std::string_view,const std::atomic_bool&) {
         return {online::FetchStatus::Unavailable,{}};
     }
+    virtual online::OwnerSetResult ChangeOwnerSet(const Session&,const online::OwnerSet&,bool,const std::atomic_bool&) {
+        return {online::FetchStatus::Unavailable,{}};
+    }
     virtual online::PublicationResult PublishMap(const Session&,const online::PublicationRequest&,
         const std::filesystem::path&,bool,const std::atomic_bool&) {
         return {online::PublicationStatus::Unavailable,{}};
@@ -266,6 +269,7 @@ public:
     bool RefreshPublication(std::uint64_t revision,bool retryUpload=false);
     PublicationView PublicationSnapshot() const;
     bool BeginOwnerSet(std::string_view authoringId);
+    bool BeginSetVisibility(std::uint64_t revision,bool withdraw);
     void CancelOwnerSet();
     OwnerSetView OwnerSetSnapshot() const;
     bool BeginRanking();
@@ -352,6 +356,8 @@ private:
         std::atomic_bool profileCancel{false};
         std::atomic_bool leaderboardCancel{false};
         OwnerSetView ownerSet;
+        std::optional<online::OwnerSet> visibilityBase;
+        bool visibilityWithdraw=false;
         std::atomic_bool ownerSetCancel{false};
         PublicationView publication;
         std::filesystem::path publicationArchive;

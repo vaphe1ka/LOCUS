@@ -110,6 +110,16 @@ public:
         if(!api_)return {online::FetchStatus::TransportFailed,{}};
         return online::ReadOwnerSet(api_->Get(*path,current.tokens.access,online::OwnerSetResponseLimit,cancel),id);
     }
+    online::OwnerSetResult ChangeOwnerSet(const Session& current,const online::OwnerSet& base,bool withdraw,
+        const std::atomic_bool& cancel) override {
+        if(cancel.load())return {online::FetchStatus::Cancelled,{}};
+        if(!leased_)return {online::FetchStatus::Unauthorized,{}};
+        const auto path=online::SetVisibilityPath(base),body=online::SetVisibilityBody(base,withdraw);
+        if(!path||!body)return {online::FetchStatus::InvalidDescriptor,{}};
+        if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if(!api_)return {online::FetchStatus::TransportFailed,{}};
+        return online::ReadSetVisibility(api_->PutJson(*path,current.tokens.access,*body,online::OwnerSetResponseLimit,cancel),base,withdraw);
+    }
     online::PublicationResult PublishMap(const Session& current,const online::PublicationRequest& request,
         const std::filesystem::path& archive,bool upload,const std::atomic_bool& cancel) override {
         using S=online::PublicationStatus;

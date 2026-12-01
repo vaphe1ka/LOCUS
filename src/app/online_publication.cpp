@@ -41,15 +41,53 @@ OwnerSetResult ReadOwnerSet(const net::HttpResult& response,std::string_view id)
         if(!items.is_array()||items.size()>1)return {F::InvalidDescriptor,{}};
         if(items.empty())return {F::Success,{}};
         const auto& v=items[0];
-        if(!v.is_object()||v.size()!=5)return {F::InvalidDescriptor,{}};
+        if(!v.is_object()||v.size()!=7)return {F::InvalidDescriptor,{}};
         OwnerSet row{v.at("setId").get<std::string>(),v.at("authoringId").get<std::string>(),
-            v.at("publicationId").get<std::string>(),v.at("title").get<std::string>(),v.at("artist").get<std::string>()};
+            v.at("publicationId").get<std::string>(),v.at("title").get<std::string>(),v.at("artist").get<std::string>(),
+            v.at("visibility").get<std::string>(),v.at("visibilityVersion").get<std::uint64_t>()};
+        if(!v.at("visibilityVersion").is_number_unsigned()||row.visibilityVersion>=0x7fffffffffffffffULL||
+            (row.visibility!="published"&&row.visibility!="withdrawn"&&row.visibility!="held"))
+            return {F::InvalidDescriptor,{}};
         const auto text=[](const std::string& value){
             return value.empty()||core::utf8::ValidName(value,1024,1024);
         };
         if(!PackagePath(row.setId)||!PackagePath(row.publicationId)||row.authoringId!=id||
             !text(row.title)||!text(row.artist))return {F::InvalidDescriptor,{}};
         return {F::Success,std::move(row)};
+    }catch(const Json::exception&){return {F::InvalidDescriptor,{}};}
+}
+std::optional<std::string> SetVisibilityPath(const OwnerSet& base){
+    if(!PackagePath(base.setId)||!PackagePath(base.publicationId)||!OwnerSetPath(base.authoringId)||
+        base.visibilityVersion>=0x7ffffffffffffffeULL)return {};
+    return "/api/v1/me/sets/"+base.setId+"/visibility";
+}
+std::optional<std::string> SetVisibilityBody(const OwnerSet& base,bool withdraw){
+    if(!SetVisibilityPath(base)||base.visibility!=(withdraw?"published":"withdrawn"))return {};
+    return Json{{"publicationId",base.publicationId},{"visibilityVersion",base.visibilityVersion},
+        {"visibility",withdraw?"withdrawn":"published"}}.dump();
+}
+OwnerSetResult ReadSetVisibility(const net::HttpResult& response,const OwnerSet& base,bool withdraw){
+    using F=FetchStatus;
+    if(!SetVisibilityBody(base,withdraw))return {F::InvalidDescriptor,{}};
+    if(response.error==net::HttpError::Cancelled)return {F::Cancelled,{}};
+    if(response.error!=net::HttpError::None)return {F::TransportFailed,{}};
+    if(response.status==401||response.status==403)return {F::Unauthorized,{}};
+    if(response.status==429)return {F::RateLimited,{}};
+    if(response.status!=200)return {F::Unavailable,{}};
+    if(response.body.empty()||response.body.size()>OwnerSetResponseLimit||
+        (response.contentType!="application/json"&&response.contentType!="application/json; charset=utf-8"))
+        return {F::InvalidDescriptor,{}};
+    std::string error;
+    if(!core::detail::ValidateJsonStructure(response.body,error))return {F::InvalidDescriptor,{}};
+    const auto j=Json::parse(response.body,nullptr,false);
+    try{
+        const std::string desired=withdraw?"withdrawn":"published";
+        if(!j.is_object()||j.size()!=4||j.at("setId").get<std::string>()!=base.setId||
+            j.at("publicationId").get<std::string>()!=base.publicationId||
+            j.at("visibility").get<std::string>()!=desired||!j.at("visibilityVersion").is_number_unsigned()||
+            j.at("visibilityVersion").get<std::uint64_t>()!=base.visibilityVersion+1)
+            return {F::InvalidDescriptor,{}};
+        auto row=base;row.visibility=desired;++row.visibilityVersion;return {F::Success,std::move(row)};
     }catch(const Json::exception&){return {F::InvalidDescriptor,{}};}
 }
 std::optional<std::string> PublicationPath(std::string_view id) {

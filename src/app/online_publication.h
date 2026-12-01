@@ -6,6 +6,8 @@ inline constexpr std::size_t PublicationResponseLimit=8192;
 inline constexpr std::size_t OwnerSetResponseLimit=16384;
 struct OwnerSet {
     std::string setId,authoringId,publicationId,title,artist;
+    std::string visibility="published";
+    std::uint64_t visibilityVersion=0;
 };
 struct OwnerSetResult {
     FetchStatus status=FetchStatus::TransportFailed;
@@ -15,6 +17,9 @@ struct OwnerSetResult {
 };
 std::optional<std::string> OwnerSetPath(std::string_view authoringId);
 OwnerSetResult ReadOwnerSet(const net::HttpResult& response,std::string_view authoringId);
+std::optional<std::string> SetVisibilityPath(const OwnerSet& base);
+std::optional<std::string> SetVisibilityBody(const OwnerSet& base,bool withdraw);
+OwnerSetResult ReadSetVisibility(const net::HttpResult& response,const OwnerSet& base,bool withdraw);
 struct PublicationRequest {
     std::string requestId;
     net::DownloadIdentity archive;

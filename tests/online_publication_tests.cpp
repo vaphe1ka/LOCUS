@@ -13,13 +13,19 @@ int main(){
     const std::string local="set & name";
     Check(OwnerSetPath(local)=="/api/v1/me/sets?limit=1&authoringId=set+%26+name","encoded authoring identity");
     Check(!OwnerSetPath("")&&!OwnerSetPath(std::string(129,'x')),"bounded authoring identity");
-    Json entry={{"setId",id},{"publicationId",publication},{"authoringId",local},{"title","Title"},{"artist","Artist"}};
+    Json entry={{"setId",id},{"publicationId",publication},{"authoringId",local},{"title","Title"},{"artist","Artist"},{"visibility","published"},{"visibilityVersion",0}};
     Json page={{"items",Json::array({entry})},{"next",nullptr}};
     auto own=[&](const Json& value,unsigned status=200){
         return ReadOwnerSet({net::HttpError::None,status,value.dump(),"application/json"},local);
     };
     auto found=own(page);
     Check(found.status==FetchStatus::Success&&found.entry&&found.entry->publicationId==publication,"current publication identity");
+    Check(found.entry&&SetVisibilityBody(*found.entry,true)&&!SetVisibilityBody(*found.entry,false),"visibility direction");
+    Json receipt={{"setId",id},{"publicationId",publication},{"visibility","withdrawn"},{"visibilityVersion",1}};
+    auto changed=ReadSetVisibility({net::HttpError::None,200,receipt.dump(),"application/json"},*found.entry,true);
+    Check(changed.entry&&changed.entry->visibility=="withdrawn"&&changed.entry->visibilityVersion==1,"withdraw receipt");
+    receipt["visibilityVersion"]=2;
+    Check(!ReadSetVisibility({net::HttpError::None,200,receipt.dump(),"application/json"},*found.entry,true).entry,"stale receipt rejected");
     auto empty=page;empty["items"]=Json::array();
     Check(own(empty).status==FetchStatus::Success&&!own(empty).entry,"no current publication");
     auto foreign=page;foreign["items"][0]["authoringId"]="other";

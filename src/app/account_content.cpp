@@ -55,7 +55,7 @@ void SessionManager::ClearContentLocked() {
     content_.profile={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},content_.profile.revision+1};
     content_.ranking={MapFetchPhase::Idle,{},online::FetchStatus::Success,{},content_.ranking.revision+1};
     const auto ownerSetRevision=content_.ownerSet.revision+1;
-    content_.ownerSet={};content_.ownerSet.revision=ownerSetRevision;
+    content_.ownerSet={};content_.ownerSet.revision=ownerSetRevision;content_.visibilityBase.reset();
     const auto publicationRevision=content_.publication.revision+1;
     content_.publication={};content_.publication.revision=publicationRevision;content_.publicationArchive.clear();
     content_.publicationRetry=false;
@@ -118,9 +118,18 @@ CatalogView SessionManager::CatalogSnapshot() const {
 bool SessionManager::BeginOwnerSet(std::string_view id) {
     std::lock_guard<std::mutex> lock(mutex_);
     if(!CanBeginUserOperationLocked()||!online::OwnerSetPath(id))return false;
-    content_.ownerSetCancel.store(false);
+    content_.ownerSetCancel.store(false);content_.visibilityBase.reset();
     content_.ownerSet={MapFetchPhase::Queued,view_.player->id,std::string(id),
         online::FetchStatus::Success,{},content_.ownerSet.revision+1};
+    wake_.notify_one();return true;
+}
+bool SessionManager::BeginSetVisibility(std::uint64_t revision,bool withdraw){
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto& view=content_.ownerSet;
+    if(!CanBeginUserOperationLocked()||view.phase!=MapFetchPhase::Succeeded||view.revision!=revision||
+        view.playerId!=view_.player->id||!view.entry||!online::SetVisibilityBody(*view.entry,withdraw))return false;
+    content_.visibilityBase=view.entry;content_.visibilityWithdraw=withdraw;
+    content_.ownerSetCancel.store(false);view.phase=MapFetchPhase::Queued;++view.revision;
     wake_.notify_one();return true;
 }
 void SessionManager::CancelOwnerSet() {
@@ -307,11 +316,17 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
     }
     if (content_.ownerSet.phase==MapFetchPhase::Queued){
         const auto owner=content_.ownerSet.playerId,id=content_.ownerSet.authoringId;
+        const auto visibility=content_.visibilityBase;
+        const auto withdraw=content_.visibilityWithdraw;
+        content_.visibilityBase.reset();
         content_.ownerSet.phase=MapFetchPhase::Running;++content_.ownerSet.revision;
         const auto generation=content_.ownerSet.revision;
         lock.unlock();
         online::OwnerSetResult result;
-        try{result=backend_->FetchOwnerSet(session,id,content_.ownerSetCancel);}catch(...){}
+        try{
+            result=visibility?backend_->ChangeOwnerSet(session,*visibility,withdraw,content_.ownerSetCancel):
+                backend_->FetchOwnerSet(session,id,content_.ownerSetCancel);
+        }catch(...){}
         lock.lock();
         if(shutdown_||!desired_||content_.ownerSet.phase!=MapFetchPhase::Running||
             content_.ownerSet.revision!=generation||content_.ownerSet.playerId!=owner||
@@ -319,8 +334,15 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
         if(content_.ownerSetCancel.load())result.status=online::FetchStatus::Cancelled;
         if(result.entry&&(result.entry->authoringId!=id||!online::PackagePath(result.entry->setId)||
             !online::PackagePath(result.entry->publicationId)))result.status=online::FetchStatus::InvalidDescriptor;
+        if(visibility&&result.status==online::FetchStatus::Success&&
+            (!result.entry||result.entry->setId!=visibility->setId||
+             result.entry->publicationId!=visibility->publicationId||
+             result.entry->visibilityVersion!=visibility->visibilityVersion+1||
+             result.entry->visibility!=(withdraw?"withdrawn":"published")))
+            result.status=online::FetchStatus::InvalidDescriptor;
         content_.ownerSet.status=result.status;
         if(result.status==online::FetchStatus::Success)content_.ownerSet.entry=std::move(result.entry);
+        else content_.ownerSet.entry.reset();
         content_.ownerSet.phase=result.status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
             result.status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
         ++content_.ownerSet.revision;
