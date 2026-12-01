@@ -9,6 +9,7 @@
 #include "app/editor_comparison.h"
 #include "app/local_music.h"
 #include "app/menu_ui.h"
+#include "app/library_selection.h"
 #include "app/song_library.h"
 #include "app/song_set_storage.h"
 #include "app/path_containment.h"
@@ -668,8 +669,16 @@ void EditorFileActions::PollSave() {
     try {
         auto batch=saveJob_.get();
         context_.library.MarkDiskMutation();
-        if (batch.index && !context_.library.PublishScannedIndex(std::move(*batch.index))) {
-            batch.error="CHART SAVED ON DISK; LIBRARY RESCAN FAILED";
+        if (batch.index) {
+            const auto bookmark=CaptureLibrarySelection(context_.library,context_.libraryUi);
+            if (!context_.library.PublishScannedIndex(std::move(*batch.index))) {
+                batch.error="CHART SAVED ON DISK; LIBRARY RESCAN FAILED";
+            } else {
+                RestoreLibrarySelection(context_.library,context_.libraryUi,bookmark,
+                    "LIBRARY: "+std::to_string(context_.library.Songs().size())+
+                    " SONGS / "+std::to_string(context_.library.ChartCount())+" CHARTS",
+                    context_.menuStatus);
+            }
         }
         for (auto& entry:batch.writes) {
             const bool saved=entry.first.empty()?ApplySave(std::move(entry.second)):
@@ -1058,7 +1067,15 @@ bool EditorFileActions::SaveParked(const std::filesystem::path& file,
     try {
         auto request=CaptureParkedSave(file,now);
         if (!request) return false;
-        const bool saved=ApplyParkedSave(file,WriteSave(std::move(*request),context_.library),updatedFile);
+        const auto bookmark=CaptureLibrarySelection(context_.library,context_.libraryUi);
+        const auto revision=context_.library.Revision();
+        auto outcome=WriteSave(std::move(*request),context_.library);
+        if (context_.library.Revision()!=revision)
+            RestoreLibrarySelection(context_.library,context_.libraryUi,bookmark,
+                "LIBRARY: "+std::to_string(context_.library.Songs().size())+
+                " SONGS / "+std::to_string(context_.library.ChartCount())+" CHARTS",
+                context_.menuStatus);
+        const bool saved=ApplyParkedSave(file,std::move(outcome),updatedFile);
         if (saved) now=pickers_.now();
         return saved;
     } catch (const std::exception& e) {

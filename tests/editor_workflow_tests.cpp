@@ -492,6 +492,7 @@ int main() {
         }
     }
 #endif
+    const auto selectionBeforeQuit=app::CaptureLibrarySelection(library,libraryUi);
     app::FrameInput saveAndQuit;
     editorNavigation.SaveForQuit(saveAndQuit,false);
     ok &= Check(!saveAndQuit.quitConfirmed && editorNavigation.QuitSaving() && files.Saving(),
@@ -504,6 +505,10 @@ int main() {
     }
     ok &= Check(saveAndQuit.quitConfirmed && !files.AnyDirty(),
                 "Save + Quit retries remaining dirty document without duplicating first");
+    const auto selectionAfterQuit=app::CaptureLibrarySelection(library,libraryUi);
+    ok &= Check(selectionBeforeQuit.songSetId==selectionAfterQuit.songSetId &&
+                selectionBeforeQuit.difficultyId==selectionAfterQuit.difficultyId,
+                "saving only a parked difficulty preserves library selection identity");
 
     // Force a real failure AFTER a chart file has been renamed but BEFORE
     // the new JSON can publish: the backup destination is replaced by a
