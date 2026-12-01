@@ -94,7 +94,7 @@ public:
     const std::filesystem::path& PendingClose() const noexcept { return pendingClose_; }
     bool ResolveClose(bool save, bool discard, double& now);
     bool SaveAll(double& now);
-    bool RestoreWorkspaceAudio(std::string& error);
+    bool RequestRestoreWorkspaceAudio(std::string& error);
 
 
     // Managed set of the current installed chart, or a new unsaved difficulty.
@@ -117,7 +117,7 @@ public:
                                   std::string& error);
 
 private:
-    enum class OpenKind { Chart, AttachAudio, NewDifficulty, FocusComparison };
+    enum class OpenKind { Chart, AttachAudio, NewDifficulty, FocusComparison, RestoreWorkspaceAudio };
     struct OpenRequest {
         OpenKind kind=OpenKind::Chart;
         std::wstring file;

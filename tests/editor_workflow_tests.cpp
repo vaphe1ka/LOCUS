@@ -455,6 +455,35 @@ int main() {
                 editor.CanUndo() && files.ParkedEditor(installedHard) &&
                 files.ParkedEditor(installedHard)->CanUndo(),
                 "TEST > Editor keeps exact tick, both dirty documents and Undo histories");
+    // A normal TEST return keeps its decoder; a different gameplay
+    // selection must restore the original audio without reopening drafts.
+    {
+        const auto originalAudio=audioPath;
+        const auto originalPath=chartPath;
+        const auto originalTick=editor.SelectedBeat();
+        const auto originalRevision=editor.RouteRevision();
+        const auto originalAudioRevision=song.SourceRevision();
+        const auto references=editorUi.comparisonFiles;
+        ok &= Check(files.RequestRestoreWorkspaceAudio(error) && !files.Loading() &&
+                    song.SourceRevision()==originalAudioRevision,
+                    "same-audio TEST return remains immediate");
+        const auto otherAudio=sources/"song.wav";
+        ok &= Check(song.LoadFromFile(otherAudio.wstring()),"simulate a different gameplay decoder");
+        loadedAudioPath=otherAudio.wstring();
+        ok &= Check(files.RequestRestoreWorkspaceAudio(error) && files.Loading() &&
+                    !song.Ready() && editor.Dirty() && chartPath==originalPath,
+                    "restoring workspace queues read and retires incorrect audio");
+        files.CancelOpen();
+        ok &= Check(waitEditorFiles() && !song.Ready() && loadedAudioPath.empty() &&
+                    editor.Dirty() && files.HasDirtyParked(),
+                    "cancelled workspace restoration cannot play wrong audio or lose drafts");
+        ok &= Check(files.RequestRestoreWorkspaceAudio(error) && waitEditorFiles() &&
+                    song.Ready() && loadedAudioPath==originalAudio && audioPath==originalAudio &&
+                    chartPath==originalPath && editor.SelectedBeat()==originalTick &&
+                    editor.RouteRevision()==originalRevision && editor.CanUndo() &&
+                    editorUi.comparisonFiles==references && files.HasDirtyParked(),
+                    "restored decoder preserves exact workspace and undo history");
+    }
     // An actual EditorSession::BeginTest gives GameSession a TestOrigin;
     // even a completely resolved judge is not eligible for a saved attempt.
     judge.FinishRemainingMisses();

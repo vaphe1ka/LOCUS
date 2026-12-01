@@ -1089,10 +1089,8 @@ int main(int argc, char** argv) try {
                     // library visit. Even an entry classified KeepLoaded
                     // must restore the ORIGINAL audio before resuming edits.
                     std::string restoreError;
-                    if (editorFiles.RestoreWorkspaceAudio(restoreError))
-                        editorStatus = "UNSAVED EDITOR WORKSPACE RESTORED";
-                    else
-                        editorStatus = "EDITOR AUDIO RESTORE FAILED: " + restoreError;
+                    if (!editorFiles.RequestRestoreWorkspaceAudio(restoreError))
+                        editorStatus="EDITOR AUDIO RESTORE FAILED: "+restoreError;
                 } else if (action == locus::app::EditorEntryAction::NewDraft) {
                     editorFiles.NewDraft();
                 } else if (action ==

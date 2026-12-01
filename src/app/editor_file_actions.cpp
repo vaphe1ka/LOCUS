@@ -181,6 +181,22 @@ bool EditorFileActions::AdoptOpen(OpenOutcome out,std::string& error) {
         return false;
     }
     const double duration=replacement.DurationSeconds();
+    if (out.request.kind==OpenKind::RestoreWorkspaceAudio) {
+        if (context_.audioPath!=out.request.file ||
+            std::filesystem::path(context_.chartPath)!=out.request.previousFocus ||
+            (out.request.duration>0.0 && std::abs(duration-out.request.duration)>0.001)) {
+            error="Workspace or original song duration changed; reattach audio explicitly.";
+            return false;
+        }
+        // Do not load/reset the editor, including parked histories,
+        // exact cursor, preview speed or comparison order.
+        context_.preview.Stop();
+        context_.music.SwapWith(replacement);
+        context_.loadedAudioPath=context_.audioPath;
+        context_.status="UNSAVED EDITOR WORKSPACE RESTORED";
+        error.clear();
+        return true;
+    }
     if (out.request.kind==OpenKind::AttachAudio) {
         core::ChartEditor prepared=context_.editor;
         core::LoadedChart validated=prepared.Data();
@@ -301,9 +317,10 @@ void EditorFileActions::PollOpen() {
             return;
         }
         std::string error;
-        const bool attach=out.request.kind==OpenKind::AttachAudio;
+        const auto kind=out.request.kind;
         if (!AdoptOpen(std::move(out),error))
-            context_.status=(attach?"SONG FAILED: ":"OPEN FAILED: ")+error;
+            context_.status=(kind==OpenKind::RestoreWorkspaceAudio?"EDITOR AUDIO RESTORE FAILED: ":
+                kind==OpenKind::AttachAudio?"SONG FAILED: ":"OPEN FAILED: ")+error;
     } catch (const std::exception& e) { context_.status=std::string("OPEN FAILED: ")+e.what(); }
     catch (...) { context_.status="OPEN FAILED: UNEXPECTED WORKER FAILURE"; }
 }
@@ -850,28 +867,32 @@ bool EditorFileActions::RenameInactiveDifficulty(const std::filesystem::path& fi
     return success;
 }
 
-bool EditorFileActions::RestoreWorkspaceAudio(std::string& error) {
+bool EditorFileActions::RequestRestoreWorkspaceAudio(std::string& error) {
+    if (Busy()) { error="Editor file operation in progress.";return false; }
     if (context_.audioPath.empty()) {
-        error = "Editor has no associated song audio.";
+        error="Editor has no associated song audio.";
         return false;
     }
-    if (context_.music.Ready() &&
-        context_.audioPath == context_.loadedAudioPath) {
+    if (context_.music.Ready() && context_.audioPath==context_.loadedAudioPath) {
+        context_.status="UNSAVED EDITOR WORKSPACE RESTORED";
         error.clear();
         return true;
     }
-    LocalMusic replacement(context_.music.Backend());
-    replacement.SetVolume(context_.music.Volume());
-    replacement.SetSpeed(context_.music.Speed(), 0.0);
-    if (!replacement.LoadFromFile(context_.audioPath)) {
-        error = replacement.Error();
-        return false;
+    OpenRequest request;
+    request.kind=OpenKind::RestoreWorkspaceAudio;
+    request.file=context_.audioPath;
+    request.previousFocus=context_.chartPath;
+    request.catalogRevision=context_.library.Revision();
+    request.diskEpoch=context_.library.DiskMutationEpoch();
+    request.duration=context_.editor.HasSongDuration()?context_.editor.SongDurationSeconds():0.0;
+    // The decoder belongs to the last gameplay selection, not this draft.
+    // On cancellation/failure do not allow Preview or TEST on wrong audio.
+    if (context_.audioPath!=context_.loadedAudioPath) {
+        context_.preview.Stop();
+        context_.music.Shutdown();
+        context_.loadedAudioPath.clear();
     }
-    context_.preview.Stop();
-    context_.music.SwapWith(replacement);
-    context_.loadedAudioPath = context_.audioPath;
-    error.clear();
-    return true;
+    return QueueOpen(std::move(request),error);
 }
 
 void EditorFileActions::CloseAllComparisons() noexcept {
