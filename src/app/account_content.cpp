@@ -169,7 +169,8 @@ bool SessionManager::RefreshPublication(std::uint64_t revision,bool retryUpload)
     if(!CanBeginUserOperationLocked()||content_.publication.revision!=revision||
         content_.publication.playerId!=view_.player->id||!online::ValidPublicationRequest(content_.publication.request)||
         (content_.publication.receipt&&online::PublicationTerminal(content_.publication.receipt->state)))return false;
-    content_.publicationRetry=retryUpload&&!content_.publication.receipt;
+    content_.publicationRetry=retryUpload&&(!content_.publication.receipt||
+        content_.publication.receipt->state==online::PublicationState::Retryable);
     content_.publicationCancel.store(false);content_.publication.phase=MapFetchPhase::Queued;++content_.publication.revision;
     wake_.notify_one();return true;
 }
@@ -293,7 +294,8 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
         if(result.status==online::PublicationStatus::Success&&
             (!result.receipt||!online::ValidPublicationReceipt(*result.receipt,request)||
             (content_.publication.receipt&&(content_.publication.receipt->id!=result.receipt->id||
-             content_.publication.receipt->runs>result.receipt->runs))))
+             content_.publication.receipt->runs>result.receipt->runs||
+             content_.publication.receipt->uploadRuns>result.receipt->uploadRuns))))
             result.status=online::PublicationStatus::InvalidResponse;
         if(content_.publicationCancel.load())result.status=online::PublicationStatus::Cancelled;
         content_.publication.status=result.status;

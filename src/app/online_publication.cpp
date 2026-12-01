@@ -8,6 +8,7 @@ using Json=nlohmann::json;
 using S=PublicationStatus;
 std::optional<PublicationState> State(std::string_view value) {
     if(value=="uploading")return PublicationState::Uploading;
+    if(value=="retryable")return PublicationState::Retryable;
     if(value=="queued")return PublicationState::Queued;
     if(value=="running")return PublicationState::Running;
     if(value=="succeeded")return PublicationState::Succeeded;
@@ -64,12 +65,13 @@ bool PublicationTerminal(PublicationState state) noexcept {
 bool ValidPublicationReceipt(const PublicationReceipt& r,const PublicationRequest& expected) {
     if(!ValidPublicationRequest(expected)||!PublicationPath(r.id)||r.request.requestId!=expected.requestId||
         r.request.archive.bytes!=expected.archive.bytes||r.request.archive.sha256!=expected.archive.sha256||
-        r.runs<0||r.runs>3)return false;
+        r.runs<0||r.runs>3||r.uploadRuns<1||r.uploadRuns>3)return false;
     if(r.state==PublicationState::Succeeded)
         return r.runs>0&&r.publicationId&&PublicationPath(*r.publicationId).has_value();
     if(r.publicationId)return false;
     switch(r.state) {
     case PublicationState::Uploading:return r.runs==0;
+    case PublicationState::Retryable:return r.runs==0&&r.uploadRuns<3;
     case PublicationState::Queued:return r.runs<3;
     case PublicationState::Running:case PublicationState::Rejected:return r.runs>0;
     case PublicationState::Failed:return true;
@@ -99,10 +101,11 @@ PublicationResult ReadPublication(const net::HttpResult& response,const Publicat
     std::string error;
     if(!core::detail::ValidateJsonStructure(response.body,error))return {S::InvalidResponse,{}};
     const auto j=Json::parse(response.body,nullptr,false);
-    if(!j.is_object()||j.size()!=7)return {S::InvalidResponse,{}};
+    if(!j.is_object()||j.size()!=8)return {S::InvalidResponse,{}};
     try {
         if(!j.at("archiveBytes").is_number_unsigned()||!j.at("runs").is_number_unsigned()||
-            j.at("runs").get<std::uint64_t>()>3)return {S::InvalidResponse,{}};
+            j.at("runs").get<std::uint64_t>()>3||!j.at("uploadRuns").is_number_unsigned()||
+            j.at("uploadRuns").get<std::uint64_t>()>3)return {S::InvalidResponse,{}};
         const auto state=State(j.at("state").get<std::string>());
         if(!state)return {S::InvalidResponse,{}};
         PublicationReceipt receipt;
@@ -110,6 +113,7 @@ PublicationResult ReadPublication(const net::HttpResult& response,const Publicat
             {j.at("archiveBytes").get<std::uint64_t>(),j.at("archiveSha256").get<std::string>()}};
         receipt.id=j.at("id").get<std::string>();
         receipt.state=*state;receipt.runs=j.at("runs").get<int>();
+        receipt.uploadRuns=j.at("uploadRuns").get<int>();
         if(!j.at("publicationId").is_null())receipt.publicationId=j.at("publicationId").get<std::string>();
         if(!ValidPublicationReceipt(receipt,expected)||(response.status==202&&PublicationTerminal(receipt.state)))
             return {S::InvalidResponse,{}};
@@ -127,7 +131,8 @@ PublicationResult PollPublication(net::HttpsTransport& transport,std::string_vie
 PublicationResult SubmitPublication(net::HttpsTransport& transport,std::string_view bearer,
     const PublicationRequest& request,const std::filesystem::path& archive,const std::atomic_bool& cancel) {
     auto status=PollPublication(transport,bearer,request,cancel);
-    if(status.status!=S::Unavailable)return status;
+    if(status.status!=S::Unavailable&&!(status.status==S::Success&&status.receipt&&
+        status.receipt->state==PublicationState::Retryable))return status;
     if(cancel.load())return {S::Cancelled,{}};
     return ReadPublication(transport.PutFile(*PublicationPath(request.requestId),bearer,request.archive,
         archive,PublicationResponseLimit,cancel),request);

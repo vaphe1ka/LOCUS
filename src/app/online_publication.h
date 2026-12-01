@@ -21,13 +21,14 @@ struct PublicationRequest {
 };
 std::optional<std::string> PublicationPath(std::string_view requestId);
 bool ValidPublicationRequest(const PublicationRequest& request);
-enum class PublicationState { Uploading, Queued, Running, Succeeded, Rejected, Failed };
+enum class PublicationState { Uploading, Retryable, Queued, Running, Succeeded, Rejected, Failed };
 struct PublicationReceipt {
     PublicationRequest request;
     std::string id;
     PublicationState state=PublicationState::Uploading;
     int runs=0;
     std::optional<std::string> publicationId;
+    int uploadRuns=1;
 };
 enum class PublicationStatus { Success, Cancelled, Unauthorized, Unavailable, Conflict,
     RateLimited, TransportFailed, InvalidResponse, InvalidRequest, LocalFailure };

@@ -231,12 +231,13 @@ void EditorPublication::Tick(account::SessionManager* account) {
     if(!view.receipt)return;
     switch(view.receipt->state){
     case State::Uploading:status_=title+"SERVER RECEIVING";break;
+    case State::Retryable:status_=title+"UPLOAD INTERRUPTED - RETRYING SAME REQUEST";break;
     case State::Queued:status_=title+"QUEUED FOR VERIFICATION";break;
     case State::Running:status_=title+"VERIFYING";break;
     default:break;
     }
     if(Clock::now()>=next_){
-        next_=Clock::now()+3s;account->RefreshPublication(view.revision);
+        next_=Clock::now()+3s;account->RefreshPublication(view.revision,view.receipt->state==State::Retryable);
     }
 }
 }

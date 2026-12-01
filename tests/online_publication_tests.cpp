@@ -33,7 +33,7 @@ int main(){
     Check(ValidPublicationRequest(req)&&PublicationPath(id)=="/api/v1/map-publications/"+id,"request");
     Check(!PublicationPath("../evil")&&!ValidPublicationRequest({id,{req.archive.bytes+1,req.archive.sha256}}),"invalid request");
     Json j={{"id",job},{"requestId",id},{"archiveSha256",req.archive.sha256},{"archiveBytes",req.archive.bytes},
-        {"state","queued"},{"runs",0},{"publicationId",nullptr}};
+        {"state","queued"},{"runs",0},{"publicationId",nullptr},{"uploadRuns",1}};
     auto read=[&](const Json& value,unsigned code=200){
         return ReadPublication({net::HttpError::None,code,value.dump(),"application/json"},req);
     };
@@ -54,6 +54,9 @@ int main(){
     Check(read(bad,202).status==PublicationStatus::InvalidResponse,"terminal accepted response");
     bad=j;bad["state"]="failed";Check(read(bad).status==PublicationStatus::Success,"failed ingress");
     bad=j;bad["state"]="uploading";Check(read(bad,202).status==PublicationStatus::Success,"uploading");
+    bad=j;bad["state"]="retryable";bad["uploadRuns"]=2;
+    Check(read(bad).receipt&&read(bad).receipt->state==PublicationState::Retryable,"retryable");
+    bad["uploadRuns"]=3;Check(read(bad).status==PublicationStatus::InvalidResponse,"exhausted upload");
     bad=j;bad["state"]="rejected";bad["runs"]=1;Check(read(bad).status==PublicationStatus::Success,"rejected");
     auto duplicate=j.dump();duplicate.insert(1,"\"state\":\"queued\",");
     Check(ReadPublication({net::HttpError::None,200,duplicate,"application/json"},req).status==PublicationStatus::InvalidResponse,"duplicate key");
