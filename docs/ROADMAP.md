@@ -1,51 +1,383 @@
 # LOCUS — Roadmap
 
-LOCUS is pre-release. This document contains upcoming product work, not a
-history of completed implementation. Current behavior and contracts live in
-[GDD](GDD.md), [architecture](ARCHITECTURE.md), [difficulty](CHART_DIFFICULTY.md)
-and [online architecture](ONLINE_ARCHITECTURE.md). Concrete regressions are
-tracked in GitHub Issues; see [engineering status](REFACTORING_PLAN.md).
+This is the single active product roadmap. Current behavior and contracts live in
+[GDD](GDD.md), [architecture](ARCHITECTURE.md), [online architecture](ONLINE_ARCHITECTURE.md),
+[performance](PERFORMANCE.md) and [OpenAPI](../protocol/openapi.yaml).
+Concrete regressions live in GitHub Issues; see [engineering status](REFACTORING_PLAN.md).
 
-## 1. Gameplay and mapping
+## 1. Execution rules
+
+- W0–W6 are historical foundation milestones, not active task lists. W7 onward
+  supersedes their remaining product and online acceptance work. Do not reopen
+  completed infrastructure or introduce a parallel O-series plan.
+- Start at the first incomplete task; work in order within a milestone unless
+  independent work can proceed safely. Fix reproducible blockers in their owning
+  task; avoid speculative refactoring. Check off only when its acceptance is
+  evidenced (commit, CI and manual result where required). Mark manual acceptance
+  pending if the developer lacks hardware/accounts; do not claim a pass.
+- Each task should deliver a usable end-to-end slice: migration/domain logic,
+  API contract, authorization and failure-path tests, native client/UI where
+  relevant, and updated documentation in the same change. No placeholder screens
+  or API-only completion for player features. Keep main buildable.
+- For each milestone, record commit, automated results, manual results, and
+  remaining blockers. A manual gate blocks promotion to that release tier,
+  not unrelated development. Existing Windows regression is tracked in issue #3.
+- Before first release incompatible changes are allowed; update versions, examples,
+  migrations and notify the owner. Never silently reinterpret existing scores.
+- The offline game remains independent. Network, disk and worker activity must
+  not block the render/input/audio path. Prefer measurable improvements.
+
+## 2. Online baseline (implemented, not fully accepted)
+
+The private native vertical slice includes Keycloak sign-in, PostgreSQL schema
+10, catalog, immutable package download, server-issued attempts, replay upload
+and C++ verification, editor publication, private score history, ranked revision
+leaderboards, public profile and global Ranking V1. Windows/WSL sign-in →
+download → HD play → verified 10.7 PP was confirmed once. It is not proof of
+all mods, upload/recovery paths or public service safety.
+
+Keep ASP.NET Core/.NET 10, PostgreSQL, Keycloak, IBlobStore and isolated
+C++/FFmpeg workers. Use one modular server and separate background processes on
+the existing Linux/WSL host. No second scoring engine, mandatory cloud service,
+Redis, Kubernetes or microservices for the test release. Scale measured
+bottlenecks by adding workers/storage/API replicas after their safety contracts
+support it.
+
+## 3. Online product milestones
+
+| Stage | Result a player/operator can actually use |
+| --- | --- |
+| W7 | Private two-account game: publish, find, download, play, retry, update, withdraw and restore a set |
+| W8 | Online library integrated into ordinary PLAY, with persistent downloads and map discovery |
+| W9 | Usable competition: every active map has a board, profiles/replays and global ranked PP |
+| W10 | Moderated closed alpha: map status transitions, reports, bans and score decisions in-game |
+| W11 | Recoverable single-host service: bounded queues/storage, backups, monitoring and security |
+| W12 | Public beta: registration, controlled content hosting, supported release and deployment |
+| W13+ | Social and multiplayer features, developed separately after the core product |
+
+### W7 — Private playable product and publication lifecycle
+
+Depends on the existing W0–W6 implementation. Use the existing
+[Windows/WSL stand](../infra/dev/README.md), two distinct pre-provisioned
+accounts and a disposable chart collection. Keep public ingress closed.
+
+- [ ] **W7.1 — Reproduce the baseline and make local operation repeatable.**
+  Build current main; document exact start/stop/update/status commands,
+  readiness/schema checks and two-account provisioning using the existing stand.
+  Fix drift in scripts/docs only when found. Accept: clean stand starts without
+  manual SQL or insecure TLS; restart retains DB, files and accounts; A publishes
+  a saved set, B finds/downloads it, plays and receives a verified score.
+  Exercise NM, HT 75%, DT 125%, server-seeded RD; reject assisted/invalid mods.
+  Verify account switch/logout, offline operation, history separation and replay
+  retry across client restart after network loss. Record real Windows results.
+- [ ] **W7.2 — Owner library and durable publication queue.** Add paginated
+  owner-scoped set/detail reads and current publication identity to editor.
+  Persist immutable staged archive + request UUID + expected base publication
+  in an origin/account-scoped outbox; reconcile GET before retrying PUT, recover
+  after restart, show upload/validation/rejection progress and retry/cancel
+  semantics (cancel local transfer is not undo of a committed publication).
+  Accept: restart during upload/validation, duplicate requests and switching
+  accounts neither duplicate publications nor leak staged files/identity.
+- [ ] **W7.3 — Update published sets safely.** Use server set/difficulty IDs,
+  server-checked ownership and optimistic base-publication precondition checked
+  at commit; exact retry returns original receipt, stale competing updates
+  conflict without overwriting newer publication. Full snapshot update supports
+  adding/removing/renaming difficulties. Distinguish publication/package identity
+  from gameplay/competition identity: metadata/artwork-only edits with identical
+  authoritative gameplay and audio digest preserve comparable scores; changed
+  notes/timing/audio create a new competition revision, unranked by default.
+  Never mutate immutable replay input; keep historical package/score links.
+  Define mapping/migration explicitly before changing current revision queries.
+  Accept: A updates metadata (same board), then notes (new board); removed chart
+  is not current; B cannot update A; concurrent stale update fails; an already
+  issued attempt against a superseded but visible revision remains bound to it.
+- [ ] **W7.4 — Withdraw and restore.** Owner can withdraw set or remove a
+  difficulty through editor with confirmation. Separate local deletion from
+  server withdrawal; withdraw atomically hides new catalog/download/attempt
+  access and excludes active ranking contributions, retains historical immutable
+  references and audit actor/reason. Reject new replay reservations for withdrawn
+  revisions; already queued jobs recheck visibility before committing. Restoration
+  restores access but not silently ranked status or revoked scores. Moderator/
+  legal holds cannot be undone by owner. No hard-delete blob API.
+  Accept: B cannot fetch/play withdrawn set by direct ID, caches cannot authorize
+  online play; owner can restore permitted content; historical results remain
+  consistent; wrong-owner mutations fail; races with publish/verify covered.
+- [ ] **W7.5 — Attempt lifecycle and client recovery.** Persist request identity
+  before issuance; add authenticated idempotent abandonment for unused attempts,
+  expiry/retention rules, clear retry/terminal statuses in Results/QUEUE.
+  Preserve existing replay outbox; classify transient vs permanent rejection.
+  Accept: disconnect before/after issuance, quit mid-play, restart before replay
+  upload, duplicate submission, logout/login; no lost accepted score, duplicate
+  score, cross-account replay or accumulating abandoned-attempt quota.
+
+**W7 gate — private functional alpha:** two accounts complete the full loop
+publish → download → play → verified score → update → withdraw → restore
+without database edits or restarting services for ordinary actions. No public
+registration or untrusted internet upload yet. The current private operator
+ranking commands remain available for trusted testing.
+
+### W8 — Online library in the normal game flow
+
+Depends on W7 stable identity/lifecycle.
+
+- [ ] **W8.1 — Searchable catalog.** Server-side Unicode search across title,
+  artist, mapper and tags; filters for status/difficulty, stable sort and keyset
+  pagination; map set detail with all current difficulties, metadata, stars,
+  owner and safe thumbnail. Native ONLINE MAPS supports loading/empty/error/
+  cancellation states. Index actual query patterns; no N+1 or full catalog
+  downloads. Accept: multi-page search/filters on seeded 10k sets, deterministic
+  ordering, no duplicates with stable data, withdrawn sets excluded; stale
+  requests cannot replace a newer search.
+- [ ] **W8.2 — Download manager and local installation.** Persistent origin-
+  scoped queue with exact size/hash, progress, cancel, resume/retry (restart
+  transfer if range support unavailable), bounded concurrency/disk budget;
+  atomic verified installation and duplicate avoidance. Cache immutable assets;
+  do not overwrite a user's edited local set. Accept: corrupt/truncated transfer,
+  restart, insufficient disk, cancellation and repeated install leave previous
+  library intact; complete music/background/all difficulties playable.
+- [ ] **W8.3 — Integrate into PLAY.** Display installed online origin, update
+  availability, status and per-map board in ordinary song selection; offline
+  and online scoring mode must be explicit, use the same gameplay pipeline and
+  immutable online revision. Provide Update/Play/Leaderboard navigation, keep
+  local chart and online identity distinct. Offline remains possible without
+  credentials/service; never silently upload offline results. Accept: install,
+  play online from PLAY, disconnect and play offline, update and retain local
+  edits/history; catalog/download does not stall frames.
+
+**W8 gate — daily usable library:** a second player can discover and install
+a multi-difficulty pack, locate it in normal PLAY, update it and play offline
+or online without manual filesystem operations.
+
+### W9 — Competition, profiles and replay sharing
+
+Depends on W7 identity semantics; native presentation builds on W8.
+
+- [ ] **W9.1 — Generalize per-map leaderboards.** Implement public/authorized
+  read policy for visible active maps including Unranked. Separate verified,
+  visible/approved and global-PP eligibility. One best eligible score per player
+  per competition revision and category; stable comparator (initially existing
+  PP/accuracy/attempt ID), versioned policy, bounded pagination, own rank and
+  mod filters. Unranked boards are explicitly non-PP; score visibility policy
+  must not be bypassed by direct API. Native PLAY/ONLINE can view and refresh.
+  Accept: two players, multiple plays/mods, ties, revoked/withdrawn results,
+  historical and metadata-only revisions; no duplicate best rows.
+- [ ] **W9.2 — Global ranking and profile projections.** Preserve Ranking V1
+  best per stable difficulty, top 100, 0.95 decay until calibrated change.
+  Only scores on the active eligible ranked competition revision count;
+  metadata-only updates retain eligibility, gameplay changes do not. Keep
+  previous ranked revision/score history but exclude obsolete contributions.
+  Replace full view refresh per approval with affected-player projection updates
+  and indexed rank ordering; versioned rebuild from authoritative data, atomic
+  or recoverable invalidation, no stale revoked contribution in published
+  snapshot. Profile and board share eligibility/comparator; show aggregate PP,
+  rank, best plays and paginated history. Accept: incremental vs full rebuild
+  equal on seeded fixtures; new best, lower score, unrank, revoke, ban and
+  concurrent submissions correct; no duplicate PP across revisions.
+- [ ] **W9.3 — Public score/replay detail.** Add score-ID read, replay descriptor
+  and streamed download for permitted visible scores only; bind digest, length,
+  immutable revision, rules, mods/rate/seed; install required revision or show
+  unavailable reason, verify before replay playback. No private outbox paths or
+  tokens exposed. Accept: B watches A's score in game, including historical
+  revision when permitted; replay never submits a new result; unauthorized,
+  withdrawn, malformed or unsupported replay handled safely.
+- [ ] **W9.4 — Calibrate competition rules and versioned recalculation.**
+  Collect real attempts covering speed, rhythm, jacks, diagonals, stamina and
+  rates. Publish eligibility matrix for every mod/rate/calibration and score
+  format, excluding assisted/failed/test runs and never ranking offline runs
+  implicitly. Validate deterministic cross-platform verifier and desktop/media
+  decoder parity for supported formats. Keep raw replay, chart and rule versions;
+  implement resumable batch recalculation with versioned derived scores and
+  atomic switch of active projection, no mixed formula leaderboard. Accept:
+  representative corpus and regression fixtures; current/next formula comparisons,
+  interrupted rebuild recovery and rollback; human calibration result recorded.
+
+**W9 gate — private competition:** two players can compete on an Unranked map
+without affecting global PP; operator-approved Ranked map scores contribute
+correctly; profiles and replay viewing work, update/revocation changes ranking.
+Until W10, trusted local auto-approval is not competitive anti-cheat.
+
+### W10 — Moderated closed alpha and ranking lifecycle
+
+Depends on W9 eligibility, stable identities and projections.
+
+- [ ] **W10.1 — Authorization and audit.** Define player/owner, moderator,
+  ranking reviewer and administrator capabilities (not mutually exclusive
+  user types); enforce server-side per-operation and per-object authorization.
+  Append actor, target, action, previous/new state, timestamp and reason for
+  every privileged action in the same transaction. Add moderator audit reads.
+  Accept: deny wrong owner/role, disabled and revoked sessions, no direct API
+  bypass; permission and state changes survive restart.
+- [ ] **W10.2 — Map status workflow.** Separate publication visibility
+  (private/published/withdrawn/archived), moderation hold and competition status
+  (Unranked/Pending/Qualified/Ranked/Loved). New public-in-alpha publications
+  are Unranked; owner submits/withdraws review, authorized reviewer qualifies/
+  ranks/unranks/loves with reason. A gameplay update resets review; equivalent
+  metadata update preserves eligibility. Loved has board, no global PP.
+  Archived is historical read-only and excluded from active PP. Hold/withdrawal
+  overrides all read/play/score eligibility; restoration requires authorized
+  release and explicit reranking. Implement transitions, concurrency checks,
+  review queue and native editor/moderator UI. Accept: illegal transitions
+  fail; all states' catalog, delivery, attempt, board and PP behavior tested.
+- [ ] **W10.3 — Reports and score review.** In-game reports for maps, players,
+  scores; rate limits, case queue, evidence references, decisions, appeal/
+  restoration and audit. Separate mathematical replay verification from
+  eligibility and anomaly assessment. Store risk flags; review suspicious
+  traces, impossible transitions, timing/rate/mod mismatches and replay reuse.
+  Consider richer monotonic/raw-input evidence only with privacy and version
+  policy; no claim that valid replay proves human play. Define normal approval
+  policy and hold/revoke/restore; local trust override disabled outside test.
+  Accept: synthetic forged/invalid examples, flag-review decision, appeal,
+  revocation and reproducible leaderboard/PP correction.
+- [ ] **W10.4 — Account moderation and closed alpha onboarding.** Operator
+  provisions/invites and revokes accounts using supported identity flow;
+  native account view shows actionable errors, ban reason where appropriate,
+  session expiry/logout. Block new uploads/attempts and active competition
+  after ban, enforce on existing queued work and subsequent private reads.
+  Accept: third invited account joins, moderator acts without SQL/CLI for
+  routine game decisions; bans/reinstatement reconcile projections and audit.
+
+**W10 gate — moderated closed alpha:** trusted invited users can use the
+whole product on a controlled network. Routine publication, ranked review,
+reports and score/account actions work from the game. Do not expose home PC
+directly to untrusted users before W11/W12 security and deployment gates.
+
+### W11 — Durable, measurable service
+
+Depends on concrete W7–W10 workflows. Small enabling changes can be done earlier
+in their owning task. Start single-host; do not require distributed machinery
+unless deployment/load requires it.
+
+- [ ] **W11.1 — Recoverable background jobs and ingress.** Replace manual-only
+  stuck job recovery with durable claims, bounded retries/backoff, leases/
+  fencing or equivalent provably exclusive ownership, heartbeats, reconciliation
+  of containers/staging and upload reservations. A timed-out job must not be
+  able to commit after replacement; do not just clear running flags on timeout.
+  Separate publication/replay scheduling budgets to prevent starvation.
+  Accept: kill API/scheduler/worker during upload, decode, verification and
+  commit; restart automatically recovers or exposes a terminal actionable error;
+  no duplicate publication/score, unbounded retry or overlapping unsafe workers.
+- [ ] **W11.2 — Storage lifecycle and quotas.** Define retained-job, replay,
+  historical revision and account retention; distinguish legal restriction
+  from ordinary withdrawal. Enforce actual disk/object byte quotas including
+  staging, live references and reservations; reference-aware mark/quarantine/
+  sweep with grace period and concurrent writer protection. Implement dry-run,
+  reconciliation and bounded cleanup. Never delete bytes needed by permitted
+  historical replays or in-flight tasks. Accept: dedup/shared blobs, failed
+  uploads, orphan files, full disk, delete/restore races; cleanup reports actual
+  reclaim and does not break valid downloads/replays.
+- [ ] **W11.3 — Operational deployment and backup.** Reproducible versioned
+  configuration, separate runtime identities/least privilege, secrets outside
+  repo, pinned worker images, no API Docker socket, bounded isolated media
+  parser, TLS and service supervision. Backup PostgreSQL, identity realm/state
+  and referenced blobs as a consistent recoverable set; document upgrade/
+  rollback and recovery. Accept: restore to fresh host and sign in, download,
+  verify replay, compare leaderboard and digests; record actual RPO/RTO.
+- [ ] **W11.4 — Observability and performance acceptance.** Structured logs
+  without secrets, request/job IDs, readiness, queue age, upload failures,
+  verifier duration, disk/CPU/RAM, API p50/p95/p99 and ranking lag. Add alerts
+  and repeatable load/abuse tests; document hardware, dataset and target
+  concurrency before measurement. Initial acceptance targets on declared test
+  host: 10 concurrent API users, 10k sets/100k scores, indexed metadata/ranking
+  reads p95 <= 250 ms excluding transfer/auth, no unbounded memory or queue,
+  verified replay p95 <= 10 s excluding backlog/transfer for representative
+  short charts; report queue delay separately. No gameplay frame blocking.
+  If target missed, profile and fix bottleneck or document measured capacity
+  and explicit revised release budget, never silently change target.
+- [ ] **W11.5 — Security and scaling boundary.** Test auth/authorization,
+  hostile archives/media/replays, oversized payload, rate limits, quota races,
+  path traversal, replay/cursor enumeration, worker timeouts and secret leakage.
+  Ensure durable admission remains correct before enabling parallel replicas.
+  Keep IBlobStore contract; add S3-compatible implementation only if deployment
+  requires it, test same digest/visibility/lifecycle semantics. Scale worker
+  pool separately only after safe per-job isolation and claim tests.
+  Accept: no high-severity known findings, bounded resource behavior and
+  documented capacity; test host can run and recover without constant operator
+  intervention. Production deployment must use real security boundaries.
+
+**W11 gate — service candidate:** fresh deploy, fault recovery, backup restore,
+security and load evidence recorded. A single host is sufficient if measured
+capacity meets the intended beta population.
+
+### W12 — Public beta / first supported online release
+
+Depends on W10 moderation and W11 operational acceptance. The offline release
+may proceed independently if its own Windows acceptance passes.
+
+- [ ] **W12.1 — Production identity and account lifecycle.** Supported
+  registration (invite or verified email initially), uniqueness/Unicode policy,
+  recovery, email verification, session revoke, rate limits, account settings
+  and privacy/export/deletion request workflow. Keycloak remains authority;
+  bind stable issuer/subject, never link by email alone. Native onboarding
+  and account errors must be usable; no manual DB provisioning for beta users.
+  Accept: new user registers, signs in, recovers account and revokes session;
+  banned/disabled user cannot re-enter via stale token or account link.
+- [ ] **W12.2 — Content hosting and privacy gates.** Keep complete playable
+  packs including music as intended; require uploader rights confirmation,
+  actual report/takedown and appeal contact/workflow, repeat-infringer policy,
+  moderation evidence retention, privacy notice and applicable terms. Set
+  retention/erasure rules and restrict historical download when required.
+  Choose hosting jurisdiction/operator and obtain appropriate legal review;
+  documentation alone is not compliance. Accept: simulate complaint through
+  removal, direct-ID delivery denial, score/PP correction and appeal; no public
+  upload until owner confirms these operational processes.
+- [ ] **W12.3 — Deploy public service.** Select supported Linux host/domain,
+  real HTTPS issuer and API, network/firewall, secrets, storage and quotas
+  using W11 capacity evidence. Configure native trusted production origins;
+  no insecure TLS or developer trust flags. Protect downloads and revocation
+  (short-lived controlled URLs/CDN only if required; do not promise revocation
+  of bytes already downloaded). Canary/rollback and status/maintenance notice.
+  Accept: fresh external client, two external accounts and full W7–W10 journey;
+  restore/restart preserves data, alerts work, no private operator endpoints
+  exposed. Do not expose the disposable localhost harness as production.
+- [ ] **W12.4 — Release client and beta operations.** Complete relevant
+  [Windows acceptance](WINDOWS_ACCEPTANCE.md), clean-machine portable ZIP,
+  tagged reproducible build, dependency notices, version/compatibility policy,
+  changelog and support/report channels. Verify native UI/Unicode/DPI,
+  timing/latency measurements and memory/frame budgets. Run limited beta,
+  monitor real queue/load/abuse and adjust capacity. Accept: all public gates
+  signed off with commit, deployment, tests, known limitations and rollback;
+  only then open registration/uploads to the intended audience.
+
+**W12 gate — public product:** ordinary user can install the game, create an
+account, publish/download/update maps, compete, view profiles/replays, and
+report issues; operator can moderate, monitor, recover and support the service.
+Public release is an explicit owner decision, not a feature flag enabled by CI.
+
+### W13+ — Extensions after core online product
+
+Future directions, not blockers or a second active backlog. Specify concrete
+tasks and acceptance only when starting each milestone.
+
+- W13: friends/follows, presence, notifications, favorites, profile customization;
+  privacy and blocking semantics.
+- W14: mapping collaboration, nominations, comments/discussions, map ratings,
+  collections and richer discovery.
+- W15: real-time rooms, multiplayer synchronization, chat and live spectator.
+  Use an authenticated real-time channel (e.g. SignalR) when required, not for
+  ordinary catalog/scoring requests; define authoritative room state, reconnect,
+  latency and moderation independently of ranked solo verification.
+- W16: tournaments, web portal consuming the same API, community tooling,
+  optional CDN/multi-node deployment when usage justifies it.
+
+## 4. Gameplay and mapping (parallel product work)
 
 - Calibrate Difficulty V5 and Performance V2 on matched-density patterns and
   real attempts (streams, jacks, alternating keys, diagonals, stamina).
-  Reading remains a separate diagnostic.
+  Reading remains a separate diagnostic. W9.4 owns competitive sign-off.
 - Play representative osu!taiko conversions and improve comfort/diversity
   from observed problems. Preserve every original hit and its timestamp.
 - Validate dense route rendering, feedback, HUD, waveform and metronome on
   real recordings and displays. Improve tools and visuals from player and
   mapper feedback, not speculative rewrites.
 - Build a representative local chart collection and validate progression.
+- Offline release: follow [Windows acceptance](WINDOWS_ACCEPTANCE.md);
+  clean-machine ZIP, onboarding, notices and reproducible tagged build.
 
-## 2. Private online playtest and ranking
+## 5. Acceptance record
 
-The native private vertical slice is implemented: sign-in, catalog, map
-download, server-issued play, replay upload and verified scores; editor
-publication, score history, revision leaderboards, profiles and global
-ranking are also available. The first Windows/WSL sign-in → download →
-HD play → verified result succeeded (10.7 PP).
-
-- Complete the remaining [private stand acceptance](../infra/dev/README.md):
-  rates, RD, retry/outbox across restarts, editor publication, second account,
-  ranked approval and profile/leaderboard updates.
-- Calibrate PP and eligibility; add incremental ranking projection when
-  justified, moderator authorization, audit and anomaly review.
-- Keep the offline game independent and keep the online workflow in the game.
-
-## 3. Release and public service
-
-- Complete the relevant [Windows acceptance](WINDOWS_ACCEPTANCE.md): measured
-  input/audio timing, disk-fault recovery, physical DPI/Unicode and GUI
-  usability, full-frame/memory profiling, clean-machine portable ZIP.
-- First public Windows release: onboarding, known limitations, dependency
-  notices, version and reproducible tagged build.
-- Before public online hosting: production identity, quotas, storage
-  reconciliation/GC, backup, monitoring, abuse/security tests, moderation,
-  privacy and actual [copyright/reporting workflows](../README.md#community-chart-packs-with-music--future-hosting-policy).
-  Public hosting is not enabled by the private playtest.
-
-Release/ranked acceptance is not a prerequisite for ordinary feature
-development. Optimize measured bottlenecks and fix reproducible defects.
-Before the first release, incompatible data changes are allowed; report
-them and update the contract and examples in the same commit.
+No new W7–W12 task is marked complete by this planning change.
+Use the private stand and Windows acceptance guides as execution procedures,
+not separate roadmaps. For each completed task record in this section (or link
+to its GitHub issue with evidence): task ID, commit, CI/test command and result,
+manual scenario/environment/result, unresolved defects. Keep the checklist
+current; do not duplicate finished history in future plans.
