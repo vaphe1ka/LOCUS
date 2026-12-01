@@ -7,6 +7,7 @@
 <body>
 <div id="online-workspace">
   <div id="online-details" class="panel">
+    <div id="online-thumbnail"></div>
     <div id="online-selection">
       <div class="eyebrow">SERVER REVISION</div>
       <div id="online-title">Select a difficulty</div>

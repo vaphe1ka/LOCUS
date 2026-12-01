@@ -230,6 +230,7 @@ bool NativeMenuUi::Initialize() {
 }
 
 void NativeMenuUi::Shutdown() {
+    ReleaseOnlineThumbnail();
     confirmation_.Attach(nullptr);
     if (confirmationContext_) {
         if (confirmationDocument_) {
@@ -295,6 +296,7 @@ void NativeMenuUi::Shutdown() {
 
 void NativeMenuUi::Activate(Page page) {
     if (visiblePage_ == page) return;
+    if(visiblePage_==Page::Online)ReleaseOnlineThumbnail();
     editorPointerRouter_.Reset();
     // Never keep keyboard focus in a document that is about to be hidden.
     // Otherwise Enter/Space on the next screen may target stale controls.
@@ -797,6 +799,7 @@ CatalogCommand NativeMenuUi::UpdateOnline(FrameInput& input,const account::Onlin
     }else if(focus&&focus->GetTagName()=="button"&&!focus->HasAttribute("disabled")&&enter)
         focus->Click();
     SuppressGlobalMenuShortcuts(input,!typing);
+    SyncOnlineThumbnail();
     context_->Update();
     if(input.backPressed) { onlinePresenter_.TakeCommand(); return {}; }
     return onlinePresenter_.TakeCommand();
@@ -1117,12 +1120,44 @@ void NativeMenuUi::RenderConfirmation() {
     EndBlendMode();
 }
 
+void NativeMenuUi::ReleaseOnlineThumbnail() noexcept {
+    if(onlineThumbnail_.id)UnloadTexture(onlineThumbnail_);
+    onlineThumbnail_={};
+    onlineThumbnailPage_.reset();
+}
+void NativeMenuUi::SyncOnlineThumbnail(){
+    const auto page=onlinePresenter_.ThumbnailPage();
+    if(page==onlineThumbnailPage_)return;
+    ReleaseOnlineThumbnail();
+    onlineThumbnailPage_=page;
+    if(!page)return;
+    // Fixed verified RGB raster prepared by the account worker. No file
+    // access, image decoding or content hashing in the render path.
+    Image image{};
+    image.data=const_cast<char*>(page->thumbnailRgb.data());
+    image.width=online::ThumbnailWidth;image.height=online::ThumbnailHeight;
+    image.mipmaps=1;image.format=PIXELFORMAT_UNCOMPRESSED_R8G8B8;
+    onlineThumbnail_=LoadTextureFromImage(image);
+    if(onlineThumbnail_.id)SetTextureFilter(onlineThumbnail_,TEXTURE_FILTER_BILINEAR);
+}
+void NativeMenuUi::DrawOnlineThumbnail(){
+    if(!ShowingOnline()||!onlineThumbnail_.id||!onlineDocument_||
+        onlinePresenter_.ThumbnailPage()!=onlineThumbnailPage_)return;
+    const auto bounds=RmlElementBounds(onlineDocument_->GetElementById("online-thumbnail"));
+    if(bounds.width<=0||bounds.height<=0)return;
+    const float scale=std::min(bounds.width/online::ThumbnailWidth,bounds.height/online::ThumbnailHeight);
+    const float w=online::ThumbnailWidth*scale,h=online::ThumbnailHeight*scale;
+    DrawTexturePro(onlineThumbnail_,{0,0,float(online::ThumbnailWidth),float(online::ThumbnailHeight)},
+        {bounds.x+(bounds.width-w)*0.5f,bounds.y+(bounds.height-h)*0.5f,w,h},{0,0},0,WHITE);
+}
+
 void NativeMenuUi::Render() {
     if (!context_ || visiblePage_ == Page::None) return;
     BeginBlendMode(BLEND_ALPHA_PREMULTIPLY);
     context_->Render();
     renderer_.EnableScissorRegion(false);
     EndBlendMode();
+    DrawOnlineThumbnail();
 }
 
 } // namespace locus::app

@@ -99,6 +99,9 @@ public:
 private:
     enum class Page { None, Home, Play, Settings, Editor, Results, Skin, Profile, Online };
     void Activate(Page page);
+    void SyncOnlineThumbnail();
+    void ReleaseOnlineThumbnail() noexcept;
+    void DrawOnlineThumbnail();
     bool RefreshLayoutMetrics();
     void PumpInput(bool dispatchKeyboard = true, bool forceLayout = false,
                    bool dispatchEnter = true);
@@ -109,6 +112,8 @@ private:
     RmlNativeFiles files_;
     RmlRaylibSystem system_;
     RmlRaylibRenderer renderer_;
+    Texture2D onlineThumbnail_{};
+    std::shared_ptr<const online::CatalogPage> onlineThumbnailPage_;
     Rml::Context* context_ = nullptr;
     Rml::Context* confirmationContext_ = nullptr;
     Rml::ElementDocument* confirmationDocument_ = nullptr;

@@ -14,6 +14,7 @@ public:
     void Click(Rml::Element* target);
     CatalogCommand TakeCommand();
     void Search();
+    std::shared_ptr<const online::CatalogPage> ThumbnailPage() const noexcept;
 private:
     void Details();
     void ResetSearch();

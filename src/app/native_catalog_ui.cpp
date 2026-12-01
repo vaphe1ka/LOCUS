@@ -201,6 +201,11 @@ bool NativeCatalogUi::Sync(const account::SessionView& session,const account::Ca
     Details();
     return true;
 }
+std::shared_ptr<const online::CatalogPage> NativeCatalogUi::ThumbnailPage() const noexcept {
+    if(!signedIn_||!page_||page_->thumbnailRgb.size()!=online::ThumbnailBytes||
+        queueOpen_||historyOpen_||leaderboardOpen_||profileOpen_||rankingOpen_)return {};
+    return page_;
+}
 void NativeCatalogUi::Details() {
     if(!document_) return;
     const auto text=[&](const char* id,const std::string& value){UpdateRmlText(document_->GetElementById(id),value);};
@@ -256,6 +261,8 @@ void NativeCatalogUi::Details() {
         setMeta=core::utf8::Truncate(setMeta,320);
     }
     text("online-set-meta",setMeta);
+    if(auto* slot=document_->GetElementById("online-thumbnail"))
+        slot->SetProperty("display",ThumbnailPage()?"block":"none");
     disable("online-view-set",!allowed||!row||(page_&&!page_->publicationId.empty()));
     text("online-title",row?row->title:"Select a difficulty");
     text("online-artist",row?row->artist:"");
