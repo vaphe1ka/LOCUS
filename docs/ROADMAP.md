@@ -30,7 +30,7 @@ Concrete regressions live in GitHub Issues; see [engineering status](REFACTORING
 ## 2. Online baseline (implemented, not fully accepted)
 
 The private native vertical slice includes Keycloak sign-in, PostgreSQL schema
-15, catalog, immutable package download, server-issued attempts, replay upload
+19, catalog, immutable package download, server-issued attempts, replay upload
 and C++ verification, editor publication, private score history, ranked revision
 leaderboards, public profile and global Ranking V1. Windows/WSL sign-in →
 download → HD play → verified 10.7 PP was confirmed once. It is not proof of
@@ -417,6 +417,17 @@ a removed chart are no longer publicly deliverable; verified history is retained
 SET confirms the full replacement and warns that omitted difficulties are
 withdrawn; local trash actions explicitly do not modify the online set.
 Physical acceptance and latest CI remain pending.
+W7.5 implementation: schemas 17–18 add owner-scoped idempotent abandonment
+and opaque pre-issuance tombstones; expired, revoked and abandoned unused
+attempts release active quota. Daily request caps preserve bounded admission.
+The native account worker saves an immutable attempt intent before issuance,
+reconciles it after restart/account return and prioritizes a durable replay
+instead of abandonment. Exclusive owner/origin leases prevent competing
+processes from mutating the same journal. QUEUE exposes recovery errors and
+terminal states; transport/ambiguous errors preserve the request identity.
+Portable recovery tests cover preemptive cancellation, an accepted replay,
+corrupt local data and owner isolation. Latest full CI and physical W7.5
+acceptance pending. Permanent retention/storage policy belongs to W11.
 No W7 task is marked complete.
 Use the private stand and Windows acceptance guides as execution procedures,
 not separate roadmaps. For each completed task record in this section (or link
