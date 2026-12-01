@@ -30,7 +30,7 @@ Concrete regressions live in GitHub Issues; see [engineering status](REFACTORING
 ## 2. Online baseline (implemented, not fully accepted)
 
 The private native vertical slice includes Keycloak sign-in, PostgreSQL schema
-19, catalog, immutable package download, server-issued attempts, replay upload
+21, searchable catalog, immutable package download, server-issued attempts, replay upload
 and C++ verification, editor publication, private score history, ranked revision
 leaderboards, public profile and global Ranking V1. Windows/WSL sign-in →
 download → HD play → verified 10.7 PP was confirmed once. It is not proof of
@@ -428,7 +428,23 @@ terminal states; transport/ambiguous errors preserve the request identity.
 Portable recovery tests cover preemptive cancellation, an accepted replay,
 corrupt local data and owner isolation. Latest full CI and physical W7.5
 acceptance pending. Permanent retention/storage policy belongs to W11.
-No W7 task is marked complete.
+All three CI workflows passed at `2a4ce8a` (Windows 46766937827,
+portable 46766937708, backend 46766937790). Physical W7 acceptance is still
+open; no W7 task is marked complete.
+
+W8.1 implementation: schema 20 persists mapper and tags from validated
+package metadata and maintains an NFC/case-normalized search projection with
+partial trigram and ordering indexes (`5325d4e`). Historical publications
+have empty mapper/tags until republished. Both map list endpoints support
+literal substring search, rank/star filters, stable ID or star ordering,
+and a filter-bound live cursor. Authenticated set detail returns all current
+visible difficulties in one bounded response (`9951ad1`, `9e99c4b`). The
+native ONLINE screen has search, filter, sort, set detail and generation-
+checked cancellation (`8c80e7c`, `7afe031`). `5a4e774` adds the seeded 10k-set
+HTTP/pagination and index-plan regression and direct-ID visibility checks.
+Backend CI passed at `7afe031`; latest full CI and physical acceptance remain
+pending. Safe thumbnail generation/delivery/rendering is not implemented;
+W8.1 remains open.
 Use the private stand and Windows acceptance guides as execution procedures,
 not separate roadmaps. For each completed task record in this section (or link
 to its GitHub issue with evidence): task ID, commit, CI/test command and result,
