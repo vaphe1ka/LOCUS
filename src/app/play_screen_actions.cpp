@@ -22,6 +22,12 @@ bool PlayScreenActions::HandleControls(const FrameInput& input, double now) {
         dragging_=false;
         return true;
     } else if (input.pausePressed && !context_.outro.Active()) {
+        // The pause gesture discards coincident directional edges, but must
+        // not erase an overflow that happened while the attempt was active.
+        const bool playing=custom ? context_.local.Playing() : context_.demo.Playing();
+        const bool paused=custom ? context_.local.Paused() : context_.demo.Paused();
+        if (playing && !paused && input.exactDirectionEvents && input.directionEvents.overflowed)
+            context_.game.MarkInputIntegrityLost();
         context_.game.TogglePause(custom, now);
     }
     if (!context_.game.IsSpectator()) { dragging_=false; return false; }

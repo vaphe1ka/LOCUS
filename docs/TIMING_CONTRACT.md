@@ -130,3 +130,5 @@ through and after the endpoint, not a separately drawn straight line.
 ChartPlayback now builds the shared TempoProjection once at Configure and performs indexed lookups rather than scanning the tempo map on every tick query. Exact authored event times and judgement rules are unchanged. A native input queue overflow is surfaced as lost input integrity for the active attempt; the truncated event batch cannot be scored as a saved local or submitted online result. Retry resets this flag. Suppression tracks keys pressed during the overflow until all physical keys release.
 
 Pause snapshots the consumed position before stopping output. Resume reanchors the fallback rate clock to that position. A rate change at EOF preserves the completed cursor. Deterministic fake-driver regressions cover these transitions; physical device timing is not yet validated.
+
+Window focus loss resets held keys but retains an input-loss marker if overflow or unprocessed press edges would otherwise disappear. A coincident pause command also retains input loss from an active attempt; restart begins a new attempt. This does not claim improved physical timestamp accuracy.

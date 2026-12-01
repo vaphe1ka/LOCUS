@@ -100,7 +100,18 @@ public:
     // The held state is retained so an already-down key cannot re-trigger.
     void DiscardPending() noexcept { pending_.Clear(); overflowed_=false; }
 
-    // On lost window focus, the OS may never send the corresponding key-up.
+    // Focus loss can occur after an overflow but before the frame drains
+    // it. Reset key state without hiding already lost scored input. Also
+    // report pending press edges discarded by the focus transition.
+    void FocusLost() noexcept {
+        const bool lost=overflowed_ || std::any_of(pending_.events.begin(),
+            pending_.events.begin()+pending_.size,
+            [](const DirectionKeyEvent& e) { return e.pressed; });
+        Reset();
+        overflowed_=lost;
+    }
+
+    // Full reset at binding/configuration changes, not at window focus loss.
     void Reset() noexcept {
         pending_.Clear();
         held_.fill(false);

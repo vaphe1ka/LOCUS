@@ -110,7 +110,7 @@ void CaptureNativeDirectionMessage(unsigned message, std::uintptr_t wparam,
     if (!active) return;
     if (message == WM_KILLFOCUS ||
         (message == WM_ACTIVATEAPP && !wparam)) {
-        active->Reset();
+        active->FocusLost();
         return;
     }
     const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;

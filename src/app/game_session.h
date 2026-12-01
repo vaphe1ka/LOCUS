@@ -69,6 +69,9 @@ public:
     // still contain the legacy variable-rate flag.
     bool VariablePracticeRate() const noexcept { return variablePracticeRate_; }
     bool InputIntegrityLost() const noexcept { return inputIntegrityLost_; }
+    void MarkInputIntegrityLost() noexcept {
+        if (!IsSpectator()) inputIntegrityLost_=true;
+    }
     void SetGlobalOffsetMs(int milliseconds) noexcept {
         configuredOffsetMs_ = milliseconds;
     }

@@ -149,5 +149,24 @@ int main() {
                 !input.Observe(70,false,4.05),"suppression tracks every newly held key");
     ok &= Check(input.Observe(74,true,4.06) && input.Drain().size==1,
                 "fresh press accepted only after all physical keys release");
+    // Focus loss must not silently erase the overflow marker or discard
+    // fresh, unprocessed key-downs without invalidating the attempt.
+    input.Reset();
+    for (std::size_t i=0;i<app::DirectionKeyBatch::kCapacity;++i)
+        input.Observe(74,(i%2)==0,5.0+i*.001);
+    input.Observe(74,true,6.0);
+    input.FocusLost();
+    input.FocusLost(); // WM_KILLFOCUS and WM_ACTIVATEAPP may both arrive
+    const auto lost=input.Drain();
+    ok &= Check(lost.Empty() && lost.overflowed && !input.Held()[0] &&
+                !input.Drain().overflowed,"focus loss retains overflow exactly once");
+    input.Observe(75,true,7.0);
+    input.FocusLost();
+    ok &= Check(input.Drain().overflowed,"unprocessed presses lost to focus are reported");
+    input.Observe(75,true,8.0);
+    input.Drain();
+    input.Observe(75,false,8.1);
+    input.FocusLost();
+    ok &= Check(!input.Drain().overflowed,"discarded release alone does not invalidate scoring");
     return ok ? 0 : 1;
 }
