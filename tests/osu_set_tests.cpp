@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "app/song_library.h"
 #include "app/taiko_audio.h"
 #include "app/editor_waveform.h"
@@ -166,6 +167,34 @@ int main() {
     Check(!mp3Bytes.empty(),"MP3 fixture");
     const auto mp3Wave=DecodeEditorWaveform(std::vector<std::uint8_t>(mp3Bytes.begin(),mp3Bytes.end()),".mp3");
     Check(mp3Wave && mp3Wave->Duration()>0,"streaming MP3 waveform");
+    // The production pitch decoder reuses the waveform codec. Verify
+    // all three native seek paths and bounded MP3 index on actual fixtures.
+    const auto seekable=[&](std::string_view bytes,MusicFileType type) {
+        auto decoder=OpenPcmDecoder(bytes,type);
+        if (!decoder) return false;
+        decoder->PrepareSeeking();
+        const auto channels=decoder->Channels();
+        std::vector<float> first(32*channels),again(32*channels),later(32*channels);
+        const auto got=decoder->ReadFrames(first.data(),32);
+        if (!got || !decoder->SeekFrame(0) ||
+            decoder->ReadFrames(again.data(),got)!=got ||
+            !std::equal(first.begin(),first.begin()+got*channels,again.begin())) return false;
+        return decoder->SeekFrame(1) && decoder->ReadFrames(later.data(),1)==1 &&
+            decoder->SeekFrame(0) && decoder->ReadFrames(again.data(),got)==got;
+    };
+    Check(seekable(audio,MusicFileType::Wav),"native WAV seek");
+    Check(seekable(mp3Bytes,MusicFileType::Mp3),"indexed MP3 seek");
+    Check(seekable(oggBytes,MusicFileType::Ogg),"native Vorbis seek");
+    {
+        auto decoder=OpenPcmDecoder(audio,MusicFileType::Wav);
+        Check(decoder && decoder->SampleRate()==8000,"seek fixture sample rate");
+        std::vector<float> block(8000*decoder->Channels());
+        Check(decoder->ReadFrames(block.data(),8000)==8000,"reference first second");
+        std::vector<float> slice(64*decoder->Channels());
+        Check(decoder->SeekFrame(4000) && decoder->ReadFrames(slice.data(),64)==64 &&
+            std::equal(slice.begin(),slice.end(),block.begin()+4000*decoder->Channels()),
+            "WAV forward seek matches exact non-silent source samples");
+    }
     Check(!OpenPcmDecoder("bad",MusicFileType::Wav) &&
           !OpenPcmDecoder("bad",MusicFileType::Ogg),"invalid decoder input");
     Check(AnalyzeTaikoAudio("bad",MusicFileType::Ogg,500).attacks.empty(),"invalid Vorbis");

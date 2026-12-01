@@ -46,7 +46,7 @@
 
 ### T04. Контракт часов и скоростей воспроизведения
 
-**Состояние.** Единое преобразование монотонного времени нажатия в song time, snapshot raw/visual, silent preroll/tail, rate/pause/seek; SoundTouch и один retained PCM-буфер. Локальный PLAY с HT/DT готовит PCM на worker до старта; NC/DC пропускают декодирование PCM.
+**Состояние.** Единое преобразование монотонного времени нажатия в song time, snapshot raw/visual, silent preroll/tail, rate/pause/seek; SoundTouch использует seekable CPU-декодер и ограниченные PCM-блоки без полного Wave. PLAY/replay/online/TEST готовят pitch-декодер на worker; NC/DC пропускают эту подготовку. Пополнение буферов обычной музыки, демо и SoundTouch вынесено из кадра; startup/seek/prime пока на owner thread.
 
 **Приёмка / оставшееся.** Loopback или внешняя запись на 100/50/125% в PLAY и 10% в редакторе: startup, нота на 0, intro skip, pause/resume, rate change на паузе, seek, конец аудио, отсутствие устройства. Указать устройство, буфер, sample rate, median/P95/max ошибки, задержку первой декомпрессии и peak RSS. SoundTouch rate clock не считать подтверждённым hardware cursor.
 

@@ -114,7 +114,7 @@ private:
     std::uint64_t sourceRevision_=0;
     // The memory stream borrows source_->bytes until stream destruction.
     std::shared_ptr<const EncodedMusicSource> source_;
-    // Lazily decoded on sub-100% playback, keeps pitch at 1.0.
+    // Seekable bounded PCM/DSP transport for non-native preserved pitch.
     std::unique_ptr<PitchPreservingStream> stretch_;
     bool activeStretch_ = false;
     std::unique_ptr<MusicOutputStream> stream_;
