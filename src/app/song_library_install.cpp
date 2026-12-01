@@ -115,8 +115,35 @@ bool SongLibrary::CreateDifficulty(const fs::path& sourceAudio,
                                    fs::path& installedChart,
                                    std::string& error,
                                    const fs::path& targetSet) {
-    MarkDiskMutation();
+    CreatedDifficulty receipt;
     installedChart.clear();
+    if (!CreateDifficultyOnDisk(sourceAudio,chart,receipt,error,targetSet)) return false;
+    installedChart=receipt.file;
+    std::string notice;
+    if (!Refresh(notice)) {
+        error="Difficulty saved on disk, but library refresh failed: "+notice;
+        return false;
+    }
+    int song=-1,difficulty=-1;
+    if (!FindChart(installedChart,song,difficulty)) {
+        error="Difficulty saved on disk, but library index omitted it: "+notice;
+        return false;
+    }
+    const auto& indexed=Songs()[static_cast<std::size_t>(song)].charts[static_cast<std::size_t>(difficulty)];
+    if (!indexed.indexedFingerprintValid || indexed.indexedContentFingerprint!=receipt.fingerprint ||
+        indexed.metadata.difficultyId!=receipt.difficultyId) {
+        error="Difficulty saved on disk, but its generation changed before indexing.";
+        return false;
+    }
+    error.clear();
+    return true;
+}
+
+bool SongLibrary::CreateDifficultyOnDisk(const fs::path& sourceAudio,
+        const core::LoadedChart& chart,CreatedDifficulty& receipt,
+        std::string& error,const fs::path& targetSet) {
+    MarkDiskMutation();
+    receipt={};
     std::error_code ec;
     const fs::path source = fs::canonical(sourceAudio, ec);
     if (ec || !fs::is_regular_file(source, ec)) {
@@ -200,9 +227,10 @@ bool SongLibrary::CreateDifficulty(const fs::path& sourceAudio,
             if (!exists) RollBackUnpublishedSet(audio, {}, error);
             return false;
         }
+        std::uint64_t fingerprint=0;
         if (!SaveChartWithAudioPath(result.wstring(), audio.wstring(),
                                     installed, error, true,
-                                    ChartWriteMode::CreateNew)) {
+                                    ChartWriteMode::CreateNew,&fingerprint)) {
             if (!exists) RollBackUnpublishedSet(audio, {}, error);
             return false;
         }
@@ -210,19 +238,7 @@ bool SongLibrary::CreateDifficulty(const fs::path& sourceAudio,
             RollBackUnpublishedSet(audio, result, error);
             return false;
         }
-    }
-    // Disk commit has completed. Return its path even if indexing fails,
-    // so callers can resume/repair instead of creating another difficulty.
-    installedChart = result;
-    std::string notice;
-    if (!Refresh(notice)) {
-        error = "Difficulty saved on disk, but library refresh failed: " + notice;
-        return false;
-    }
-    int indexedSong = -1, indexedChart = -1;
-    if (!FindChart(installedChart, indexedSong, indexedChart)) {
-        error = "Difficulty saved on disk, but library index omitted it: " + notice;
-        return false;
+        receipt={std::move(result),fingerprint,std::move(installed.difficultyId)};
     }
     error.clear();
     return true;

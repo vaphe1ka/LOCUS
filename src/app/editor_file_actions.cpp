@@ -473,28 +473,38 @@ EditorFileActions::SaveOutcome EditorFileActions::WriteSave(SaveRequest request,
     } else {
         const auto target=!request.targetSet.empty()?request.targetSet:
             installed?current.parent_path():fs::path{};
-        out.indexed=index.CreateDifficulty(request.sourceAudio,checked,out.destination,error,target);
-        if (out.destination.empty()) {
+        CreatedDifficulty receipt;
+        if (!index.CreateDifficultyOnDisk(request.sourceAudio,checked,receipt,error,target)) {
             out.status="SAVE FAILED: "+error;
             return out;
         }
-        // Capture the exact installed generation; even a post-commit scan
-        // failure must not make the next Ctrl+S create a second difficulty.
-        const std::string scanError=error;
+        out.destination=std::move(receipt.file);
+        out.fingerprint=receipt.fingerprint;
+        // Never adopt bytes from a second writer as our own saved draft.
         core::LoadedChart reopened;
-        std::uint64_t fingerprint=0;
-        if (!OpenChartWithAudioPath(out.destination.wstring(),reopened,out.audio,error,nullptr,&fingerprint) ||
+        if (!OpenChartWithAudioPath(out.destination.wstring(),reopened,out.audio,error,&receipt.fingerprint) ||
+            reopened.difficultyId!=receipt.difficultyId ||
             !core::PrepareChartForSong(reopened,request.duration,error)) {
             out.status="CHART SAVED ON DISK; REOPEN FAILED: "+error;
             return out;
         }
-        out.fingerprint=fingerprint;
         out.saved=std::move(reopened);
-        error=scanError;
+        out.indexed=!refresh || index.Refresh(error,nullptr,true);
     }
     if (!out.indexed)
         out.status="CHART SAVED ON DISK; LIBRARY RESCAN FAILED: "+error+" - RETRY CTRL+S";
+    else if (refresh && !VerifySavedIndex(out,index))
+        out.status="CHART SAVED ON DISK; INDEXED GENERATION CHANGED; REOPEN OR SAVE A COPY";
     return out;
+}
+
+bool EditorFileActions::VerifySavedIndex(const SaveOutcome& out,const SongLibrary& index) {
+    if (!out.saved || !out.fingerprint || out.destination.empty()) return false;
+    int song=-1,chart=-1;
+    if (!index.FindChart(out.destination,song,chart)) return false;
+    const auto& indexed=index.Songs()[static_cast<std::size_t>(song)].charts[static_cast<std::size_t>(chart)];
+    return indexed.indexedFingerprintValid && indexed.indexedContentFingerprint==*out.fingerprint &&
+        indexed.metadata.difficultyId==out.saved->difficultyId;
 }
 
 bool EditorFileActions::ApplySave(SaveOutcome out) {
@@ -510,10 +520,6 @@ bool EditorFileActions::ApplySave(SaveOutcome out) {
         context_.loadedAudioPath=out.audio;
         if (!newDifficultySet_.empty()) MarkWorkspaceViewChanged();
         newDifficultySet_.clear();
-    }
-    if (out.indexed && out.index && !context_.library.PublishScannedIndex(std::move(*out.index))) {
-        out.indexed=false;
-        out.status="CHART SAVED ON DISK; LIBRARY RESCAN FAILED";
     }
     if (!out.status.empty()) {
         context_.status=std::move(out.status);
@@ -576,8 +582,12 @@ bool EditorFileActions::QueueSave(SaveBatch requests) {
                 if (diskChanged) {
                     try {
                         std::string notice;
-                        if (index->Refresh(notice,nullptr,true)) batch.index=std::move(index);
-                        else if (batch.error.empty())
+                        if (index->Refresh(notice,nullptr,true)) {
+                            for (auto& entry:batch.writes)
+                                if (entry.second.status.empty() && !VerifySavedIndex(entry.second,*index))
+                                    entry.second.status="CHART SAVED ON DISK; INDEXED GENERATION CHANGED; REOPEN OR SAVE A COPY";
+                            batch.index=std::move(index);
+                        } else if (batch.error.empty())
                             batch.error="CHART SAVED ON DISK; LIBRARY RESCAN FAILED: "+notice;
                     } catch (const std::exception& e) {
                         if (batch.error.empty())
@@ -1018,10 +1028,6 @@ bool EditorFileActions::ApplyParkedSave(const std::filesystem::path& file,
     }
     MarkWorkspaceViewChanged();
     if (updatedFile) *updatedFile=destination;
-    if (out.indexed && out.index && !context_.library.PublishScannedIndex(std::move(*out.index))) {
-        out.indexed=false;
-        out.status="CHART SAVED ON DISK; LIBRARY RESCAN FAILED";
-    }
     if (!out.status.empty()) {
         context_.status=std::move(out.status);
         return false;

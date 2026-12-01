@@ -106,6 +106,14 @@ struct LibraryImportBatch {
     std::string Summary() const;
 };
 
+// Exact receipt of an exclusive chart publication. A later catalog scan
+// or reopen cannot redefine the generation written by this transaction.
+struct CreatedDifficulty {
+    std::filesystem::path file;
+    std::uint64_t fingerprint=0;
+    std::string difficultyId;
+};
+
 // On-disk Songs folders are authoritative. The RAM index can be seeded by
 // an optional derived persistent cache and is refreshed at startup/import,
 // or explicit rescan, never for every play.
@@ -153,6 +161,11 @@ public:
                           std::filesystem::path& installedChart,
                           std::string& error,
                           const std::filesystem::path& targetSet = {});
+    // Disk transaction only. Caller owns the eventual index refresh;
+    // a receipt is issued only after the chart and its manifest commit.
+    bool CreateDifficultyOnDisk(const std::filesystem::path& sourceAudio,
+                          const core::LoadedChart& chart,CreatedDifficulty& receipt,
+                          std::string& error,const std::filesystem::path& targetSet = {});
     bool DuplicateDifficulty(const std::filesystem::path& original,
                              std::filesystem::path& copied,
                              std::string& error);

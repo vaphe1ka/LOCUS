@@ -158,8 +158,8 @@ private:
         std::wstring audio;
         std::string status;
         bool indexed=false;
-        std::unique_ptr<SongLibrary> index;
     };
+    static bool VerifySavedIndex(const SaveOutcome& outcome,const SongLibrary& index);
     std::optional<SaveRequest> CaptureSave(bool saveAs,double now);
     static SaveOutcome WriteSave(SaveRequest request,SongLibrary& index,bool refresh=true);
     bool ApplySave(SaveOutcome outcome);
