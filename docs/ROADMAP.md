@@ -30,7 +30,7 @@ Concrete regressions live in GitHub Issues; see [engineering status](REFACTORING
 ## 2. Online baseline (implemented, not fully accepted)
 
 The private native vertical slice includes Keycloak sign-in, PostgreSQL schema
-21, searchable catalog, immutable package download, server-issued attempts, replay upload
+22, searchable catalog, immutable package download, server-issued attempts, replay upload
 and C++ verification, editor publication, private score history, ranked revision
 leaderboards, public profile and global Ranking V1. Windows/WSL sign-in →
 download → HD play → verified 10.7 PP was confirmed once. It is not proof of
@@ -442,9 +442,26 @@ visible difficulties in one bounded response (`9951ad1`, `9e99c4b`). The
 native ONLINE screen has search, filter, sort, set detail and generation-
 checked cancellation (`8c80e7c`, `7afe031`). `5a4e774` adds the seeded 10k-set
 HTTP/pagination and index-plan regression and direct-ID visibility checks.
-Backend CI passed at `7afe031`; latest full CI and physical acceptance remain
-pending. Safe thumbnail generation/delivery/rendering is not implemented;
-W8.1 remains open.
+Schema 22 adds publication-bound 192×108 RGB24 thumbnails generated in the
+isolated media worker (protocol 2), with digest verification and authenticated
+delivery for visible current publications. The native renderer uses verified
+fixed-size pixels without decoding an untrusted image in the client.
+Older publications need republishing to obtain thumbnails. Backend CI passed
+at `0066a44` (run 46773005942), including the catalog and media checks.
+Physical Windows acceptance remains open; W8.1 implementation is complete
+but the acceptance checkbox stays open.
+
+W8.2 implementation slice: explicit DOWNLOAD freezes the immutable revision
+and archive identity in a durable owner/origin journal before archive transfer.
+RETRY DOWNLOAD reauthorizes the same revision; DISCARD REQUEST removes only
+the pending request, not installed content. Transfer progress, verifying
+state, cancellation, restart recovery, exclusive per-origin transfer lock and
+8 GiB / 4096 archive cache admission are implemented. The verified temporary
+archive is adopted without an extra full copy. Portable and account tests
+cover stale descriptors, recovery, cancellation and scoped discard.
+Installed archive inventory for every difficulty and integration with ordinary
+offline/online PLAY are still pending. Full CI is blocked by the independent
+Taiko conversion regression; physical acceptance remains pending.
 Use the private stand and Windows acceptance guides as execution procedures,
 not separate roadmaps. For each completed task record in this section (or link
 to its GitHub issue with evidence): task ID, commit, CI/test command and result,
