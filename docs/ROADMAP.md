@@ -381,6 +381,10 @@ a read-only status command; the private stand guide includes restart/update
 and two-account acceptance. Existing single-account stands use manual B
 provisioning. Automated checks: bootstrap fixture and real Keycloak CI
 cover both identities; CI result and physical Windows acceptance pending.
+W7.2 implementation in progress: owner-scoped current set list and detail
+API expose stable server IDs and current publication identity; OpenAPI and
+authenticated integration checks added. Native editor consumption, persistent
+outbox, and restart/retry acceptance remain pending.
 No W7 task is marked complete.
 Use the private stand and Windows acceptance guides as execution procedures,
 not separate roadmaps. For each completed task record in this section (or link
