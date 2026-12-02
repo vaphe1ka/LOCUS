@@ -991,3 +991,11 @@ or delete history. The signed request and operator resolution serialize
 on the same owner row, avoiding an UPDATE grant solely for receipt locks.
 SQL denials and effective-column grant rejection join the existing real
 HTTP privacy workflow tests. No migration or wire change; CI pending.
+
+W11.4 private metrics export: queues metrics formats the existing bounded
+queue/storage/host/alert snapshot as Prometheus-compatible gauges with
+fixed label domains and sample timestamp. Alert breaches remain exportable
+with successful status; probe failures emit no snapshot. CI exercises real
+aged queue and low-storage thresholds; no per-job or player IDs. Deployment
+documentation covers atomic textfile publication and stale/absent alerts.
+External collector/routing and real-host acceptance remain pending.
