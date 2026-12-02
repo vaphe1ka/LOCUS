@@ -142,18 +142,21 @@ std::optional<LeaderboardPage> ParseLeaderboard(const net::HttpResult& response,
     std::string error;
     if(!core::detail::ValidateJsonStructure(response.body,error))return {};
     const auto j=Json::parse(response.body,nullptr,false);
-    if(!j.is_object()||j.size()!=3)return {};
+    if(!j.is_object()||j.size()!=5)return {};
     LeaderboardPage page;
     std::set<std::string> players,attempts;
     try{
         page.revisionId=j.at("revisionId").get<std::string>();
+        if(!j.at("ranked").is_boolean()||!Int(j,"policyVersion",1,page.policyVersion)||page.policyVersion!=1)return {};
+        page.ranked=j.at("ranked").get<bool>();
         if(page.revisionId!=revision||!Int(j,"performanceVersion",core::kPerformanceVersion,page.performanceVersion)||
             page.performanceVersion!=core::kPerformanceVersion)return {};
         const auto& items=j.at("items");
         if(!items.is_array()||items.size()>LeaderboardLimit)return {};
         for(const auto& row:items){
-            if(!row.is_object()||row.size()!=8)return {};
+            if(!row.is_object()||row.size()!=9||!row.at("rankApproved").is_boolean())return {};
             LeaderboardEntry e;
+            e.rankApproved=row.at("rankApproved").get<bool>();
             e.attemptId=row.at("attemptId").get<std::string>();
             e.playerId=row.at("playerId").get<std::string>();
             e.displayName=row.at("displayName").get<std::string>();

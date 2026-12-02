@@ -400,16 +400,16 @@ void NativeCatalogUi::LeaderboardDetails(bool allowed,bool ranked){
     if(auto* e=document_->GetElementById("online-leaderboard-panel"))
         e->SetProperty("display",leaderboardOpen_?"flex":"none");
     disable("online-show-leaderboard",!allowed||selected_.empty()||leaderboardOpen_);
-    disable("online-leaderboard-refresh",!allowed||!ranked||!leaderboardOpen_);
+    disable("online-leaderboard-refresh",!allowed||!leaderboardOpen_);
     disable("online-leaderboard-cancel",!busy);
-    auto page=leaderboardOpen_&&ranked&&leaderboard_.revisionId==selected_?leaderboard_.page:nullptr;
+    auto page=leaderboardOpen_&&leaderboard_.revisionId==selected_?leaderboard_.page:nullptr;
     if(leaderboardRows_!=page){
         leaderboardRows_=std::move(page);
         std::string markup;
         std::size_t rank=0;
         if(leaderboardRows_)for(const auto& e:leaderboardRows_->items){
             const auto name="#"+std::to_string(++rank)+"  "+e.displayName+(e.playerId==owner_?" (YOU)":"");
-            const auto stats=Stars(e.pp)+" PP / "+Stars(e.accuracyPercent)+"% / "+
+            const auto stats=Stars(e.pp)+(leaderboardRows_->ranked&&e.rankApproved?" PP / ":" MAP POINTS / ")+Stars(e.accuracyPercent)+"% / "+
                 std::to_string(e.maxCombo)+"x / "+core::FormatMods(e.ratePercent,e.modFlags);
             markup+="<div class='online-history-row'><button class='online-player-link quiet' data-action='online-player-profile' data-player='"+
                 EscapeRml(e.playerId)+"'><span class='button-label'>"+EscapeRml(name)+
@@ -424,13 +424,13 @@ void NativeCatalogUi::LeaderboardDetails(bool allowed,bool ranked){
             if(button){if(allowed)button->RemoveAttribute("disabled");else button->SetAttribute("disabled",true);}
         }
     std::string status="Refresh to load leaderboard";
-    if(!ranked)status="UNRANKED / No ranked leaderboard";
-    else if(busy)status="Loading leaderboard...";
+    if(busy)status="Loading leaderboard...";
     else if(leaderboard_.revisionId==selected_){
         if(leaderboard_.phase==Phase::Failed||leaderboard_.phase==Phase::Cancelled)status=Status(leaderboard_.status);
-        else if(leaderboardRows_)status=leaderboardRows_->items.empty()?"No rank-approved scores yet":
-            "Top "+std::to_string(leaderboardRows_->items.size())+" / best PP per player / PP V4";
-    }
+        else if(leaderboardRows_)status=(leaderboardRows_->ranked?std::string("RANKED / "):std::string("UNRANKED / NO GLOBAL PP / "))+
+            (leaderboardRows_->items.empty()?"No public scores yet":
+            "Top "+std::to_string(leaderboardRows_->items.size())+" / best score per player");
+    }else if(!ranked)status="UNRANKED / NO GLOBAL PP / Refresh to load";
     UpdateRmlText(document_->GetElementById("online-leaderboard-status"),status);
 }
 void NativeCatalogUi::RankingDetails(bool available){
@@ -681,7 +681,7 @@ void NativeCatalogUi::Click(Rml::Element* target) {
         if(selected_.empty()||!page_)return;
         leaderboardOpen_=true;queueOpen_=historyOpen_=profileOpen_=profileFromBoard_=rankingOpen_=profileFromRanking_=false;Details();
         const auto row=std::find_if(page_->items.begin(),page_->items.end(),[&](const auto& e){return e.revisionId==selected_;});
-        if(row!=page_->items.end()&&row->ranked){
+        if(row!=page_->items.end()){
             pending_.action=CatalogAction::Leaderboard;pending_.revisionId=selected_;pending_.pageRevision=catalog_.revision;
         }
         return;

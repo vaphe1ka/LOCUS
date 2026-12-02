@@ -30,7 +30,7 @@ Concrete regressions live in GitHub Issues; see [engineering status](REFACTORING
 ## 2. Online baseline (implemented, not fully accepted)
 
 The private native vertical slice includes Keycloak sign-in, PostgreSQL schema
-22, searchable catalog, immutable package download, server-issued attempts, replay upload
+23, searchable catalog, immutable package download, server-issued attempts, replay upload
 and C++ verification, editor publication, private score history, ranked revision
 leaderboards, public profile and global Ranking V1. Windows/WSL sign-in →
 download → HD play → verified 10.7 PP was confirmed once. It is not proof of
@@ -509,3 +509,12 @@ sets: verified extraction, encoded audio and decoded artwork, with the
 extraction released on the worker. A stable publication key avoids reopening
 when selecting sibling difficulties. Inventory V3 adds previewStartMs and
 rebuilds older derived indexes. Physical desktop acceptance remains open.
+
+W9.1 first slice: schema 23 separates board approval from global rank approval.
+Existing rank-approved scores remain public, but previously unapproved scores
+are not retrospectively exposed. Trusted private auto-approval publishes eligible
+verified scores on Unranked maps without granting global PP; operator `ranking
+score UUID publish` grants board-only visibility, `revoke` removes both approvals.
+The map board API returns explicit ranked/policy/row approval fields; native
+ONLINE supports both ranked and unranked maps. Cursor, own rank, mod categories
+and physical acceptance remain open. Update server/client together.

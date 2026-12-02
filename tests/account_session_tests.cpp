@@ -743,7 +743,8 @@ int main() {
             Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"unranked catalog");
             const auto next=manager.CatalogSnapshot();
             Check(!manager.BeginLeaderboard(id,first.revision)&&
-                !manager.BeginLeaderboard(next.page->items.front().revisionId,next.revision),"unranked or stale board denied");
+                manager.BeginLeaderboard(next.page->items.front().revisionId,next.revision),"unranked board allowed, stale page denied");
+            Until([&]{return manager.LeaderboardSnapshot().phase==MapFetchPhase::Succeeded;},"unranked board ready");
         }
     }
     for(bool logout:{false,true}) {

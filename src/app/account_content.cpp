@@ -298,7 +298,7 @@ bool SessionManager::BeginLeaderboard(std::string_view id,std::uint64_t catalogR
         content_.catalog.revision!=catalogRevision||!content_.catalog.page||content_.catalog.playerId!=view_.player->id||
         !online::LeaderboardPath(id))return false;
     const auto& rows=content_.catalog.page->items;
-    if(std::none_of(rows.begin(),rows.end(),[id](const auto& row){return row.revisionId==id&&row.ranked;}))return false;
+    if(std::none_of(rows.begin(),rows.end(),[id](const auto& row){return row.revisionId==id;}))return false;
     content_.leaderboardCancel.store(false);
     content_.leaderboard={MapFetchPhase::Queued,view_.player->id,std::string(id),online::FetchStatus::Success,{},content_.leaderboard.revision+1};
     wake_.notify_one();return true;

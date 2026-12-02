@@ -37,11 +37,14 @@ struct LeaderboardEntry {
     double pp=0,accuracyPercent=0;
     int maxCombo=0,ratePercent=100;
     core::ModFlags modFlags=0;
+    bool rankApproved=false;
 };
 struct LeaderboardPage {
     std::string revisionId;
     int performanceVersion=0;
     std::vector<LeaderboardEntry> items;
+    bool ranked=false;
+    int policyVersion=1;
 };
 struct LeaderboardResult {
     FetchStatus status=FetchStatus::TransportFailed;

@@ -59,10 +59,14 @@ int main(){
         Json row={{"attemptId","10000000-0000-0000-0000-000000000001"},
             {"playerId","20000000-0000-0000-0000-000000000001"},{"displayName","Player"},
             {"pp",12.5},{"accuracyPercent",99.0},{"maxCombo",10},{"ratePercent",100},{"modFlags",0}};
-        Json page={{"revisionId",revision},{"performanceVersion",core::kPerformanceVersion},{"items",Json::array({row})}};
+        row["rankApproved"]=true;
+        Json page={{"revisionId",revision},{"performanceVersion",core::kPerformanceVersion},{"policyVersion",1},{"ranked",true},{"items",Json::array({row})}};
         Check(LeaderboardPath(revision)&&!LeaderboardPath("../bad"),"leaderboard request path");
         auto parsed=ParseLeaderboard(Response(page),revision);
-        Check(parsed&&parsed->items.size()==1&&parsed->items[0].pp==12.5,"leaderboard contract");
+        Check(parsed&&parsed->ranked&&parsed->items.size()==1&&parsed->items[0].pp==12.5&&parsed->items[0].rankApproved,"leaderboard contract");
+        auto unranked=page;unranked["ranked"]=false;unranked["items"][0]["rankApproved"]=false;
+        auto local=ParseLeaderboard(Response(unranked),revision);
+        Check(local&&!local->ranked&&!local->items[0].rankApproved,"unranked visible score");
         auto bad=page;bad["revisionId"]=row["attemptId"];Check(!ParseLeaderboard(Response(bad),revision),"wrong revision");
         bad=page;bad["performanceVersion"]=1;Check(!ParseLeaderboard(Response(bad),revision),"wrong PP version");
         bad=page;bad["items"].push_back(row);Check(!ParseLeaderboard(Response(bad),revision),"duplicate player");
@@ -73,7 +77,7 @@ int main(){
         bad["items"].push_back(second);Check(!ParseLeaderboard(Response(bad),revision),"invalid order");
         second["pp"]=12;bad["items"][1]=second;Check(ParseLeaderboard(Response(bad),revision).has_value(),"server order");
         bad=page;bad["items"]=Json::array();Check(ParseLeaderboard(Response(bad),revision).has_value(),"empty ranked board");
-        Check(ReadLeaderboard({net::HttpError::None,404,{},{ }},revision).status==FetchStatus::Unavailable,"unranked unavailable");
+        Check(ReadLeaderboard({net::HttpError::None,404,{},{ }},revision).status==FetchStatus::Unavailable,"hidden or missing board unavailable");
     }
     {
         const std::string id="10000000-0000-0000-0000-000000000001";
