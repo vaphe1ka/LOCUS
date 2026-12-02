@@ -30,7 +30,7 @@ Concrete regressions live in GitHub Issues; see [engineering status](REFACTORING
 ## 2. Online baseline (implemented, not fully accepted)
 
 The private native vertical slice includes Keycloak sign-in, PostgreSQL schema
-23, searchable catalog, immutable package download, server-issued attempts, replay upload
+24, searchable catalog, immutable package download, server-issued attempts, replay upload
 and C++ verification, editor publication, private score history, ranked revision
 leaderboards, public profile and global Ranking V1. Windows/WSL sign-in →
 download → HD play → verified 10.7 PP was confirmed once. It is not proof of
@@ -519,3 +519,13 @@ The map board API returns explicit ranked/policy/row approval fields; native
 ONLINE supports both ranked and unranked maps. Bounded pagination, live category-bound best-score cursor, optional public
 player position and exact rate/mod filters are implemented server/client/UI.
 Physical competition acceptance remains open. Update server/client together.
+
+W9.2 first slice: schema 24 replaces the full-refresh materialized ranking
+with a rebuildable indexed table and canonical ranked-best/formula views.
+Verification and score moderation update one affected player; competition,
+publication and set-visibility changes recalculate only owners with affected
+approved scores in the same mutation transaction. The operator rebuild remains
+atomic and uses the same canonical view. Profile best/count uses that same
+positive-PP eligibility. Migration and real-worker tests compare incremental
+and full projections. Profile aggregate/rank/paginated public history and
+physical competition/load acceptance remain pending.
