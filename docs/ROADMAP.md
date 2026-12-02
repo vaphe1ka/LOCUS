@@ -851,3 +851,12 @@ every distinct documented path and the complete latest schema definitions.
 Backend CI now rejects duplicate YAML keys, unresolved local references,
 invalid regex, duplicate operation IDs and invalid path parameters. This
 is a structural contract check, not a substitute for HTTP integration.
+
+W12.1 schema 36: private signed-subject export/deletion request receipts,
+including inactive linked identities; per-kind generation, one pending
+request, exact retry, 24-hour post-resolution cooldown and local operator
+inbox/terminal attestation. Not accessible through moderation or public
+profiles. Tests cover cross-account isolation and concurrent confirmation.
+Actual exports, erasure decisions, secure delivery and provider recovery
+remain operator responsibilities. The prior invitation test now checks a
+still-linked subject rather than the deliberately unlinked alpha fixture.
