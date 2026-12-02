@@ -999,3 +999,24 @@ with successful status; probe failures emit no snapshot. CI exercises real
 aged queue and low-storage thresholds; no per-job or player IDs. Deployment
 documentation covers atomic textfile publication and stale/absent alerts.
 External collector/routing and real-host acceptance remain pending.
+
+Backend CI 46962735540 (b31a780) passed the candidate verifier fixture,
+privacy receipt role separation and operational metrics. The Windows
+candidate run at 6c0c96e was superseded and is not acceptance evidence.
+
+W11.5 / W12.3 separated object-storage boundary (bb97d50): optional local
+Unix socket broker uses the existing immutable FileBlobStore behind
+IIngressBlobStore. Separate API UID has read/traverse-only root access
+for the existing kernel flock, no direct shard access or standard Docker
+socket write access. Independent API lease survives broker loss and protects
+SQL finalization; socket root identity prevents accidentally selecting a
+different volume. Bounded streaming PUT/verified GET, same digest,
+capacity and maintenance contracts, explicit fail-closed startup mode,
+private broker ownership and stale socket recovery. Readiness follows
+broker availability without making liveness depend on it. Tests exercise
+distinct Linux UIDs, denied filesystem access, integrity, lease/restart,
+authenticated archive delivery and upload retry after a broker crash.
+Private stand remains unchanged. No schema or game protocol change.
+CI pending; rootless real-host acceptance, separated deployment backup
+procedure, service supervision and further game-table DML separation
+remain open.
