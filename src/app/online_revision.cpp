@@ -503,15 +503,19 @@ bool ValidatePlaybackDuration(const PreparedRevision& prepared,double actualSeco
     error.clear();
     return true;
 }
-std::optional<fs::path> StoreForOrigin(const fs::path& parent,std::string_view origin) {
+std::optional<std::string> StoreKeyForOrigin(std::string_view origin) {
     const auto parsed=net::ParseHttpsOrigin(origin);
-    if (!parsed || !parent.is_absolute() || !Plain(parent,fs::file_type::directory)) return {};
+    if(!parsed)return {};
     auto host=parsed->host;
-    for (auto& c:host) if(c>='A'&&c<='Z') c=static_cast<char>(c+('a'-'A'));
+    for(auto& c:host)if(c>='A'&&c<='Z')c=static_cast<char>(c+('a'-'A'));
+    return HashContentBytes("https://"+host+":"+std::to_string(parsed->port));
+}
+std::optional<fs::path> StoreForOrigin(const fs::path& parent,std::string_view origin) {
+    const auto key=StoreKeyForOrigin(origin);
+    if(!key||!parent.is_absolute()||!Plain(parent,fs::file_type::directory))return {};
     const auto base=parent/"Online";
-    if (!Directory(base)||!IsPathWithinDirectory(parent,base)) return {};
-    const auto key=HashContentBytes("https://"+host+":"+std::to_string(parsed->port));
-    const auto root=base/key;
+    if(!Directory(base)||!IsPathWithinDirectory(parent,base))return {};
+    const auto root=base/(*key);
     std::string error;
     if (!Store(root,true,error)||!IsPathWithinDirectory(base,root)) return {};
     return root;

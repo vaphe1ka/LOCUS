@@ -76,10 +76,24 @@ int main(){
         {"artist",row["artist"]},{"mapper",row["mapper"]},{"ownerId",row["ownerId"]},
         {"ownerName",row["ownerName"]},{"tags",Json::array({"tech","stream"})},{"archiveBytes",100},{"thumbnailSha256",nullptr}};
     for(const char* field:{"setId","title","artist","mapper","ownerId","ownerName"})row.erase(field);
+    row["authoringDifficultyId"]=std::string(32,'a');
     detail["difficulties"]=Json::array({row});
     auto complete=ParseCatalog(Response(detail),{},set);
     Check(complete&&complete->items[0].setId==set.detailSet&&complete->tags.size()==2&&
         complete->publicationId==Id(999)&&complete->archiveBytes==100,"complete set detail");
+    const InstalledTarget target{std::string(64,'a'),set.detailSet,Id(999),std::string(32,'a'),std::string(64,'b')};
+    Check(ValidInstalledTarget(target)&&FindInstalledDifficulty(*complete,target)&&
+        FindInstalledDifficulty(*complete,target)->revisionId==Id(51),"exact authoring identity on current publication");
+    auto stale=target;stale.publicationId=Id(998);
+    Check(!FindInstalledDifficulty(*complete,stale)&&FindInstalledDifficulty(*complete,stale,false),
+        "new publication is an explicit update, never automatic launch");
+    auto badTarget=target;badTarget.authoringDifficultyId=std::string(32,'b');
+    Check(!FindInstalledDifficulty(*complete,badTarget,false),"removed difficulty not matched by title");
+    auto invalidDetail=detail;invalidDetail["difficulties"][0]["authoringDifficultyId"]="invalid";
+    Check(!ParseCatalog(Response(invalidDetail),{},set),"invalid authoring ID");
+    auto duplicateRow=row;duplicateRow["revisionId"]=Id(52);duplicateRow["difficultyId"]=Id(1052);
+    invalidDetail=detail;invalidDetail["difficulties"].push_back(duplicateRow);
+    Check(!ParseCatalog(Response(invalidDetail),{},set),"duplicate authoring ID");
     Check(!complete->items[0].cached,"server catalog cannot claim local installation");
     auto sibling=complete->items[0];
     sibling.revisionId=Id(52);

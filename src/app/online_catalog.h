@@ -25,6 +25,7 @@ struct CatalogEntry {
     bool ranked=false;
     std::string mapper,ownerId,ownerName;
     bool cached=false; // local presence only, never a server response field
+    std::string authoringDifficultyId; // set detail only, stable authored identity
 };
 struct CatalogPage {
     std::vector<CatalogEntry> items;
@@ -34,6 +35,15 @@ struct CatalogPage {
     std::uint64_t archiveBytes=0;
     std::string thumbnailSha256,thumbnailRgb; // fixed verified raster; empty on unavailable
 };
+// Exact installed snapshot selected by the user. Never infer a server
+// revision from title, ordering or authoring ID alone.
+struct InstalledTarget {
+    std::string originKey,setId,publicationId,authoringDifficultyId,gameplaySha256;
+};
+bool ValidInstalledTarget(const InstalledTarget& target);
+const CatalogEntry* FindInstalledDifficulty(const CatalogPage& page,const InstalledTarget& target,
+    bool exactPublication=true);
+bool MatchesInstalledRevision(const Revision& revision,const InstalledTarget& target);
 std::optional<std::string> CatalogPath(std::string_view after={},const CatalogQuery& query={});
 std::optional<CatalogPage> ParseCatalog(const net::HttpResult& response,std::string_view after={},const CatalogQuery& query={});
 // Match immutable local receipts against the exact visible server page.

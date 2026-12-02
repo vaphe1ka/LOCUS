@@ -120,11 +120,15 @@ std::optional<CatalogPage> ParseCatalog(const net::HttpResult& response,std::str
         }
         const auto& items=j.at(detail?"difficulties":"items");
         if (!items.is_array()||items.size()>(detail?254:CatalogPageSize)||(detail&&items.empty())) return {};
-        std::set<std::string> revisions,difficulties;
+        std::set<std::string> revisions,difficulties,authoringIds;
         const auto sort=detail?CatalogSort::StarsAscending:query.sort;
         for (const auto& v:items) {
-            if(!v.is_object()||v.size()!=(detail?8:14))return {};
+            if(!v.is_object()||v.size()!=(detail?9:14))return {};
             CatalogEntry row=shared;
+            if(detail){
+                row.authoringDifficultyId=v.at("authoringDifficultyId").get<std::string>();
+                if(!core::ValidDifficultyId(row.authoringDifficultyId)||!authoringIds.insert(row.authoringDifficultyId).second)return {};
+            }
             if((!detail&&!Metadata(v,row))||!Difficulty(v,row)||
                 !revisions.insert(row.revisionId).second||!difficulties.insert(row.difficultyId).second||
                 row.revisionId==after||(sort==CatalogSort::Identity&&row.revisionId<=after)||
@@ -143,6 +147,24 @@ std::optional<CatalogPage> ParseCatalog(const net::HttpResult& response,std::str
         }
         return result;
     } catch (const Json::exception&) { return {}; }
+}
+bool ValidInstalledTarget(const InstalledTarget& target) {
+    return net::ValidDownloadIdentity({1,target.originKey})&&PackagePath(target.setId)&&
+        PackagePath(target.publicationId)&&core::ValidDifficultyId(target.authoringDifficultyId)&&
+        net::ValidDownloadIdentity({1,target.gameplaySha256});
+}
+const CatalogEntry* FindInstalledDifficulty(const CatalogPage& page,const InstalledTarget& target,bool exactPublication) {
+    if(!ValidInstalledTarget(target)||!PackagePath(page.publicationId)||
+        (exactPublication&&page.publicationId!=target.publicationId))return nullptr;
+    const auto found=std::find_if(page.items.begin(),page.items.end(),[&](const auto& row){
+        return row.setId==target.setId&&row.authoringDifficultyId==target.authoringDifficultyId;
+    });
+    return found==page.items.end()?nullptr:&*found;
+}
+bool MatchesInstalledRevision(const Revision& r,const InstalledTarget& target) {
+    return ValidInstalledTarget(target)&&ValidRevision(r)&&r.setId==target.setId&&
+        r.publicationId==target.publicationId&&r.authoringDifficultyId==target.authoringDifficultyId&&
+        r.gameplaySha256==target.gameplaySha256;
 }
 bool MarkCatalogDownloaded(CatalogPage& page,std::string_view revisionId) {
     auto selected=std::find_if(page.items.begin(),page.items.end(),

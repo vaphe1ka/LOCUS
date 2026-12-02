@@ -487,8 +487,10 @@ search/tree, using typed origin/publication identities and no writable Songs
 path. Offline launch and saved replay preparation use the existing asynchronous
 library worker and reverify the selected archive; local results are scoped to
 the exact downloaded publication. Modified ratings share one extraction per
-pack. Downloaded entries do not yet have menu audio/art previews or direct
-online launch/update controls; physical acceptance remains pending. Full CI is blocked by the independent
+pack. Set detail now includes the stable authoring difficulty ID, with strict
+client parsing and exact installed-publication matching tests. This changes
+that response contract; client and server must be updated together. Menu
+preview and native direct online launch/update controls remain pending. Full CI is blocked by the independent
 Taiko conversion regression; physical acceptance remains pending.
 Use the private stand and Windows acceptance guides as execution procedures,
 not separate roadmaps. For each completed task record in this section (or link

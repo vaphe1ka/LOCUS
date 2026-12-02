@@ -64,6 +64,8 @@ bool InstallRevision(const std::filesystem::path& root, const Revision& revision
 
 // Trusted API origin namespace; no server-supplied paths. Parent is the
 // application's private data directory; create only on the worker.
+// Pure canonical origin key, identical to the on-disk namespace.
+std::optional<std::string> StoreKeyForOrigin(std::string_view origin);
 std::optional<std::filesystem::path> StoreForOrigin(const std::filesystem::path& parent,
                                                      std::string_view origin);
 
