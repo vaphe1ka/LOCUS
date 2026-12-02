@@ -866,16 +866,28 @@ bool ResolveMotifArticulation(const TaikoBeatmap& map,const std::vector<Phrase>&
         // same physical/musical objective may still choose the single tap.
         std::size_t accentPosition=base.size();
         double evidence=0;
+        std::vector<double> sharedAccent(base.size());
         for (std::size_t j=0;j<base.size();++j) {
             if (fixed[j]) continue;
-            double sum=0;
+            double sum=0,inferred=0;
+            std::size_t supporting=0;
             bool eligible=true;
             for (const auto& occurrence:group.occurrences) {
                 const auto& phrase=phrases[occurrence.index];
                 eligible &= taiko::AllowsDiagonal(phrase.weights,phrase.accent[j]);
                 sum+=phrase.accent[j];
+                const auto excess=std::max(0.,phrase.accent[j]-phrase.explicitAccent[j]);
+                inferred+=excess;
+                supporting+=excess>0.;
             }
-            if (eligible && sum>evidence) {evidence=sum;accentPosition=j;}
+            const auto uses=group.occurrences.size();
+            if (eligible && style==TaikoStyle::Musical)
+                sharedAccent[j]=taiko::SharedAccentEvidence(inferred/uses,uses,
+                    static_cast<double>(supporting)/uses,
+                    phrases[group.occurrences.front().index].weights[W::Motifs]);
+            if (eligible && sum+sharedAccent[j]*uses>evidence) {
+                evidence=sum+sharedAccent[j]*uses;accentPosition=j;
+            }
         }
         if (accentPosition<base.size()) {
             for (int direction:{-1,1}) {
@@ -901,9 +913,13 @@ bool ResolveMotifArticulation(const TaikoBeatmap& map,const std::vector<Phrase>&
                     hands=occurrence.entering;
                 const auto before=hands.patterns.violations;
                 const auto& phrase=phrases[occurrence.index];
-                for (std::size_t j=0;j<candidate.first.size();++j)
+                for (std::size_t j=0;j<candidate.first.size();++j) {
                     cost+=NoteCost(Transform(candidate.first[j],occurrence.symmetry),
                         phrase,j,map.notes,hands,style);
+                    // Shared evidence competes with the full performed
+                    // physical cost, not a local per-occurrence override.
+                    if (!IsDiagonal(candidate.first[j])) cost+=sharedAccent[j];
+                }
                 const bool continues=k+1<group.occurrences.size() &&
                     group.occurrences[k+1].index==occurrence.index+1;
                 // The next occurrence is scored in full on the next step.

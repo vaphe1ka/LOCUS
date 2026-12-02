@@ -72,6 +72,19 @@ inline double InferredAccentPenalty(double inferredExcess,double recovered) noex
     return inferredExcess*recovered/(1.+recovered);
 }
 
+// A recurring metrical accent is stronger musical evidence than an
+// isolated inference. Only the common inferred component receives this
+// bonus; authored strong/audio accents already have their own objective.
+// Confidence grows continuously with supporting observations and is zero
+// for an isolated motif. No density tier or compulsory chord count.
+inline double SharedAccentEvidence(double meanInferred,std::size_t occurrences,
+                                   double support,double motifWeight) noexcept {
+    if (occurrences<2 || !(meanInferred>0.) || !(support>0.) || !(motifWeight>0.))
+        return 0.;
+    const double confidence=1.-1./static_cast<double>(occurrences);
+    return meanInferred*confidence*support*motifWeight;
+}
+
 // Absolute deviation above the best distribution possible for this total.
 // A single extra press from a musical accent can be perfectly balanced
 // even when the number of physical presses is not divisible by four.

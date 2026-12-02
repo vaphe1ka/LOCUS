@@ -664,3 +664,8 @@ and cleans up to 256 stale partial files older than one hour under an exclusive
 lock, without removing committed content. Free-space reserve and preallocation
 reject low disk capacity before streaming. Reference-aware committed-object
 GC and aggregate reservation quotas remain open.
+
+The first Taiko re-audition pass (cc2ecb7) still produced 0/128; the regression
+assertion remains unchanged. Shared recurring inferred accents now contribute
+continuous support-weighted musical evidence to the shared candidate objective,
+without adding mandatory chords or a fixed NPS threshold.

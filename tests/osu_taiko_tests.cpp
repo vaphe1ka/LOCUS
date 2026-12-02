@@ -100,6 +100,13 @@ void Playability() {
     Check(taiko::InferredAccentPenalty(5.,0.)==0.);
     Check(taiko::InferredAccentPenalty(5.,2.)>taiko::InferredAccentPenalty(5.,1.));
     Check(taiko::InferredAccentPenalty(5.,2.)<5.);
+    Check(taiko::SharedAccentEvidence(5.,1,1.,1.)==0.);
+    Check(taiko::SharedAccentEvidence(5.,8,1.,1.)>
+          taiko::SharedAccentEvidence(5.,2,1.,1.));
+    Check(taiko::SharedAccentEvidence(5.,8,.5,1.)<
+          taiko::SharedAccentEvidence(5.,8,1.,1.));
+    Check(taiko::SharedAccentEvidence(5.,8,1.,0.)==0.);
+    Check(taiko::SharedAccentEvidence(0.,8,1.,1.)==0.);
     TaikoBeatmap sustained;
     sustained.timing={{0,500,125,4}};
     for (int i=0;i<128;++i) sustained.notes.push_back({125*i,i%4>=2,false});

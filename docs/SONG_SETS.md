@@ -430,3 +430,10 @@ emission; contiguous repetitions carry the candidate's actual finger/coordinatio
 history rather than reusing the old state at each boundary. The strongest common
 accent supplies both possible chord-side candidates to the existing objective,
 without requiring any fixed number of diagonal hits.
+
+For repeated Musical motifs, common inferred metrical accents also contribute
+shared evidence. The continuous confidence approaches one as repetitions
+accumulate, falls with partial support, and follows the motif weight. Only
+inferred salience receives this additional term: explicit strong/audio accents
+are not doubled. The cardinal alternative remains available and hard bans
+still precede every musical reward.
