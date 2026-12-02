@@ -102,7 +102,7 @@ int Token(const TaikoHit& hit, std::int64_t delta, double beat) {
 }
 
 std::size_t PhraseEnd(const TaikoBeatmap& map, std::size_t start, std::size_t section,
-                      double step) {
+                      double step, TaikoStyle style) {
     const auto& hits = map.notes;
     const auto& t = map.timing[section];
     const double bar = t.beatMs*t.meter;
@@ -130,7 +130,43 @@ std::size_t PhraseEnd(const TaikoBeatmap& map, std::size_t start, std::size_t se
             if (j && (hits[i].rim!=hits[i-1].rim || (j>1 && token!=last))) distinctive=true;
             last=token;
         }
-        if (same && distinctive) return start+n;
+        if (same && distinctive) {
+            // A repeated rhythmic cell is not necessarily the complete
+            // musical phrase. Preserve a whole metrical group of exact
+            // cells when their beat accents differ. Otherwise the shared
+            // articulation can only accent EVERY small cell or none,
+            // suppressing musically useful sparse accents in dense runs.
+            // Flow retains the shorter rhythm-only identity.
+            bool metricalGroup=false;
+            if (style==TaikoStyle::Musical && (end-start)%n==0 &&
+                std::abs((hits[start].timeMs-t.startMs)-
+                    std::round((hits[start].timeMs-t.startMs)/span)*span)<=1.0 &&
+                end<hits.size() && std::abs(hits[end].timeMs-boundary)<=1.0) {
+                const auto accent=[&](std::size_t i) {
+                    return taiko::MetricalAccent((hits[i].timeMs-t.startMs)/t.beatMs,t.meter,0.);
+                };
+                bool exact=true;
+                for (std::size_t j=n;j<end-start && exact;++j) {
+                    const auto a=start+j%n,b=start+j;
+                    const auto delta=j%n ? hits[a].timeMs-hits[a-1].timeMs : hits[start+n].timeMs-hits[start+n-1].timeMs;
+                    exact=Token(hits[a],delta,t.beatMs)==Token(hits[b],hits[b].timeMs-hits[b-1].timeMs,t.beatMs);
+                }
+                metricalGroup=exact && std::abs(accent(start)-accent(start+n))>1e-6;
+            }
+            // The final full group has no following hit to prove its
+            // boundary; use the local step as the continuation of its pulse.
+            if (style==TaikoStyle::Musical && !metricalGroup && end==hits.size() &&
+                (end-start)==2*n &&
+                std::abs((hits[start].timeMs-t.startMs)-
+                    std::round((hits[start].timeMs-t.startMs)/span)*span)<=1.0 &&
+                std::abs(hits[end-1].timeMs+step-boundary)<=1.0) {
+                const double beat=(hits[start].timeMs-t.startMs)/t.beatMs;
+                const double next=(hits[start+n].timeMs-t.startMs)/t.beatMs;
+                metricalGroup=std::abs(taiko::MetricalAccent(beat,t.meter,0.)-
+                    taiko::MetricalAccent(next,t.meter,0.))>1e-6;
+            }
+            return metricalGroup ? end : start+n;
+        }
     }
     return end;
 }
@@ -725,7 +761,7 @@ std::vector<Phrase> AnalyzePhrases(const TaikoBeatmap& map,const TaikoOptions& o
                     map.notes[pulseEnd].timeMs<map.timing[section+1].startMs)) ++pulseEnd;
             pulse=TaikoLocalPulse(map,start,pulseEnd,timing);
         }
-        const auto end=PhraseEnd(map,start,section,pulse*(options.grid==TaikoGrid::HalfSpeed ? 2 : 1));
+        const auto end=PhraseEnd(map,start,section,pulse*(options.grid==TaikoGrid::HalfSpeed ? 2 : 1),options.style);
         phrases.push_back(Describe(map,start,end,map.timing[section],audio,options.style,options.weights));
         auto& motif=motifs[phrases.back().tokens];
         ++motif.uses;

@@ -737,3 +737,9 @@ still hash incoming and stored bytes without allocating a duplicate.
 Storage tests exercise forced low capacity, invalid reserve, allocation
 exclusion and deduplication. No per-request full-store inventory is added.
 Private object layout includes the allocation gate; server tools must match.
+
+Taiko regression candidate: Musical segmentation keeps a complete metrical
+group of exact smaller cells when their metrical accents differ, so a
+shared articulation can express a sparse recurring accent rather than
+all-or-none on each short cell. The existing 1..32/128 and repeated 8-hit
+placement assertions remain unchanged. CI must confirm the fix.

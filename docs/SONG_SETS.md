@@ -437,3 +437,10 @@ accumulate, falls with partial support, and follows the motif weight. Only
 inferred salience receives this additional term: explicit strong/audio accents
 are not doubled. The cardinal alternative remains available and hard bans
 still precede every musical reward.
+
+Musical phrase segmentation retains a complete metrically accented group
+when it consists of exact repeated smaller rhythmic cells with differing
+metrical salience. This allows the shared articulation to distinguish
+stronger and weaker beats without independently decorating repetitions.
+Flow retains the smaller rhythm-only cell. No new note or forced chord
+is introduced; the existing shared candidate objective decides articulation.
