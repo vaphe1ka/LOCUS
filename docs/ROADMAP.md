@@ -709,3 +709,12 @@ quarantine is protected. Verified no-replace restore is available. Private
 enqueue-file holds the same lease across bytes and SQL admission. Retained
 job/score policy, aggregate reservations and physical fault acceptance remain
 open. The private object layout now recognizes quarantine filenames.
+
+W11.3 first backup slice: generated private stand has an exclusive offline
+backup lease covering supported API/scheduler/operator processes; the
+identity volume must be stopped cleanly and DB must have no other client
+sessions. A custom PostgreSQL dump, stopped identity volume, immutable
+object archive and private bootstrap are sealed with version/image metadata
+and SHA-256, with independent object-content validation and atomic output.
+Manifest corruption/path/permission tests run in backend CI. No public
+deployment, hot backup or fresh-host restore acceptance is claimed.
