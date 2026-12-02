@@ -511,16 +511,28 @@ int main() {
         };
         app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
         ok &= Check(bridge.bridgeGaps.empty() && bridge.overlapBars.size()==2,
-                    "three retraces produce two independent round-ended hints");
+                    "three retraces produce one symmetric pair of round-ended hints");
         const float baseline=canvas.Position({0,0}).y;
         bool straight=true;
         for (const auto& row:bridge.rows) straight &= Near(row.center.y,baseline);
         for (const auto& bar:bridge.overlapBars)
-            straight &= Near(bar.from.y,bar.to.y) && bar.from.y>baseline &&
-                bar.width<=defaults.pathWidth*0.21f && bar.opacity<=0.26f &&
+            straight &= Near(bar.from.y,bar.to.y) &&
+                bar.width>=defaults.pathWidth*0.39f && bar.width<=2.5f &&
+                bar.opacity>0.4f && bar.opacity<=0.62f &&
                 bar.from.x>canvas.Position({-5,0}).x &&
                 bar.to.x<canvas.Position({5,0}).x;
-        ok &= Check(straight,"real ribbon stays straight; hints are thin, muted and inset");
+        const auto symmetric=[&]() {
+            if (bridge.overlapBars.size()!=2) return false;
+            const auto& a=bridge.overlapBars[0];
+            const auto& b=bridge.overlapBars[1];
+            return a.from.y>baseline && b.from.y<baseline &&
+                Near(a.from.y+b.from.y,2.0*baseline) &&
+                Near(a.to.y+b.to.y,2.0*baseline) &&
+                Near(a.from.x,b.from.x) && Near(a.to.x,b.to.x) &&
+                Near(a.width,b.width) && Near(a.opacity,b.opacity);
+        };
+        ok &= Check(straight && symmetric(),
+                    "real ribbon stays straight; readable hints mirror each other");
         const float initialOffset=bridge.overlapBars.empty()?0.0f:
             bridge.overlapBars.front().from.y-baseline;
         // Approach the next traversal: the hint translates rigidly
@@ -530,7 +542,7 @@ int main() {
         cross.spans[0].fromSeconds=0.7;
         cross.spans[0].from={2,0};
         app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
-        ok &= Check(!bridge.overlapBars.empty() &&
+        ok &= Check(symmetric() &&
             bridge.overlapBars.front().from.y-baseline<initialOffset &&
             Near(bridge.overlapBars.front().from.y,bridge.overlapBars.front().to.y),
             "approach collapses the rigid hint underneath the main stroke");
@@ -542,23 +554,25 @@ int main() {
         cross.spans.push_back({4,5,{-5,0},{5,0},core::Heading::Right});
         cross.horizonSeconds=20.0;
         app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
-        ok &= Check(bridge.overlapBars.size()<=2,
-                    "many full retraces share a single bounded hint block");
+        ok &= Check(symmetric(),
+                    "many full retraces still share exactly one symmetric pair");
         cross.horizonSeconds=4.0;
         cross.spans={
             {0,1,{-5,0},{5,0},core::Heading::Right},
             {1,2,{5,0},{-8,0},core::Heading::Left}
         };
         app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
-        ok &= Check(bridge.overlapBars.size()==1 &&
+        ok &= Check(symmetric() &&
             bridge.overlapBars.front().from.x>canvas.Position({-5,0}).x &&
             bridge.overlapBars.front().to.x<canvas.Position({5,0}).x,
             "partial retrace hint stays inside the shared interval");
         const auto beforeMove=bridge.overlapBars;
         app::PrepareScoredPathRibbon(cross,moved,defaults,bridge);
-        ok &= Check(beforeMove.size()==1 && bridge.overlapBars.size()==1 &&
-            Near(bridge.overlapBars.front().from.x-beforeMove.front().from.x,50.25) &&
-            Near(bridge.overlapBars.front().from.y-beforeMove.front().from.y,-20.5),
+        ok &= Check(beforeMove.size()==2 && bridge.overlapBars.size()==2 &&
+            Near(bridge.overlapBars[0].from.x-beforeMove[0].from.x,50.25) &&
+            Near(bridge.overlapBars[0].from.y-beforeMove[0].from.y,-20.5) &&
+            Near(bridge.overlapBars[1].from.x-beforeMove[1].from.x,50.25) &&
+            Near(bridge.overlapBars[1].from.y-beforeMove[1].from.y,-20.5),
             "hint layout follows camera translation without a side change");
         cross.hiddenFadeSeconds=2.0;
         app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);

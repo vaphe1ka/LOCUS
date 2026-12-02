@@ -120,9 +120,11 @@ void DrawOverlapBars(const PathRibbonWorkspace& workspace,const Skin& skin,
     const float u=(uv.x+uv.width*0.5f)/texture.width;
     const float v=(uv.y+uv.height*0.5f)/texture.height;
     const auto source=skin.trajectory;
-    const float gray=(0.2126f*source.r+0.7152f*source.g+0.0722f*source.b)*0.8f;
+    // Preserve the skin hue while avoiding the near-black result of
+    // desaturating and darkening a red trajectory at the same time.
+    const float gray=0.2126f*source.r+0.7152f*source.g+0.0722f*source.b;
     const auto muted=[&](unsigned char channel) {
-        return static_cast<unsigned char>(0.25f*channel+0.75f*gray);
+        return static_cast<unsigned char>(0.72f*channel+0.28f*gray);
     };
     const Color tint{muted(source.r),muted(source.g),muted(source.b),source.a};
     constexpr int arcSteps=8;

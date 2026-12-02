@@ -177,11 +177,12 @@ void PrepareOverlapBars(const RoutePreviewFrame& preview,RouteCanvas canvas,
     const auto proximity=[&](double at) {
         return ScoredPathOpacity(preview.FadeAhead(at),preview.horizonSeconds,skin.fadePower);
     };
-    // These are decoration, not a second playable line. Keep them below
-    // one quarter of normal width, without the skin's outline multiplier.
-    const float barWidth=std::min(1.5f,skin.pathWidth*0.20f);
-    const double maxOffset=0.22*canvas.step*std::max(1,preview.ticksPerBeat);
-    const double approachSeconds=preview.horizonSeconds*0.35;
+    // Exactly one hint on each side, independent of repeat count.
+    // Use a readable core with AA rather than a nearly subpixel stroke.
+    const float barWidth=std::min(2.5f,skin.pathWidth*0.40f);
+    const double edgeGap=std::clamp(0.035*canvas.step*std::max(1,preview.ticksPerBeat),
+                                    1.2,2.5);
+    const double approachSeconds=preview.horizonSeconds*0.18;
     for (std::size_t pos=0;pos<events.size();) {
         const auto spanIndex=events[pos].span;
         const auto& span=spans[spanIndex];
@@ -213,16 +214,15 @@ void PrepareOverlapBars(const RoutePreviewFrame& preview,RouteCanvas canvas,
                 // of every block; short overlaps fade instead of flashing.
                 const double trim=std::min(px*0.22,
                     std::max<double>(barWidth*2.0,skin.junctionRadius*0.55));
-                const double lengthFade=SmoothUnit((px-2.0*trim)/(barWidth*8.0));
-                float strongest=0.0f,second=0.0f;
+                const double lengthFade=SmoothUnit((px-2.0*trim)/(barWidth*4.0));
+                float strongest=0.0f;
                 double nextPass=spans[intervals[active.front()].other].toSeconds;
                 for (const auto i:active) {
                     const auto& x=intervals[i];
                     const double f=(middle-x.begin)/(x.end-x.begin);
                     const double later=x.otherBegin+(x.otherEnd-x.otherBegin)*f;
                     const float p=proximity(later);
-                    if (p>strongest) {second=strongest;strongest=p;}
-                    else second=std::max(second,p);
+                    strongest=std::max(strongest,p);
                     // The whole rigid bar moves inward before the next
                     // traversal enters this overlap, never bends at a dot.
                     nextPass=std::min(nextPass,std::min(x.otherBegin,x.otherEnd));
@@ -232,24 +232,25 @@ void PrepareOverlapBars(const RoutePreviewFrame& preview,RouteCanvas canvas,
                 const double approach=SmoothUnit((std::min(end,nextPass)-preview.songSeconds)/
                                                 approachSeconds);
                 const float anchor=proximity(middle);
-                const float outlineHalf=ScoredPathWidthFromOpacity(anchor,skin.pathWidth)*
+                // Clear the widest part of the owning ribbon, not just
+                // its midpoint; otherwise the outline hides the hint.
+                const float outlineHalf=ScoredPathWidthFromOpacity(proximity(begin),skin.pathWidth)*
                                         std::max(1.0f,skin.outlineScale)*0.5f;
                 const auto a=pointAt(begin+trim/length*dt);
                 const auto b=pointAt(end-trim/length*dt);
-                for (int layer=0;layer<2;++layer) {
-                    const float future=layer==0?strongest:second;
-                    const float opacity=static_cast<float>((layer==0?0.26:0.19)*
-                        std::min(anchor,future)*skin.pathOpacity*approach*lengthFade);
-                    if (opacity<0.002f) continue;
-                    const double offset=std::min(maxOffset,
-                        outlineHalf+barWidth*0.5+0.8+layer*(barWidth+0.9))*approach;
-                    // If the canvas cannot fit a distinct second bar,
-                    // avoid painting the same strip twice.
-                    if (layer==1 && maxOffset-(outlineHalf+barWidth*0.5+0.8)<barWidth+0.25) continue;
-                    const Vector2 delta{static_cast<float>(normal.x*offset),
-                                        static_cast<float>(normal.y*offset)};
-                    bars.push_back({{a.x+delta.x,a.y+delta.y},{b.x+delta.x,b.y+delta.y},
-                                    barWidth,opacity});
+                // A gentler visibility curve keeps even relatively distant
+                // overlaps readable. Only fade fully when the pair merges.
+                const float opacity=static_cast<float>(0.62*
+                    std::sqrt(std::min(anchor,strongest))*skin.pathOpacity*
+                    SmoothUnit(approach*2.0)*lengthFade);
+                if (opacity>=0.002f) {
+                    const double offset=(outlineHalf+barWidth*0.5+edgeGap)*approach;
+                    for (const int side:{1,-1}) {
+                        const Vector2 delta{static_cast<float>(normal.x*offset*side),
+                                            static_cast<float>(normal.y*offset*side)};
+                        bars.push_back({{a.x+delta.x,a.y+delta.y},{b.x+delta.x,b.y+delta.y},
+                                        barWidth,opacity});
+                    }
                 }
             }
             // Equal-time starts/ends are applied together, so no empty
