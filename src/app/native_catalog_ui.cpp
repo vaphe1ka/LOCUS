@@ -184,6 +184,9 @@ bool NativeCatalogUi::Sync(const account::SessionView& session,const account::Ca
         page_=std::move(page);
         if(!page_||std::none_of(page_->items.begin(),page_->items.end(),
             [&](const auto& e){return e.revisionId==selected_;})) selected_.clear();
+        if(page_&&catalog_.installedTarget&&selected_.empty())
+            if(const auto* match=online::FindInstalledDifficulty(*page_,*catalog_.installedTarget,false))
+                selected_=match->revisionId;
         std::string markup;
         if(page_) for(const auto& e:page_->items) {
             // Every externally provided string is escaped; UUID is an
@@ -244,6 +247,14 @@ void NativeCatalogUi::Details() {
         (page_->publicationId.empty()?"": "SONG SET / ")+std::to_string(page_->items.size())+
         " difficulties"+(page_->next.empty()?" / end":" / more available");
     else catalogStatus="Refresh to load catalog";
+    if(page_&&catalog_.installedTarget&&catalog_.phase==Phase::Succeeded){
+        const auto& target=*catalog_.installedTarget;
+        const auto* match=online::FindInstalledDifficulty(*page_,target,false);
+        if(!match)catalogStatus="DIFFICULTY REMOVED / CURRENT SERVER SET";
+        else if(page_->publicationId!=target.publicationId)
+            catalogStatus=match->cached?"NEW PUBLICATION / ALREADY CACHED":"UPDATE AVAILABLE / CURRENT SERVER SET";
+        else catalogStatus="INSTALLED PUBLICATION / SERVER SET";
+    }
     if(!searchError_.empty())catalogStatus=searchError_;
     text("online-catalog-status",catalogStatus);
     text("online-filter-status-label",searchStatus_==online::CatalogStatus::All?"ALL STATUS":
@@ -299,7 +310,8 @@ void NativeCatalogUi::Details() {
     }
     text("online-install-status",status);
     SyncMods(allowed&&supported,launchBusy);
-    text("online-play-label",launch_.phase==LP::Retryable?"RETRY":"PLAY");
+    text("online-play-label",launch_.phase==LP::Retryable?"RETRY":"PLAY ONLINE");
+    text("online-download-label",page_&&catalog_.installedTarget&&page_->publicationId!=catalog_.installedTarget->publicationId?"DOWNLOAD UPDATE":"DOWNLOAD");
     disable("online-play",!(allowed&&supported)&&!(signedIn_&&launch_.phase==LP::Retryable));
     disable("online-cancel-launch",!launchBusy||launch_.phase==LP::Taken);
     disable("online-first",!searchEditable_);

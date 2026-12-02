@@ -497,3 +497,13 @@ not separate roadmaps. For each completed task record in this section (or link
 to its GitHub issue with evidence): task ID, commit, CI/test command and result,
 manual scenario/environment/result, unresolved defects. Keep the checklist
 current; do not duplicate finished history in future plans.
+
+W8.3 installed online entry: PLAY ONLINE submits a signed-in, origin-scoped
+current-set lookup using the selected publication and authored difficulty ID;
+only an exact match may automatically prepare/issue an attempt, with a second
+verified gameplay-digest check before issue. SERVER SET opens the current set
+without launching; changed publication/removed difficulty is shown explicitly,
+with Download Update and existing leaderboard navigation. Older installed
+snapshots and offline history remain immutable. Account/portable tests exercise
+foreign origin, changed publication and digest mismatch. Native preview and
+physical desktop acceptance remain open.

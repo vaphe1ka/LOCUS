@@ -44,6 +44,7 @@ struct MenuEvents {
     locus::app::SkinCommand skinCommand = locus::app::SkinCommand::None;
     bool watchReplay = false;
     bool browseOnline = false;
+    bool playInstalledOnline = false;
 };
 
 

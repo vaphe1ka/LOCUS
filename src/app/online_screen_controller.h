@@ -23,7 +23,7 @@ struct CatalogCommand {
 // authority for request identity, cancellation, and session lifetime.
 class OnlineScreenController {
 public:
-    bool Enter(account::SessionManager* account,bool viewAvailable);
+    bool Enter(account::SessionManager* account,bool viewAvailable,bool loadFirst=true);
     void Leave(account::SessionManager* account);
     void Apply(account::SessionManager& account,const CatalogCommand& command);
 

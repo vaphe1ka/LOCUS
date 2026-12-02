@@ -2,10 +2,10 @@
 
 namespace locus::app {
 
-bool OnlineScreenController::Enter(account::SessionManager* account,bool viewAvailable) {
+bool OnlineScreenController::Enter(account::SessionManager* account,bool viewAvailable,bool loadFirst) {
     if (!account || !viewAvailable || account->Snapshot().phase!=account::SessionPhase::SignedIn)
         return false;
-    account->BeginCatalog();
+    if(loadFirst)account->BeginCatalog();
     return true;
 }
 

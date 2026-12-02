@@ -381,8 +381,9 @@ int main(int argc, char** argv) try {
             if (locus::app::account::DiscoveryTarget(config)) {
                 try {
                     editorPublication.Configure(config.apiOrigin);
+                    const auto originKey=locus::app::online::StoreKeyForOrigin(config.apiOrigin).value_or(std::string{});
                     onlineAccount = std::make_unique<locus::app::account::SessionManager>(
-                        locus::app::account::CreateWindowsSessionBackend(std::move(config), userData));
+                        locus::app::account::CreateWindowsSessionBackend(std::move(config), userData),originKey);
                     onlineAccount->BeginRestore();
                 } catch (...) {
                     homeUi.account = {true, locus::app::account::Action::None, "OFFLINE", "ACCOUNT WORKER UNAVAILABLE"};
@@ -653,6 +654,7 @@ int main(int argc, char** argv) try {
         input.baseSpeedDelta += repeatSpeed;
         input.previewTimeDelta += repeatPreview;
         MenuEvents menuEvents;
+        bool onlineEntryHasRequest=false;
         using locus::app::ConfirmationChoice;
         ConfirmationChoice editorChoice = ConfirmationChoice::None;
         if (!(wasAnyModal || input.closeRequested)) {
@@ -698,11 +700,25 @@ int main(int argc, char** argv) try {
                     menuEvents, exclusiveKeyboard);
             }
         }
-        if(state.screen==Screen::SongSelect&&menuEvents.browseOnline){
+        if(state.screen==Screen::SongSelect&&(menuEvents.browseOnline||menuEvents.playInstalledOnline)){
             if(onlineAccount&&nativeMenu.OnlineAvailable()&&
                 onlineAccount->Snapshot().phase==locus::app::account::SessionPhase::SignedIn){
-                input.requestedScreen=Screen::Online;
-                libraryPlay.Cancel();
+                const auto* chart=libraryUi.HasFilteredSelection(library)?libraryUi.Selected(library):nullptr;
+                if(chart&&chart->installed){
+                    locus::app::online::InstalledTarget target{chart->installed->root.filename().u8string(),
+                        chart->installed->setId,chart->installed->publicationId,
+                        chart->metadata.difficultyId,chart->onlineGameplaySha256};
+                    std::optional<std::pair<int,locus::core::ModFlags>> play;
+                    if(menuEvents.playInstalledOnline)
+                        play=std::make_pair(libraryUi.mods.RatePercent(),libraryUi.mods.flags);
+                    onlineEntryHasRequest=onlineAccount->BeginInstalledCatalog(target,play);
+                    if(!onlineEntryHasRequest)libraryUi.notice="SERVER SET UNAVAILABLE / CHECK ORIGIN OR MODS";
+                }
+                if(onlineEntryHasRequest||(!menuEvents.playInstalledOnline&&!(chart&&chart->installed))){
+                    input.requestedScreen=Screen::Online;
+                    onlineScreen.ClearPlaybackError();
+                    libraryPlay.Cancel();
+                }
             }else{
                 libraryUi.notice="SIGN IN FROM HOME TO BROWSE ONLINE MAPS";
             }
@@ -780,7 +796,7 @@ int main(int argc, char** argv) try {
             playCameFromEditor,wasAnyModal,input,menuEvents.watchReplay);
         UpdateState(state, input, smokeWindow);
         if (state.screen==Screen::Online && previousScreen!=Screen::Online && !onlineRun &&
-            !onlineScreen.Enter(onlineAccount.get(),nativeMenu.OnlineAvailable())){
+            !onlineScreen.Enter(onlineAccount.get(),nativeMenu.OnlineAvailable(),!onlineEntryHasRequest)){
             state.screen=state.onlineReturn==Screen::SongSelect?Screen::SongSelect:Screen::Home;
             if(state.screen==Screen::SongSelect)libraryUi.notice="SIGN IN FROM HOME TO BROWSE ONLINE MAPS";
         }

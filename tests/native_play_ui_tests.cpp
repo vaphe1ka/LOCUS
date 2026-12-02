@@ -66,11 +66,13 @@ bool TestNativePlayPresenter(const locus::app::SongLibrary& library) {
         document->Show();
         context->Update();
         auto* footer=document->GetElementById("library-footer");
-        ok &= Check(footer && footer->GetNumChildren()==3 &&
+        ok &= Check(footer && footer->GetNumChildren()==5 &&
             footer->GetChild(0)->GetAttribute<Rml::String>("data-action","")=="edit" &&
-            footer->GetChild(1)->GetAttribute<Rml::String>("data-action","")=="mods-open" &&
-            footer->GetChild(2)->GetAttribute<Rml::String>("data-action","")=="rescan",
-            "PLAY exposes Edit, Mods and Rescan, not Import");
+            footer->GetChild(1)->GetAttribute<Rml::String>("data-action","")=="play-installed-online" &&
+            footer->GetChild(2)->GetAttribute<Rml::String>("data-action","")=="mods-open" &&
+            footer->GetChild(3)->GetAttribute<Rml::String>("data-action","")=="rescan" &&
+            footer->GetChild(4)->GetAttribute<Rml::String>("data-action","")=="browse-online",
+            "PLAY exposes local and explicit online actions, not Import");
         SongSelectUi selection;
         selection.SelectSong(1,library);
         selection.SelectChart(1,library);

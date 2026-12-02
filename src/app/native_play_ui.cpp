@@ -340,6 +340,12 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
     }
     else if (action == "rescan") pending_.refresh = true;
     else if (action == "browse-online") {pending_={};pending_.browseOnline=true;}
+    else if (action == "play-installed-online") {
+        const auto* chart=currentUi_->Selected(*currentLibrary_);
+        if(chart&&chart->installed&&currentUi_->HasFilteredSelection(*currentLibrary_)){
+            pending_={};pending_.playInstalledOnline=true;
+        }
+    }
     else if (action == "song") {
         const int song = target->GetAttribute<int>("data-song", -1);
         if (song >= 0) {
@@ -404,10 +410,18 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
     const auto* rating=hasSelection?ui.ratings.Find(library,ui.selectedSong,ui.selectedChart):nullptr;
     const auto stars=hasSelection?ChartStarText(library,ui,ui.selectedSong,ui.selectedChart):"★ --";
     SetText("mods-rating",ui.modsOpen?"APPLY ON CLOSE":stars);
+    const bool downloaded=hasSelection&&chart&&chart->installed;
     if (auto* edit=document_->GetElementById("edit")) {
-        if (hasSelection&&!(chart&&chart->installed)) edit->RemoveAttribute("disabled");
+        edit->SetProperty("display",downloaded?"none":"flex");
+        if (hasSelection&&!downloaded) edit->RemoveAttribute("disabled");
         else edit->SetAttribute("disabled",true);
     }
+    if(auto* play=document_->GetElementById("play-installed-online")){
+        play->SetProperty("display",downloaded?"flex":"none");
+        if(downloaded)play->RemoveAttribute("disabled");
+        else play->SetAttribute("disabled",true);
+    }
+    SetText("online-browse-label",downloaded?"SERVER SET":"ONLINE");
     if (auto* history=document_->GetElementById("history"))
         history->SetProperty("display",hasSelection?"flex":"none");
     const auto metric = [&](double core::ChartDifficulty::* field) {
@@ -697,7 +711,7 @@ void NativePlayUi::ProcessKeyboard(FrameInput& input) {
     }
     // Resolve ownership before activation, because a click may rebuild the
     // focused subtree. A single Enter must never fall through to PLAY.
-    if (pending_.viewResultIndex>=0||pending_.browseOnline) {
+    if (pending_.viewResultIndex>=0||pending_.browseOnline||pending_.playInstalledOnline) {
         SuppressGlobalMenuShortcuts(input);
         return;
     }
@@ -725,7 +739,7 @@ void NativePlayUi::ProcessKeyboard(FrameInput& input) {
             }
         } else {
             if (!pending_.playSelected && !pending_.editSelected &&
-                pending_.viewResultIndex < 0 && !pending_.refresh && !pending_.browseOnline &&
+                pending_.viewResultIndex < 0 && !pending_.refresh && !pending_.browseOnline && !pending_.playInstalledOnline &&
                 !focus->HasAttribute("disabled")) focus->Click();
             SuppressGlobalMenuShortcuts(input);
             return;
@@ -742,7 +756,7 @@ void NativePlayUi::ProcessKeyboard(FrameInput& input) {
     // A pointer command already emitted by RmlUi owns this frame. Otherwise
     // resolve the configured library shortcuts.
     if (!pending_.playSelected && !pending_.editSelected &&
-        pending_.viewResultIndex < 0 && !pending_.refresh && !pending_.browseOnline) {
+        pending_.viewResultIndex < 0 && !pending_.refresh && !pending_.browseOnline && !pending_.playInstalledOnline) {
         if (input.refreshLibraryPressed) pending_.refresh=true;
         else if (ui.ReconcileFilteredSelection(library)) {
             if (input.openEditorPressed) pending_.editSelected=true;
