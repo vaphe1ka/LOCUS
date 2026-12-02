@@ -1089,3 +1089,13 @@ core and routing registration. Require the exact single Unix listener
 before readiness; CI injects TCP endpoint configuration and checks it
 cannot create listeners. Startup failure logs bounded method identities,
 not exception messages or configuration. CI pending.
+
+W11.5 / W12.1 account and reports ACL: API cannot rewrite/delete stable
+identity bindings, account epoch/creation/name fields, capability history
+timestamps, report evidence or attempt tombstones. Actual grant/revoke
+and moderation still use allowed columns. Parent-row authorization lock
+followed by fresh identity/capability query avoids stale join results
+after a concurrent revocation. Trusted identity unlink remains an
+offline or explicitly parent-locked operation. Worker cannot read
+private reports. Effective ACL escalation and denial tests added.
+CI confirmation pending; no schema or wire change.
