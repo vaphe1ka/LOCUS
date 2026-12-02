@@ -30,7 +30,7 @@ Concrete regressions live in GitHub Issues; see [engineering status](REFACTORING
 ## 2. Online baseline (implemented, not fully accepted)
 
 The private native vertical slice includes Keycloak sign-in, PostgreSQL schema
-30, searchable catalog, immutable package download, server-issued attempts, replay upload
+31, searchable catalog, immutable package download, server-issued attempts, replay upload
 and C++ verification, editor publication, private score history, ranked revision
 leaderboards, public profile and global Ranking V1. Windows/WSL sign-in →
 download → HD play → verified 10.7 PP was confirmed once. It is not proof of
@@ -765,3 +765,13 @@ logs and duplicate endpoint execution logs. The event never includes raw URL,
 query, headers, tokens or bodies; unrelated framework/exception logs still
 need production configuration review. Integration tests assert safe matched
 and unmatched route logging and non-disclosure of test query/token values.
+
+W11.2 schema 31 separates successful immutable history from raw admission.
+New HTTP publication UUIDs retain a 128 global / eight per-owner rolling
+daily cap; unresolved/unsuccessful raw jobs still have their independent
+count/byte cap. Successful publication receipts and verified attempts/replays
+remain fully retained but no longer exhaust lifetime upload/attempt quotas.
+Physical allocation and existing active/daily limits still apply. Partial
+indexes support recent/raw admission; HTTP regression fixtures exceed the
+old lifetime limits without deleting successful history. Failed/raw retention
+and account/legal erasure remain separate unresolved policy decisions.
