@@ -918,3 +918,11 @@ upstream source and exact shared build recipe in the ZIP; CI rebuilds and
 replaces that DLL in the unpacked test copy. No public release, signing or
 claim of legal compliance; review transitive dependencies and real-machine
 acceptance, and verify candidate before tagging.
+
+W11.5/W12.3 restricted database runtime: owner-only migration, explicit
+post-migration runtime grants, no ownership/role inheritance/schema DDL,
+TRUNCATE or checksum-ledger writes. Optional deployment startup guard
+for API and scheduler. CI tests real PostgreSQL rejection and runs
+the backend suite under the restricted role. Runtime game-table DML
+remains broad; this is not yet a per-service row/column privilege or
+OS/storage isolation boundary.
