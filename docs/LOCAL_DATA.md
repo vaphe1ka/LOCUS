@@ -39,7 +39,6 @@ Settings do not change authored chart timestamps or gameplay rules.
 | globalOffsetMs | 0; integer −1000…1000; fallback |
 | audioOffsetProfile | 0 AUTO, 1 SPEAKERS, 2 HEADPHONES |
 | audioDeviceOffsetsMs | Empty object; at most 64 entries, nonempty keys up to 256 bytes, integer offsets −1000…1000 |
-| backgroundDim | 65; integer 0–100 percent, gameplay artwork only |
 | hitFlash / fullscreen / vsync / showFps | true / false / true / false |
 | fpsLimit | 240; 30, 60, 90, 120, 144, 165, 240 or 0 (unlimited) |
 | editorPreviewSpeed | 135; 20–2000 logical px/s |
@@ -57,7 +56,7 @@ bindings and shortcuts remain required.
 Runtime endpoint names/IDs are not serialized as active device state.
 The effective offset is frozen for a scored attempt; see [timing](TIMING_CONTRACT.md).
 
-## Skin v2
+## Skin v3
 
 The complete example is [default.locus-skin.json](../examples/default.locus-skin.json).
 Skin name: 1–64 Unicode scalars, at most 256 bytes. All numeric values must
@@ -65,6 +64,7 @@ be finite and within the ranges below; UI slider ranges may be narrower.
 
 | JSON field | Default | Accepted range |
 | --- | --- | --- |
+| backgroundDim | 65 | 0–100 percent, gameplay artwork only |
 | path.lookaheadMs | 800 | 50–10000 ms |
 | path.width | 6 | 0.25–40 |
 | path.outlineScale | 1.8 | 1–8 |
@@ -84,11 +84,15 @@ Boolean `path.junctionGlow`, `player.glow`, `hud.visible` default to true;
 hudBackground, hudText, hitFlash, fieldBorder, hitErrorColor. The last color
 and hit error HUD fields have defaults for older valid v2 files.
 
-Optional `audio.hitSoundFormat` and `audio.hitSoundHex` hold the original
-encoded WAV/MP3/OGG Vorbis bytes as hex, not PCM; empty hex means silent.
-Encoded data is bounded to 32 MiB, decoded PCM and estimated mixed output
-to 256 MiB, and total skin JSON to 2 × 32 MiB + 65536 bytes. Earlier v2
-`audio.hitSoundWavHex` and `hud.hitErrorStyle.length` remain readable.
+Independent optional `audio.hitSoundFormat` / `audio.hitSoundHex` and
+`audio.missSoundFormat` / `audio.missSoundHex` hold the original encoded
+WAV/MP3/OGG Vorbis bytes as hex, not PCM; empty hex means silent.
+Each sample is bounded to 32 MiB encoded and 256 MiB decoded PCM / estimated
+mixed output. Total skin JSON is bounded to 4 × 32 MiB + 65536 bytes.
+Skin v2 remains readable with default dim and a silent miss slot; saving
+writes v3. Earlier `audio.hitSoundWavHex` and `hud.hitErrorStyle.length`
+remain readable. The former global settings dim is ignored; settings v3
+keeps all other preferences. The preview uses the same artwork dim as PLAY.
 A missing active skin may use the default; explicitly selected missing or
 invalid files are errors. Store, Activate, Delete and Undo operate on the
 profile library; all gameplay uses the applied active skin. Skin and editor

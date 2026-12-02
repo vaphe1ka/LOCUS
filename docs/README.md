@@ -15,7 +15,7 @@ behavior or a format changes. Record incompatible format changes explicitly.
 | Input/audio time and calibration | [Timing contract](TIMING_CONTRACT.md) |
 | Chart JSON v4 | [Chart format](CHART_FORMAT.md) |
 | Song Sets, manifest v2, packages, taiko conversion, recovery | [Song Sets](SONG_SETS.md) |
-| Local settings v3, skins v2 and version index | [Local data](LOCAL_DATA.md) |
+| Local settings v3, skins v3 and version index | [Local data](LOCAL_DATA.md) |
 | Local results v3 and LOCREP04 | [Results](RESULTS.md) |
 | Physical difficulty V7 | [Difficulty](CHART_DIFFICULTY.md) |
 | PP V4, local profile and global ranking V1 | [Performance](PERFORMANCE.md) |
