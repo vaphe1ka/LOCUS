@@ -1160,3 +1160,10 @@ verification flags. Existing dev realm behavior unchanged. Provider
 refresh revocation is bounded by the short access token window, not
 instant individual-session JWT invalidation. Actual provider recovery
 and production claim acceptance still required.
+
+W12.1/W12.3 production integration: actual optimized Keycloak build,
+dedicated PostgreSQL DB/login, trusted proxy peer, generated realm and
+TLS edge are exercised together in CI. Browser PKCE, signed production
+email/lifetime policy, invite redemption, refresh revocation, provider
+health and persisted user/key identity after bootstrap removal are
+covered. No external SMTP or public host used; CI result pending.
