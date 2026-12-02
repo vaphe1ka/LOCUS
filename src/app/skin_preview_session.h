@@ -1,6 +1,7 @@
 #pragma once
 
-#include "app/adaptive_camera.h"
+#include "app/audio_volume_fade.h"
+#include "app/play_presentation.h"
 #include "app/game_session.h"
 #include "app/library_playback.h"
 #include "app/route_preview.h"
@@ -14,6 +15,7 @@ namespace locus::app {
 class SkinPreviewSession {
 public:
     explicit SkinPreviewSession(const core::Chart& demo);
+    SkinPreviewSession(const core::Chart& demo,MusicOutputBackend& backend);
     void ObserveSelection(const LibraryChart* selected);
     void RememberLaunch(const LibraryChart* selected,const core::Chart& chart,
         bool custom,double offset,const LocalMusic& audio,const std::wstring& path,
@@ -21,16 +23,13 @@ public:
     void Open(const LibraryChart* selected,SkinPreviewUi& ui,double now);
     void Close(SkinPreviewUi& ui);
     // Also called outside SKINS to retire a cancelled background load.
-    unsigned Update(SkinPreviewUi& ui,const Skin& skin,double now,float volume,
-                    bool blocked,bool deviceReady);
+    unsigned Update(SkinPreviewUi& ui,const Skin& skin,const GameSettings& settings,
+                    double now,bool blocked,bool deviceReady);
     void ReleaseOutput(double now);
     bool RestoreOutput(double now);
     void Shutdown();
     bool Ready() const noexcept { return ready_; }
-    const core::TimedRoute& Route() const noexcept { return route_; }
-    const RoutePreviewFrame& Preview() const noexcept { return preview_; }
-    core::GridPoint CameraAnchor() const noexcept { return cameraAnchor_; }
-    const GameSession& Session() const noexcept { return session_; }
+    const GameplayView* View() const noexcept { return view_?&*view_:nullptr; }
     GameplayHudStats Hud() const noexcept { return hud_; }
 private:
     struct Launch {
@@ -43,6 +42,7 @@ private:
     };
     static std::string SelectionKey(const LibraryChart* selected);
     LibraryPlaybackContext Context();
+    void BeginOpen(SkinPreviewUi& ui,double now);
     void StartDemo(SkinPreviewUi& ui,double now,const std::string& reason={});
     void Activate(SkinPreviewUi& ui,double now);
     void PauseFor(bool pause,double now);
@@ -60,12 +60,13 @@ private:
     std::string launchSelection_,title_,error_;
     std::wstring loadedPath_;
     std::uint64_t revision_=0;
-    bool open_=false,pending_=false,ready_=false,custom_=false;
+    bool open_=false,startPending_=false,useLastLaunch_=false;
+    bool pending_=false,ready_=false,custom_=false;
     bool userPaused_=false,outputBlocked_=false,wasDragging_=false;
-    core::TimedRoute route_;
-    RoutePreviewFrame preview_;
-    AdaptiveCameraFollower camera_;
-    core::GridPoint cameraAnchor_{};
+    AudioVolumeFade gain_;
+    PlayPresentation presentation_;
+    std::optional<GameplayView> view_;
+    std::vector<int> autoPrefix_;
     GameplayHudStats hud_{};
 };
 } // namespace locus::app

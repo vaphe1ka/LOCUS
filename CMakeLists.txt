@@ -230,9 +230,8 @@ add_executable(locus
     src/app/editor_screen_actions.cpp
     src/app/library_launch_actions.cpp
     src/app/skin_menu_draw.cpp
-    src/app/skin_preview_session.cpp
 )
-target_link_libraries(locus PRIVATE locus_skin_profiles locus_player_profile locus_account)
+target_link_libraries(locus PRIVATE locus_skin_profiles locus_skin_preview locus_player_profile locus_account)
 target_link_libraries(locus PRIVATE locus_listen_session locus_settings_input locus_editor_navigation)
 target_link_libraries(locus PRIVATE locus_screen_flow locus_session_actions locus_play_presentation locus_library_activation locus_library_browser locus_brand_assets locus_native_input)
 target_link_libraries(locus PRIVATE locus_platform_dialogs locus_game_settings locus_skin_model locus_editor_comparison locus_editor_controls locus_editor_canvas locus_editor_document locus_editor_workspace locus_editor_session locus_editor_discard)
@@ -713,7 +712,7 @@ if(LOCUS_BUILD_TESTS)
     add_executable(locus_library_playback_tests
         tests/library_playback_tests.cpp
     )
-    target_link_libraries(locus_library_playback_tests PRIVATE locus_library_activation locus_library_browser)
+    target_link_libraries(locus_library_playback_tests PRIVATE locus_library_activation locus_library_browser locus_skin_preview)
     target_link_libraries(locus_library_playback_tests PRIVATE locus_transport locus_game_session)
     target_link_libraries(locus_library_playback_tests PRIVATE locus_file_io locus_chart_storage locus_song_library)
     target_compile_features(locus_library_playback_tests PRIVATE cxx_std_17)

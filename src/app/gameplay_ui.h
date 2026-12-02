@@ -103,6 +103,12 @@ struct GameplayCamera {
 };
 
 
+struct GameplayHudStats;
+// The world and HUD share one logical coordinate system in PLAY and
+// in the native SKINS canvas. Caller owns the corresponding 2D camera.
+void DrawPlayGridInViewport(Font font,const GameplayView& gameplay,double now,
+    const ViewportTransform& transform,Rectangle visible,PathRibbonWorkspace* ribbon,
+    const GameplayHudStats* hudOverride=nullptr);
 void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
                   PathRibbonWorkspace* ribbon=nullptr);
 } // namespace locus::app

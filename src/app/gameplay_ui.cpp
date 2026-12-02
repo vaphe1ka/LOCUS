@@ -42,8 +42,9 @@ void DrawFlashlightMask(Vector2 center, Rectangle visible) {
 }
 } // namespace
 
-void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
-                  PathRibbonWorkspace* ribbon) {
+void DrawPlayGridInViewport(Font font,const GameplayView& gameplay,double now,
+    const ViewportTransform& transform,Rectangle visible,PathRibbonWorkspace* ribbon,
+    const GameplayHudStats* hudOverride) {
     // Both route and marker use the SAME camera transform. The follower
     // only uses the player's current position and is updated by
     // PlayPresentation, not during rendering. Settle at the final click during the outro.
@@ -73,8 +74,6 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
     // Gameplay uses the actual window height, not the 16:9 letterboxed
     // UI fitting scale. For any landscape window, the square reaches both
     // top and bottom pixel edges; portrait windows are width-limited.
-    const auto transform = locus::app::ViewportTransform::Gameplay(
-        GetScreenWidth(), GetScreenHeight());
     const auto clip = transform.Scissor(kGameplayWorldViewport);
     BeginScissorMode(clip.x, clip.y, clip.width, clip.height);
 
@@ -105,9 +104,6 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
 
     // The world camera and its square remain unchanged. Anchor the HUD
     // to the full visible window, including narrow and portrait layouts.
-    const Rectangle visible = transform.ToVirtualBounds(
-        {0.0f,0.0f,static_cast<float>(GetScreenWidth()),
-                   static_cast<float>(GetScreenHeight())});
     DrawGameplayFieldEdges(kGameplayWorldViewport,visible,gameplay.skin.fieldBorder);
     // Composite after the world, background and field edges, but before HUD
     // and pause dialogs. The hole follows the marker, not the lagging camera.
@@ -116,11 +112,18 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
         else DrawRectangleRec(visible,BLACK);
     }
     const auto layout = LayoutGameplayHud(visible,kGameplayWorldViewport);
-    DrawGameplayHud(font,layout,MakeGameplayHudStats(gameplay.judge,gameplay.practiceSpeed,
-                                                     gameplay.watchingReplay),
+    DrawGameplayHud(font,layout,hudOverride?*hudOverride:
+                    MakeGameplayHudStats(gameplay.judge,gameplay.practiceSpeed,gameplay.watchingReplay),
                     gameplay.skin,&gameplay.hitFlash.Errors(),now);
     if (now < gameplay.adjustmentNoticeUntil)
         DrawGameplayNotice(font,layout,gameplay.adjustmentNotice,gameplay.skin);
 }
 
+void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
+                  PathRibbonWorkspace* ribbon) {
+    const auto transform=ViewportTransform::Gameplay(GetScreenWidth(),GetScreenHeight());
+    const auto visible=transform.ToVirtualBounds({0.0f,0.0f,
+        static_cast<float>(GetScreenWidth()),static_cast<float>(GetScreenHeight())});
+    DrawPlayGridInViewport(font,gameplay,now,transform,visible,ribbon);
+}
 } // namespace locus::app

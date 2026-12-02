@@ -11,6 +11,10 @@ SkinPreviewSession::SkinPreviewSession(const core::Chart& demo)
     : demoChart_(demo),chart_(demo),playback_(song_),judge_(chart_),
       session_(chart_,judge_,demo_,playback_) {}
 
+SkinPreviewSession::SkinPreviewSession(const core::Chart& demo,MusicOutputBackend& backend)
+    : demoChart_(demo),chart_(demo),song_(backend),playback_(song_),judge_(chart_),
+      session_(chart_,judge_,demo_,playback_) {}
+
 std::string SkinPreviewSession::SelectionKey(const LibraryChart* selected) {
     if (!selected) return {};
     return selected->songSetId+"/"+selected->metadata.difficultyId+"/"+selected->gameplayRevision;
@@ -38,7 +42,16 @@ void SkinPreviewSession::Open(const LibraryChart* selected,SkinPreviewUi& ui,dou
     open_=true;
     ++revision_;
     ui.status="PREPARING AUTOPLAY";
-    if (lastLaunch_ && SelectionKey(selected)==launchSelection_) {
+    if (selected) requested_=*selected;
+    useLastLaunch_=lastLaunch_ && SelectionKey(selected)==launchSelection_;
+    startPending_=true;
+    gain_.Silent();
+    (void)now;
+}
+
+void SkinPreviewSession::BeginOpen(SkinPreviewUi& ui,double now) {
+    startPending_=false;
+    if (useLastLaunch_ && lastLaunch_) {
         const auto& launch=*lastLaunch_;
         if (!launch.custom) { StartDemo(ui,now);return; }
         if (launch.audio && song_.LoadPrepared(launch.path,launch.audio)) {
@@ -52,8 +65,7 @@ void SkinPreviewSession::Open(const LibraryChart* selected,SkinPreviewUi& ui,dou
             return;
         }
     }
-    if (selected) {
-        requested_=*selected;
+    if (requested_) {
         pending_=loader_.Request(*requested_,revision_,Context(),error_);
         if (!pending_) StartDemo(ui,now,error_);
     } else StartDemo(ui,now);
@@ -83,14 +95,20 @@ void SkinPreviewSession::Activate(SkinPreviewUi& ui,double now) {
     mods.flags=core::ModBit(core::PlayMod::Autoplay);
     session_.SetMods(mods);
     session_.SetGlobalOffsetMs(0);
-    const double offset=custom_?playback_.OffsetSeconds():0.0;
-    if (!route_.Compile(chart_,offset)) {
-        ui.status="INVALID PREVIEW ROUTE";
-        return;
-    }
     ui.duration=session_.DurationSeconds(custom_);
     if (!(ui.duration>0.0)) {ui.status="AUDIO UNAVAILABLE";return;}
-    camera_.Reset();
+    // A diagonal scores two cardinal inputs. The immutable prefix lets
+    // scrubbing show the same autoplay combo in O(log notes) without a
+    // full judge rebuild or an audio seek for every pointer sample.
+    autoPrefix_.clear();
+    autoPrefix_.reserve(chart_.turns.size()+1);
+    autoPrefix_.push_back(0);
+    for (const auto& turn:chart_.turns)
+        autoPrefix_.push_back(autoPrefix_.back()+(core::IsDiagonal(turn.direction)?2:1));
+    presentation_.EnterPlay();
+    gain_.FadeIn(now,kAudioFadeOutSeconds);
+    song_.SetVolume(0.0f);
+    demo_.SetVolume(0.0f);
     session_.Start(custom_,now);
     ready_=true;
     ui.available=true;
@@ -107,13 +125,22 @@ void SkinPreviewSession::PauseFor(bool pause,double now) {
     session_.TogglePause(custom_,now);
 }
 
-unsigned SkinPreviewSession::Update(SkinPreviewUi& ui,const Skin& skin,double now,float volume,
+unsigned SkinPreviewSession::Update(SkinPreviewUi& ui,const Skin& skin,
+                                    const GameSettings& settings,double now,
                                     bool blocked,bool deviceReady) {
     // Poll a cancelled request even when the preview screen is closed.
     if (!open_) {
         loader_.Poll(nullptr,revision_,Context(),now,error_);
         return 0;
     }
+    if (startPending_) {
+        if (!deviceReady || outputBlocked_) {
+            ui.status="WAITING FOR AUDIO OUTPUT";
+            return 0;
+        }
+        BeginOpen(ui,now);
+    }
+    const float volume=settings.volume*gain_.Gain(now);
     song_.SetVolume(volume);
     demo_.SetVolume(volume);
     if (pending_ && deviceReady && !outputBlocked_) {
@@ -125,22 +152,22 @@ unsigned SkinPreviewSession::Update(SkinPreviewUi& ui,const Skin& skin,double no
     if (ui.toggleRequested && !blocked) userPaused_=!userPaused_;
     ui.toggleRequested=false;
     const bool hold=blocked || !deviceReady || outputBlocked_ || ui.dragging || userPaused_;
-    PauseFor(hold,now);
+    PauseFor(hold || ui.seekFraction.has_value(),now);
     if (ui.seekFraction) {
         if (!blocked && deviceReady && !outputBlocked_) {
             if (session_.SeekSpectator(custom_,*ui.seekFraction*ui.duration,now))
-                camera_.Reset();
+                presentation_.OnSeek();
         }
         ui.seekFraction.reset();
     }
-    if (wasDragging_!=ui.dragging) camera_.Reset();
+    if (wasDragging_!=ui.dragging) presentation_.OnSeek();
     wasDragging_=ui.dragging;
     PauseFor(hold,now);
     if (!hold) {
         session_.Update(custom_,now,{});
         if (custom_?playback_.Finished():demo_.Finished()) {
             session_.Restart(custom_,now);
-            camera_.Reset();
+            presentation_.OnSeek();
         }
     }
     const double actual=session_.RawSongSeconds(custom_,now);
@@ -148,19 +175,24 @@ unsigned SkinPreviewSession::Update(SkinPreviewUi& ui,const Skin& skin,double no
                             std::max(0.0,ui.duration-0.001)):actual;
     ui.seconds=std::clamp(actual,0.0,ui.duration);
     ui.paused=userPaused_;
-    PrepareRoutePreview(route_,at,skin.lookaheadMs,preview_);
-    const float step=StepForTimedRoute(skin.baseSpeedPxPerSecond,route_);
-    // Recenter each scrub sample: the camera must not treat a seek as
-    // actual player movement. Ordinary playback uses the real follower.
-    if (ui.dragging) camera_.Reset();
-    cameraAnchor_=camera_.Follow(preview_.marker,step,now,hold,skin.cameraLagMs);
+    // Share PLAY's exact route compilation, break transitions, camera,
+    // and marker visibility. A scrub is a discontinuity, not motion.
+    if (ui.dragging) presentation_.OnSeek();
+    GameplayView input{chart_,judge_,session_.Flash(),title_,at,
+        custom_?playback_.OffsetSeconds():0.0,hold,false,custom_,1.0,
+        "AUTO",settings.hitFlash,settings,skin};
+    input.spectator=true;
+    view_.emplace(presentation_.Prepare(input,true,blocked,now));
     hud_=MakeGameplayHudStats(judge_,1.0);
-    if (ui.dragging) {
-        const auto& turns=route_.Turns();
+    if (ui.dragging && view_->timedRoute) {
+        const auto& turns=view_->timedRoute->Turns();
         const auto end=std::upper_bound(turns.begin(),turns.end(),at,
             [](double seconds,const core::TimedTurn& turn){return seconds<turn.songSeconds;});
-        hud_.grades={static_cast<int>(end-turns.begin()),0,0,0};
-        hud_.combo=static_cast<int>(end-turns.begin());
+        const auto index=static_cast<std::size_t>(end-turns.begin());
+        if (index<autoPrefix_.size()) {
+            hud_.grades={autoPrefix_[index],0,0,0};
+            hud_.combo=autoPrefix_[index];
+        }
     }
     const unsigned hits=session_.TakeHitSoundCount();
     return hold?0:hits;
@@ -174,11 +206,10 @@ void SkinPreviewSession::Close(SkinPreviewUi& ui) {
     song_.Shutdown();
     demo_.Shutdown();
     loadedPath_.clear();
-    open_=pending_=ready_=custom_=userPaused_=wasDragging_=false;
-    preview_.ready=false;
-    preview_.spans.clear();
-    preview_.turnsFarToNear.clear();
-    camera_.Reset();
+    open_=startPending_=useLastLaunch_=pending_=ready_=custom_=userPaused_=wasDragging_=false;
+    view_.reset();
+    autoPrefix_.clear();
+    presentation_.EnterPlay();
     ui=SkinPreviewUi{};
 }
 

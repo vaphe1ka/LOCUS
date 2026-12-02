@@ -32,6 +32,9 @@ add_library(locus_library_activation STATIC
 target_link_libraries(locus_library_activation PUBLIC locus_song_library locus_game_session locus_online_revision
     PRIVATE locus_result_store)
 
+add_library(locus_skin_preview STATIC src/app/skin_preview_session.cpp)
+target_link_libraries(locus_skin_preview PUBLIC locus_library_activation locus_play_presentation locus_skin_model)
+
 add_library(locus_library_browser STATIC
     src/app/library_browser.cpp
     src/app/async_library_refresh.cpp
@@ -64,7 +67,7 @@ target_link_libraries(locus_skin_profiles PUBLIC locus_skin_model locus_chart_st
 if(WIN32)
     target_link_libraries(locus_native_input PRIVATE user32)
 endif()
-foreach(module IN ITEMS locus_screen_flow locus_session_actions locus_editor_navigation locus_play_presentation locus_library_activation locus_library_browser locus_brand_assets locus_settings_input locus_native_input locus_listen_session locus_skin_profiles)
+foreach(module IN ITEMS locus_screen_flow locus_session_actions locus_editor_navigation locus_play_presentation locus_library_activation locus_library_browser locus_brand_assets locus_settings_input locus_native_input locus_listen_session locus_skin_profiles locus_skin_preview)
     set_target_properties(${module} PROPERTIES CXX_EXTENSIONS OFF)
     if(MSVC)
         target_compile_options(${module} PRIVATE /W4 /permissive- /utf-8)

@@ -1316,7 +1316,7 @@ int main(int argc, char** argv) try {
             (now >= hotkeySkinSaveAfter || state.screen != Screen::Play))
             persistHotkeySkin();
         menuMusic.Update(now, settings.volume);
-        const auto previewHits=skinPreview.Update(skinUi.preview,draftSkin,now,settings.volume,
+        const auto previewHits=skinPreview.Update(skinUi.preview,draftSkin,settings,now,
             anyModal || !skinUi.pendingDeleteProfile.empty(),audioDevice.Ready() && !audioRecoveryFailed);
         if (state.screen==Screen::Skin && previewHits && draftSkin.hitSound &&
             previewHitSounds.Configure(draftSkin))

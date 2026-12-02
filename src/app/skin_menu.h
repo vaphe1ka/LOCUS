@@ -56,7 +56,7 @@ struct SkinUi {
 
 // Only the actual route preview remains raylib-rendered inside a native RmlUi panel.
 void DrawNativeSkinPreview(Font font,const Skin& skin,Rectangle physicalBounds,
-    const SkinPreviewSession& session,PathRibbonWorkspace& ribbon,double now,bool hitFlash);
+    const SkinPreviewSession& session,PathRibbonWorkspace& ribbon,double now);
 // The native HSV widget uses the original SKINS color-wheel geometry,
 // transformed to an RmlUi-owned rectangle. Both hit-testing and rendering
 // share this transform and the existing SkinColorFromHsv model.

@@ -1,5 +1,6 @@
 #include "app/library_playback.h"
 #include "app/menu_music_preview.h"
+#include "app/skin_preview_session.h"
 #include "app/online_revision.h"
 #include "app/song_archive.h"
 
@@ -55,6 +56,32 @@ public:
     std::unique_ptr<app::MusicOutputStream> Open(const char*,const std::uint8_t*,int) override {
         if(fail) return {};
         return std::make_unique<FakeStream>(duration,pitch);
+    }
+};
+// Playback-aware fake for the SKINS transport. Unlike the decoder-failure
+// fixture above it remains playing until the caller pauses/stops it.
+class PreviewStream final : public app::MusicOutputStream {
+public:
+    double DurationSeconds() const override { return 3.0; }
+    double PlayedSeconds() const override { return position_; }
+    bool Playing() const override { return playing_; }
+    void SetVolume(float) override {}
+    void SetPitch(float) override {}
+    void Play() override { playing_=true; }
+    void Seek(float value) override { position_=value; }
+    void Pause() override { playing_=false; }
+    void Resume() override { playing_=true; }
+    void Stop() override { playing_=false;position_=0.0; }
+    void Update() override {}
+private:
+    bool playing_=false;
+    double position_=0.0;
+};
+class PreviewBackend final : public app::MusicOutputBackend {
+public:
+    bool Ready() const override { return true; }
+    std::unique_ptr<app::MusicOutputStream> Open(const char*,const std::uint8_t*,int) override {
+        return std::make_unique<PreviewStream>();
     }
 };
 bool Check(bool condition, const char* message) {
@@ -160,6 +187,62 @@ int main() {
                 error.empty() && prepared.title == "Selected difficulty" &&
                 prepared.route.lengthBeats >= 32,
                 "valid difficulty prepares independently of the audio device");
+
+    {
+        PreviewBackend backend;
+        app::LocalMusic original(backend);
+        auto bytes=app::ReadEncodedMusic(audio.wstring(),error);
+        core::LoadedChart selected;
+        const bool available=bytes && original.LoadPrepared(audio.wstring(),bytes) &&
+            app::PrepareLibraryDifficulty(difficulty,original.DurationSeconds(),selected,error);
+        ok &= Check(available,"skin preview has a selected chart and independent audio fixture");
+        if (available) {
+            auto demo=core::MakeDemoChart();
+            app::SkinPreviewSession preview(demo,backend);
+            app::SkinPreviewUi ui;
+            app::Skin skin;
+            app::GameSettings settings;
+            preview.RememberLaunch(&difficulty,selected.route,true,selected.offsetSeconds,
+                original,audio.wstring(),selected.title);
+            preview.Open(&difficulty,ui,10.0);
+            preview.Update(ui,skin,settings,10.0,false,true);
+            ok &= Check(ui.available && preview.View() &&
+                preview.View()->timedRoute && preview.View()->routePreview &&
+                preview.View()->title==selected.title && std::abs(ui.duration-3.0)<1e-8,
+                "SKINS autoplays the selected real chart using the shared presentation");
+            ui.toggleRequested=true;
+            preview.Update(ui,skin,settings,10.1,false,true);
+            const double pausedAt=ui.seconds;
+            preview.Update(ui,skin,settings,10.4,false,true);
+            ok &= Check(ui.paused && std::abs(ui.seconds-pausedAt)<1e-8,
+                "skin preview pause freezes song time");
+            ui.dragging=true;
+            ui.dragFraction=0.5;
+            preview.Update(ui,skin,settings,10.5,false,true);
+            ok &= Check(preview.View() && std::abs(preview.View()->songSeconds-1.5)<1e-8 &&
+                preview.Hud().combo==1 && std::abs(ui.seconds-pausedAt)<1e-8,
+                "scrub moves the displayed route and combo without seeking the paused audio");
+            ui.dragging=false;
+            ui.seekFraction=0.5;
+            preview.Update(ui,skin,settings,10.6,false,true);
+            ok &= Check(ui.paused && std::abs(ui.seconds-1.5)<1e-6,
+                "committing scrub seeks independent audio and preserves pause");
+            preview.ReleaseOutput(10.7);
+            ok &= Check(preview.RestoreOutput(10.8),"skin preview recreates its own audio output");
+            preview.Update(ui,skin,settings,10.8,false,true);
+            ok &= Check(ui.paused && std::abs(ui.seconds-1.5)<1e-6,
+                "audio device recovery preserves preview position");
+            ui.toggleRequested=true;
+            preview.Update(ui,skin,settings,11.0,false,true);
+            preview.Update(ui,skin,settings,11.2,false,true);
+            ok &= Check(!ui.paused && ui.seconds>1.6,
+                "preview resumes from selected position");
+            preview.Close(ui);
+            ok &= Check(!ui.available && !preview.View() && original.Ready() &&
+                !original.Playing() && original.EncodedSource()==bytes,
+                "leaving SKINS releases only its own stream");
+        }
+    }
 
     const std::string previousTitle = prepared.title;
     ok &= Check(!app::PrepareLibraryDifficulty(difficulty, 0.0, prepared, error) &&

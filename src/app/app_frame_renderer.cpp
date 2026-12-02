@@ -248,9 +248,9 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
     // keep the transition surface black instead of resurrecting old menus.
     if (nativePage) {
         nativeMenu.Render();
-        if (state.screen == Screen::Skin) {
+        if (state.screen == Screen::Skin && skinUi.pendingDeleteProfile.empty()) {
             DrawNativeSkinPreview(font,draftSkin,nativeMenu.SkinPreviewBounds(),
-                skinPreview,ribbon,now,settings.hitFlash);
+                skinPreview,ribbon,now);
             if (skinUi.page == 2)
                 DrawNativeSkinColorWheel(draftSkin, skinUi,
                     nativeMenu.SkinColorWheelBounds(),
