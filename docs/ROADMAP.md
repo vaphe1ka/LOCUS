@@ -1020,3 +1020,11 @@ Private stand remains unchanged. No schema or game protocol change.
 CI pending; rootless real-host acceptance, separated deployment backup
 procedure, service supervision and further game-table DML separation
 remain open.
+
+W11.3 / W12.3 service supervision: versioned systemd target and three
+separate service units, distinct UID/DB environments, rootless scheduler,
+private loopback API, broker-only environment, bounded restart and ordered
+drain. Native sd_notify readiness after actual startup/reconciliation and
+four-minute API/broker graceful shutdown budget. CI checks unit contracts
+and actual readiness notification on a local socket. Real host/rootless
+deployment and offline separated backup remain open.
