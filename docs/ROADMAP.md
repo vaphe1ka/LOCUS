@@ -900,3 +900,12 @@ public service state. Native /me notices maintenance after sign-in or
 refresh; paused invitation redemption has a distinct UI error. Integration
 tests cover future routes and known mutations. This is not a migration
 lock; workers and operator commands must still be drained/stopped.
+
+W12.3 external acceptance probe: infra/release/preflight.py validates
+direct HTTPS, public DNS (unless explicit private pilot), exact Keycloak
+realm/PKCE/JWKS, expected API schema/mode, catalog and anonymous private
+route denial, read-only mutation gate and public admin path denial.
+No credentials, redirect following or insecure certificate option.
+Deterministic contract regression in server CI. Host/domain selection,
+real edge/network/runtime separation and independent external
+two-account acceptance remain open; the dev stand stays private.
