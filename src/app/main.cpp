@@ -229,7 +229,7 @@ int main(int argc, char** argv) try {
     }
     draftSkin = activeSkin;
     skinUi.saved = activeSkin;
-    locus::app::SongLibrary library(userData / L"Songs");
+    locus::app::SongLibrary library(userData / L"Songs",userData);
     std::string menuStatus;
     locus::app::AsyncLibraryRefresh libraryRefresh;
     bool hotkeySkinSavePending = false;
@@ -371,6 +371,7 @@ int main(int argc, char** argv) try {
     locus::app::account::SessionView onlineSession;
     locus::app::OnlineAttemptSession onlineRun;
     locus::app::OnlineScreenController onlineScreen;
+    bool onlineLibraryDirty=false;
 #ifdef _WIN32
     if (!smokeWindow && !debugScreens) {
         const auto* issuer = std::getenv("LOCUS_ONLINE_ISSUER");
@@ -528,6 +529,12 @@ int main(int argc, char** argv) try {
                 homeUi.account = locus::app::account::Present(onlineSession);
                 onlineRevision = onlineSession.revision;
             }
+        }
+        if(onlineLibraryDirty&&(state.screen==Screen::Home||state.screen==Screen::SongSelect)){
+            using Phase=locus::app::account::MapFetchPhase;
+            const auto phase=onlineAccount?onlineAccount->MapFetchSnapshot().phase:Phase::Idle;
+            if(phase!=Phase::Queued&&phase!=Phase::Running&&libraryRefresh.Request(library,menuStatus))
+                onlineLibraryDirty=false;
         }
         // Publish the worker result only from the main thread. Any import or
         // editor Save that advanced the catalog revision while scanning
@@ -777,8 +784,10 @@ int main(int argc, char** argv) try {
             state.screen=state.onlineReturn==Screen::SongSelect?Screen::SongSelect:Screen::Home;
             if(state.screen==Screen::SongSelect)libraryUi.notice="SIGN IN FROM HOME TO BROWSE ONLINE MAPS";
         }
-        if (previousScreen==Screen::Online && state.screen!=Screen::Online)
+        if (previousScreen==Screen::Online && state.screen!=Screen::Online){
+            onlineLibraryDirty=true;
             onlineScreen.Leave(onlineAccount.get());
+        }
         settingsRuntime.OnScreenState(state);
         if (previousScreen == Screen::Editor && state.screen == Screen::Home) {
             // Back/Home occurs only after the dirty workspace prompt has
@@ -903,6 +912,7 @@ int main(int argc, char** argv) try {
                         },{}};
                 },now,musicError);
             if (activation==locus::app::OnlineActivation::Activated) {
+                onlineLibraryDirty=true;
                 replaySource.reset();
                 loadedNewChart=true;
                 onlineScreen.ClearPlaybackError();
@@ -963,8 +973,8 @@ int main(int argc, char** argv) try {
                     if (previousCustom!=customChart) gameSession.Stop(previousCustom);
                     replaySource=*visibleReplay;
                     playedChartPath=selected?selected->file:std::filesystem::path{};
-                    playedBackgroundPath=selected?library.Songs()[static_cast<std::size_t>(replaySong)].backgroundImage:
-                        std::filesystem::path{};
+                    playedBackgroundPath=selected?(selected->installed?libraryPlay.OfflineBackground():
+                        library.Songs()[static_cast<std::size_t>(replaySong)].backgroundImage):std::filesystem::path{};
                     playedRunKey={replaySource->songSetId,replaySource->difficultyId};
                     playedGameplayRevision=replaySource->gameplayRevision;
                     playedSongTitle=replaySource->songTitle;
@@ -983,7 +993,7 @@ int main(int argc, char** argv) try {
                 if (visibleReplay) libraryUi.replayNotice="REPLAY: "+musicError;
                 else libraryUi.notice="PLAY FAILED: "+musicError;
             } else if (result==locus::app::AsyncLibraryPlay::State::Idle) {
-                if (libraryUi.notice=="PREPARING CHART...") libraryUi.notice.clear();
+                if (libraryUi.notice=="PREPARING CHART..."||libraryUi.notice=="PREPARING OFFLINE DOWNLOAD...") libraryUi.notice.clear();
                 if (libraryUi.replayNotice=="PREPARING REPLAY...") libraryUi.replayNotice.clear();
             }
         }
@@ -1075,6 +1085,12 @@ int main(int argc, char** argv) try {
                     playedRunKey={};playedGameplayRevision.clear();
                     playedSongTitle=onlineRun.Map().Title();
                     playedBackgroundPath=onlineRun.Map().Background();
+                } else if (const auto* picked=libraryUi.Selected(library);
+                        customChart&&previousScreen==Screen::SongSelect&&picked&&picked->installed){
+                    playedRunKey={picked->songSetId,picked->metadata.difficultyId};
+                    playedGameplayRevision=picked->gameplayRevision;
+                    playedSongTitle=library.Songs()[static_cast<std::size_t>(libraryUi.selectedSong-1)].title;
+                    playedBackgroundPath=libraryPlay.OfflineBackground();
                 } else if (customChart) {
                     if (previousScreen == Screen::Editor)
                         playedChartPath = std::filesystem::path(editorChartPath);

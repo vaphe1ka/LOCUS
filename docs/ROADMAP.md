@@ -482,16 +482,16 @@ Inventory V2 stores compact local rating metrics, replay fingerprint and
 set search metadata, rebuilding V1 automatically. Existing origin directories
 are discoverable without a configured server or signed-in account; failed
 origins are isolated. Fixed MSVC JSON/string_view comparison in download
-journal (`9525a74`). Integration of cached entries into the ordinary
-offline/online PLAY are still pending. Full CI is blocked by the independent
+journal (`9525a74`). Downloaded snapshots now appear as read-only entries in the ordinary PLAY
+search/tree, using typed origin/publication identities and no writable Songs
+path. Offline launch and saved replay preparation use the existing asynchronous
+library worker and reverify the selected archive; local results are scoped to
+the exact downloaded publication. Modified ratings share one extraction per
+pack. Downloaded entries do not yet have menu audio/art previews or direct
+online launch/update controls; physical acceptance remains pending. Full CI is blocked by the independent
 Taiko conversion regression; physical acceptance remains pending.
 Use the private stand and Windows acceptance guides as execution procedures,
 not separate roadmaps. For each completed task record in this section (or link
 to its GitHub issue with evidence): task ID, commit, CI/test command and result,
 manual scenario/environment/result, unresolved defects. Keep the checklist
 current; do not duplicate finished history in future plans.
-
-The opt-in SongLibrary projection now merges immutable cached publications by
-origin and publication ID, with typed read-only references rather than fake
-chart files. Modified ratings read each pack once. Desktop activation remains
-pending before enabling this source in the production library.

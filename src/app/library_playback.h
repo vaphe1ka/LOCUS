@@ -3,6 +3,7 @@
 #include "app/song_library.h"
 #include "app/run_results.h"
 #include "app/prepared_pitch_audio.h"
+#include "app/online_revision.h"
 
 #include <string>
 #include <future>
@@ -74,6 +75,7 @@ public:
                const LibraryPlaybackContext& context,double now,std::string& error,
                std::uint64_t diskEpoch=0,const RunResult* visibleReplay=nullptr);
     void Cancel() noexcept;
+    std::filesystem::path OfflineBackground() const;
 private:
     struct ReplayRequest {
         RunResultsStore store;
@@ -92,11 +94,17 @@ private:
         std::shared_ptr<const EncodedMusicSource> audio;
         std::unique_ptr<PreparedPitchAudio> pcm;
         std::optional<core::ReplayTrace> replay;
+        std::shared_ptr<online::PreparedOfflineChart> offline;
         std::string error;
     };
     std::optional<RequestData> desired_;
     std::shared_ptr<std::atomic<bool>> cancel_;
     std::future<Outcome> worker_;
+    // One active extraction and a bounded retirement lane. File removal
+    // never runs in Poll on the frame thread, including stale outcomes.
+    std::shared_ptr<online::PreparedOfflineChart> activeOffline_,retiredOffline_;
+    std::future<void> cleanup_;
+    void ServiceOfflineCleanup();
     bool Matches(const LibraryChart* selected,std::uint64_t revision,std::uint64_t diskEpoch,
                  const RunResult* visibleReplay=nullptr) const;
 };

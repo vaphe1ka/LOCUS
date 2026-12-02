@@ -118,8 +118,13 @@ bool AsyncLibraryPlay::Matches(const LibraryChart* selected,std::uint64_t revisi
             expected.gameplayRevision!=visibleReplay->gameplayRevision) return false;
         if (desired_->replay->demo) return !selected;
     } else if (visibleReplay) return false;
-    return selected && selected->file==desired_->chart.file &&
-        selected->gameplayRevision==desired_->chart.gameplayRevision;
+    if(!selected||selected->songSetId!=desired_->chart.songSetId||
+        selected->metadata.difficultyId!=desired_->chart.metadata.difficultyId||
+        selected->gameplayRevision!=desired_->chart.gameplayRevision)return false;
+    if(selected->installed||desired_->chart.installed)
+        return selected->installed==desired_->chart.installed&&
+            selected->onlineGameplaySha256==desired_->chart.onlineGameplaySha256;
+    return selected->file==desired_->chart.file;
 }
 
 void AsyncLibraryPlay::Cancel() noexcept {
@@ -129,7 +134,7 @@ void AsyncLibraryPlay::Cancel() noexcept {
 
 bool AsyncLibraryPlay::Request(const LibraryChart& selected,std::uint64_t revision,
         const LibraryPlaybackContext& context,std::string& error,bool preservePitch,std::uint64_t diskEpoch) {
-    if (!selected.HasPayload() || selected.audioFile.empty()) {
+    if (!selected.HasPayload() || (!selected.installed&&selected.audioFile.empty())) {
         error="Selected difficulty has no validated chart data or audio.";
         return false;
     }
@@ -138,7 +143,7 @@ bool AsyncLibraryPlay::Request(const LibraryChart& selected,std::uint64_t revisi
     Cancel();
     try {
         desired_=RequestData{selected,revision,diskEpoch,{}};
-        if (!RequiresLibraryAudioLoad(selected,context.loadedAudioPath,context.song.Ready()))
+        if (!selected.installed&&!RequiresLibraryAudioLoad(selected,context.loadedAudioPath,context.song.Ready()))
             desired_->audio=context.song.EncodedSource();
         desired_->pitch=pitch;
         desired_->decodePitch=pitch && !(desired_->audio && context.song.PitchPrepared());
@@ -184,19 +189,42 @@ bool AsyncLibraryPlay::RequestReplay(const LibraryChart* selected,const core::Ch
     } catch (const std::exception& e) { Cancel(); error=e.what(); return false; }
 }
 
+std::filesystem::path AsyncLibraryPlay::OfflineBackground() const {
+    return activeOffline_?activeOffline_->Background():std::filesystem::path{};
+}
+void AsyncLibraryPlay::ServiceOfflineCleanup() {
+    if(cleanup_.valid()&&cleanup_.wait_for(std::chrono::seconds(0))==std::future_status::ready){
+        try{cleanup_.get();}catch(...){}
+    }
+    if(!cleanup_.valid()&&retiredOffline_){
+        // Keep the owner reference if thread creation fails; retry next frame
+        // instead of destroying an extracted archive on the UI thread.
+        try{
+            cleanup_=std::async(std::launch::async,[lease=retiredOffline_]() mutable {lease.reset();});
+            retiredOffline_.reset();
+        }catch(...){}
+    }
+}
 AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
         std::uint64_t revision,const LibraryPlaybackContext& context,double now,std::string& error,
         std::uint64_t diskEpoch,const RunResult* visibleReplay) {
     if (!Matches(selected,revision,diskEpoch,visibleReplay)) Cancel();
+    ServiceOfflineCleanup();
     if (worker_.valid() && worker_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+        if(retiredOffline_||cleanup_.valid())return desired_?State::Pending:State::Idle;
         const bool current=desired_ && cancel_ && !cancel_->load(std::memory_order_relaxed);
         Outcome outcome;
         try { outcome=worker_.get(); }
         catch (const std::exception& e) { outcome.error=e.what(); }
         catch (...) { outcome.error="Chart preparation failed."; }
         cancel_.reset();
+        struct RetireCandidate {
+            std::shared_ptr<online::PreparedOfflineChart>& retired;
+            std::shared_ptr<online::PreparedOfflineChart>& candidate;
+            ~RetireCandidate(){if(candidate)retired=std::move(candidate);}
+        } retire{retiredOffline_,outcome.offline};
         if (current) {
-            const auto path=desired_->chart.audioFile.wstring();
+            const auto path=outcome.offline?outcome.offline->Audio().wstring():desired_->chart.audioFile.wstring();
             const bool pitch=desired_->pitch;
             const bool isReplay=static_cast<bool>(desired_->replay);
             const bool builtIn=isReplay && desired_->replay->demo.has_value();
@@ -213,6 +241,7 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
                     context.judge.SetOffsetSeconds(0.0);
                     context.customChart=false;
                     context.session.SetReplay(std::move(*outcome.replay));
+                    retiredOffline_=std::move(activeOffline_);
                     error.clear();
                     return State::Activated;
                 }
@@ -231,6 +260,8 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
                 auto& target=reuse?context.song:replacement;
                 if (pitch && !target.AdoptPreparedPitch(std::move(outcome.pcm),error)) return State::Failed;
                 CommitDifficulty(std::move(outcome.chart),path,reuse?nullptr:&replacement,context,now);
+                retiredOffline_=std::move(activeOffline_);
+                activeOffline_=std::move(outcome.offline);
                 if (isReplay) context.session.SetReplay(std::move(*outcome.replay));
                 error.clear();
                 return State::Activated;
@@ -247,7 +278,12 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
                 if (stop->load(std::memory_order_relaxed)) return outcome;
                 const bool builtIn=request.replay && request.replay->demo.has_value();
                 if (builtIn) outcome.chart.route=*request.replay->demo;
-                else if (!request.chart.CopyPayload(outcome.chart,outcome.error)) return outcome;
+                else if(request.chart.installed){
+                    auto lease=request.chart.OpenInstalled(outcome.error,stop.get());
+                    if(!lease)return outcome;
+                    outcome.chart=lease->Chart();
+                    outcome.offline=std::move(lease);
+                }else if (!request.chart.CopyPayload(outcome.chart,outcome.error)) return outcome;
                 if (stop->load(std::memory_order_relaxed)) return outcome;
                 if (request.replay) {
                     core::ReplayTrace trace;
@@ -262,8 +298,8 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
                     outcome.replay=std::move(trace);
                 }
                 if (builtIn || stop->load(std::memory_order_relaxed)) return outcome;
-                outcome.audio=ReadEncodedMusic(request.chart.audioFile.wstring(),
-                    outcome.error,stop.get(),request.audio);
+                const auto path=outcome.offline?outcome.offline->Audio().wstring():request.chart.audioFile.wstring();
+                outcome.audio=ReadEncodedMusic(path,outcome.error,stop.get(),request.audio);
                 // A changed file also invalidates previously decoded PCM.
                 if (request.pitch && (request.decodePitch || outcome.audio!=request.audio) &&
                     outcome.audio && !stop->load(std::memory_order_relaxed))

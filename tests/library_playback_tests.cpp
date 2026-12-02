@@ -264,6 +264,48 @@ int main() {
     onlineSession.SetTestOrigin({0.0,0});
     const app::LibraryPlaybackContext onlineContext{
         onlineSong,onlinePath,onlineActive,onlineTitle,onlinePlayback,onlineJudge,onlineSession,onlineCustom};
+    {
+        const auto origin=app::online::StoreForOrigin(root,"https://library.example");
+        ok &= Check(origin&&app::online::InstallRevision(*origin,revision,archive,error),
+            "downloaded library fixture");
+        app::SongLibrary downloaded(root/"Songs",root);
+        ok &= Check(downloaded.Refresh(error,nullptr,true)&&downloaded.Songs().size()==1&&
+            downloaded.ChartCount()==1,"downloaded snapshot visible in normal library");
+        if(downloaded.Songs().size()!=1||downloaded.Songs().front().charts.size()!=1)return 1;
+        const auto& row=downloaded.Songs().front();
+        const auto& selected=row.charts.front();
+        int si=-1,di=-1;
+        ok &= Check(row.installed&&!row.managed&&selected.installed&&selected.file.empty()&&
+            selected.audioFile.empty()&&selected.HasPayload()&&
+            !downloaded.FindChart({},si,di)&&downloaded.FindChartById(row.id,selected.metadata.difficultyId,si,di),
+            "downloaded snapshot uses typed identity, not mutable Songs file");
+        core::LoadedChart payload;
+        ok &= Check(selected.CopyPayload(payload,error)&&payload.title==authored.title,
+            "downloaded chart materializes from verified archive");
+        app::AsyncLibraryPlay loader;
+        FakeBackend offlineBackend;
+        app::LocalMusic offlineSong(offlineBackend);
+        app::ChartPlayback clock(offlineSong);
+        core::Chart active=core::MakeDemoChart();
+        core::TurnJudge localJudge(active);
+        app::GameSession offlineSession(active,localJudge,demo,clock);
+        std::wstring path;
+        std::string title="previous";
+        bool custom=false;
+        const app::LibraryPlaybackContext ctx{offlineSong,path,active,title,clock,localJudge,offlineSession,custom};
+        ok &= Check(loader.Request(selected,downloaded.Revision(),ctx,error),"offline downloaded launch queued");
+        auto state=app::AsyncLibraryPlay::State::Pending;
+        const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while(state==app::AsyncLibraryPlay::State::Pending&&std::chrono::steady_clock::now()<until){
+            state=loader.Poll(&selected,downloaded.Revision(),ctx,0.0,error);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        ok &= Check(state==app::AsyncLibraryPlay::State::Activated&&custom&&title==authored.title&&
+            offlineSong.Ready()&&active.turns.size()==authored.route.turns.size(),
+            "downloaded difficulty starts offline through ordinary worker");
+        if(state!=app::AsyncLibraryPlay::State::Activated)std::cerr<<error<<'\n';
+        offlineSong.Shutdown();
+    }
     // Local launch tests have their own transport and exact indexed path;
     // never mutate the baseline for the independent online transaction.
     {

@@ -14,10 +14,13 @@ bool LaunchLibrarySelection(const LibraryLaunchContext& ctx,
     (void)now;
     const LibraryLaunchIntent intent =
         ChooseLibraryLaunch(event, ctx.library, ctx.ui);
-    if (intent.kind!=LibraryLaunchKind::None && intent.kind!=LibraryLaunchKind::PlayChart)
+    if (intent.kind!=LibraryLaunchKind::None && intent.kind!=LibraryLaunchKind::PlayChart && intent.kind!=LibraryLaunchKind::PlayInstalled)
         preparation.Cancel();
     switch (intent.kind) {
         case LibraryLaunchKind::None:
+            return false;
+        case LibraryLaunchKind::ReadOnly:
+            ctx.ui.notice="DOWNLOADED PUBLICATION IS READ-ONLY";
             return false;
         case LibraryLaunchKind::NewDifficulty:
             if (ctx.editorFiles.AnyDirty()) {
@@ -58,16 +61,14 @@ bool LaunchLibrarySelection(const LibraryLaunchContext& ctx,
             ctx.session.judge.SetOffsetSeconds(0.0);
             ctx.app.screen = Screen::Play;
             return false;
+        case LibraryLaunchKind::PlayInstalled:
         case LibraryLaunchKind::PlayChart: {
-            // Always re-resolve after the library's file commands may rescan.
-            int song = -1, chart = -1;
-            if (!ctx.library.FindChart(intent.chart, song, chart)) {
-                ctx.ui.notice = "PLAY FAILED: DIFFICULTY NO LONGER EXISTS";
+            const LibraryChart* selected=ctx.ui.Selected(ctx.library);
+            if(!selected||(intent.kind==LibraryLaunchKind::PlayInstalled?!selected->installed:
+                (selected->installed||selected->file!=intent.chart))){
+                ctx.ui.notice="PLAY FAILED: DIFFICULTY NO LONGER EXISTS";
                 return false;
             }
-            const LibraryChart& selected =
-                ctx.library.Songs()[static_cast<std::size_t>(song)]
-                    .charts[static_cast<std::size_t>(chart)];
             const LibraryPlaybackContext playback{
                 ctx.session.song, ctx.loadedAudioPath,
                 ctx.session.activeChart, ctx.session.chartTitle,
@@ -76,9 +77,9 @@ bool LaunchLibrarySelection(const LibraryLaunchContext& ctx,
             };
             const auto rate=ctx.ui.mods.RatePercent();
             const bool stretch=rate!=100 && !ctx.ui.mods.PitchFollowsRate(rate);
-            if (!preparation.Request(selected,ctx.library.Revision(),playback,ctx.error,stretch,ctx.library.DiskMutationEpoch()))
+            if (!preparation.Request(*selected,ctx.library.Revision(),playback,ctx.error,stretch,ctx.library.DiskMutationEpoch()))
                 ctx.ui.notice = "PLAY FAILED: " + ctx.error;
-            else ctx.ui.notice = "PREPARING CHART...";
+            else ctx.ui.notice = selected->installed?"PREPARING OFFLINE DOWNLOAD...":"PREPARING CHART...";
             return false;
         }
     }

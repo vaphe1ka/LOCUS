@@ -405,7 +405,7 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
     const auto stars=hasSelection?ChartStarText(library,ui,ui.selectedSong,ui.selectedChart):"★ --";
     SetText("mods-rating",ui.modsOpen?"APPLY ON CLOSE":stars);
     if (auto* edit=document_->GetElementById("edit")) {
-        if (hasSelection) edit->RemoveAttribute("disabled");
+        if (hasSelection&&!(chart&&chart->installed)) edit->RemoveAttribute("disabled");
         else edit->SetAttribute("disabled",true);
     }
     if (auto* history=document_->GetElementById("history"))
@@ -425,7 +425,7 @@ void NativePlayUi::UpdateSummary(const SongLibrary& library, SongSelectUi& ui) {
         ? "Mapped by " + song->mapper : "");
     SetText("song-meta", !hasSelection?"":song
         ? Rating(song->bpm * percent / 100.0) + " BPM  /  " +
-          std::to_string(song->charts.size()) + " CHARTS"
+          std::to_string(song->charts.size()) + " CHARTS"+(song->installed?" / DOWNLOADED / OFFLINE":"")
         : Rating(120.0 * percent / 100.0) + " BPM  /  1 CHART");
     std::string tags;
     if (hasSelection && song) {
@@ -479,6 +479,8 @@ void NativePlayUi::RebuildRows(const SongLibrary& library, SongSelectUi& ui) {
         if (isChart && ui.filter.Flat()) {
             name=(item.song==0?std::string("BUILT-IN DEMO"):library.Songs()[static_cast<std::size_t>(item.song-1)].title)+" ["+name+"]";
         }
+        if(item.song>0&&library.Songs()[static_cast<std::size_t>(item.song-1)].installed)
+            name="[DL] "+name;
         html << "<button class='" << (isChart ? "chart-row" : "song-row")
              << (isChart && ui.filter.Flat()?" flat-chart":"")
              << (active ? " active" : "")

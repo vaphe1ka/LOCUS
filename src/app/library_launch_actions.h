@@ -15,7 +15,7 @@ class AsyncLibraryPlay;
 
 // Pure selection decision: no renderer, audio device or file picker.
 enum class LibraryLaunchKind {
-    None, NewDifficulty, EditDraft, EditChart, PlayDemo, PlayChart
+    None, NewDifficulty, EditDraft, EditChart, PlayDemo, PlayChart, PlayInstalled, ReadOnly
 };
 struct LibraryLaunchIntent {
     LibraryLaunchKind kind = LibraryLaunchKind::None;
@@ -29,6 +29,10 @@ inline LibraryLaunchIntent ChooseLibraryLaunch(
     const SongSelectUi& ui) {
     if ((event.newDifficulty || event.editSelected || event.playSelected) &&
         !ui.HasFilteredSelection(library)) return {};
+    if(const auto* selected=ui.Selected(library);selected&&selected->installed){
+        if(event.newDifficulty||event.editSelected)return {LibraryLaunchKind::ReadOnly};
+        if(event.playSelected)return {LibraryLaunchKind::PlayInstalled};
+    }
     if (event.newDifficulty) {
         if (ui.selectedSong <= 0 ||
             ui.selectedSong > static_cast<int>(library.Songs().size()))
