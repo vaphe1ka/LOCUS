@@ -951,3 +951,10 @@ policy. Local worker host-check refuses unknown modes/orphan containers.
 No implicit rootful fallback. CI covers rootful and negative selection;
 successful rootless real-worker acceptance requires the selected host.
 Same-UID game-data trust is not yet a full per-service OS boundary.
+
+Schema 37 binds scheduler DB to rootful/rootless mode under the existing
+advisory lock, preventing accidental cross-profile automatic recovery.
+Historical claimed jobs bind rootful. Explicit offline rebind checks
+expected old mode, clean new daemon/workspace and no running claims;
+old-daemon shutdown is a trusted operator attestation. CI tests refusal
+of mismatched profile and rebind with an interrupted claim.
