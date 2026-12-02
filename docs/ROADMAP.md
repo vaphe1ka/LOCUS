@@ -934,3 +934,12 @@ retry backoff. Real publication fixture fences the first commit with the
 ranking lock, signals the running supervisor, verifies successful drain,
 queued second receipt and clean workspace, then checks idle SIGTERM.
 Forced kill remains a separate recoverable fault path.
+
+W11.2 physical capacity contract: optional required dedicated ext4/XFS
+mount with configured total-byte ceiling, safe mount flags, no aliases
+or nested mounts, enough capacity for a maximum blob plus reserve.
+Kernel quota includes all committed/pending/quarantined extents; no
+inventory scan in request path. Real ext4 loopback CI exercises actual
+exhaustion, dedup and recovery, unsafe/nonmount/alias rejection.
+Deployment must provision and monitor the separate database, scratch
+and backup budgets; no public host configured.
