@@ -33,6 +33,7 @@ struct AppState {
     bool levelExitConfirmation = false;
     int frames = 0;
     Screen screen = Screen::Home;
+    Screen onlineReturn = Screen::Home; // catalog entry point, retained across online attempts
 };
 
 // The pointer remains usable for pause and confirmations, and is restored

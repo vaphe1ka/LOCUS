@@ -182,6 +182,22 @@ int main() {
     app::UpdateScreenFlow(resultsNavigation, returnToSelection, false);
     ok &= Check(resultsNavigation.screen == Screen::SongSelect,
                 "Results Back returns to selected song menu listening");
+    app::AppState browse;
+    browse.screen=Screen::SongSelect;
+    app::NavigationInput onlineRequest;
+    onlineRequest.requestedScreen=Screen::Online;
+    app::UpdateScreenFlow(browse,onlineRequest,false);
+    ok &= Check(browse.screen==Screen::Online&&browse.onlineReturn==Screen::SongSelect,
+        "catalog records PLAY entry point");
+    browse.screen=Screen::Results;
+    app::UpdateScreenFlow(browse,onlineRequest,false);
+    app::UpdateScreenFlow(browse,returnToSelection,false);
+    ok &= Check(browse.screen==Screen::SongSelect,
+        "online attempt and catalog back preserve PLAY entry point");
+    browse.screen=Screen::Home;
+    app::UpdateScreenFlow(browse,onlineRequest,false);
+    app::UpdateScreenFlow(browse,returnToSelection,false);
+    ok &= Check(browse.screen==Screen::Home,"HOME catalog entry replaces previous return point");
     app::AppState editFromResults;
     editFromResults.screen = Screen::Results;
     app::NavigationInput editShortcut;

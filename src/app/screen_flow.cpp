@@ -58,11 +58,16 @@ void UpdateScreenFlow(AppState& state, const NavigationInput& input,
         return;
     }
     if (input.requestedScreen) {
+        if(*input.requestedScreen==Screen::Online&&
+            (state.screen==Screen::Home||state.screen==Screen::SongSelect))
+            state.onlineReturn=state.screen;
         state.screen = *input.requestedScreen;
     } else if ((input.homePressed || input.backPressed) &&
                state.screen != Screen::Home) {
         // Return to the selected Song Set's menu listening position.
-        state.screen = (state.screen == Screen::Play ||
+        if(state.screen==Screen::Online&&!input.homePressed){
+            state.screen=state.onlineReturn==Screen::SongSelect?Screen::SongSelect:Screen::Home;
+        }else state.screen = (state.screen == Screen::Play ||
                         state.screen == Screen::Results)
             ? Screen::SongSelect : Screen::Home;
     } else if (state.screen == Screen::Home) {

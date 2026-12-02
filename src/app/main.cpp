@@ -691,6 +691,15 @@ int main(int argc, char** argv) try {
                     menuEvents, exclusiveKeyboard);
             }
         }
+        if(state.screen==Screen::SongSelect&&menuEvents.browseOnline){
+            if(onlineAccount&&nativeMenu.OnlineAvailable()&&
+                onlineAccount->Snapshot().phase==locus::app::account::SessionPhase::SignedIn){
+                input.requestedScreen=Screen::Online;
+                libraryPlay.Cancel();
+            }else{
+                libraryUi.notice="SIGN IN FROM HOME TO BROWSE ONLINE MAPS";
+            }
+        }
         if (onlineAccount && state.screen == Screen::Home) {
             if (menuEvents.accountAction == locus::app::account::Action::SignIn)
                 onlineAccount->BeginSignIn();
@@ -764,8 +773,10 @@ int main(int argc, char** argv) try {
             playCameFromEditor,wasAnyModal,input,menuEvents.watchReplay);
         UpdateState(state, input, smokeWindow);
         if (state.screen==Screen::Online && previousScreen!=Screen::Online && !onlineRun &&
-            !onlineScreen.Enter(onlineAccount.get(),nativeMenu.OnlineAvailable()))
-            state.screen=Screen::Home;
+            !onlineScreen.Enter(onlineAccount.get(),nativeMenu.OnlineAvailable())){
+            state.screen=state.onlineReturn==Screen::SongSelect?Screen::SongSelect:Screen::Home;
+            if(state.screen==Screen::SongSelect)libraryUi.notice="SIGN IN FROM HOME TO BROWSE ONLINE MAPS";
+        }
         if (previousScreen==Screen::Online && state.screen!=Screen::Online)
             onlineScreen.Leave(onlineAccount.get());
         settingsRuntime.OnScreenState(state);

@@ -475,7 +475,10 @@ in set detail, and updates the visible page after a completed download.
 This is a presence indicator only, not integrity or authorization. Portable CI
 at b5bf24c passed the online revision contract (31/32 total; independent Taiko
 failure). The subsequent offline cancellation test initially omitted its stop
-flag; fixed the fixture and added real cache annotation checks. Integration with ordinary
+flag; fixed the fixture and added real cache annotation checks. The PLAY footer
+now opens ONLINE discovery directly, preserving the original return screen
+across online attempts. Signed-out users receive an explicit sign-in notice.
+Integration of cached entries into the ordinary
 offline/online PLAY are still pending. Full CI is blocked by the independent
 Taiko conversion regression; physical acceptance remains pending.
 Use the private stand and Windows acceptance guides as execution procedures,

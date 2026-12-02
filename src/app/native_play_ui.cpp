@@ -339,6 +339,7 @@ void NativePlayUi::ProcessEvent(Rml::Event& event) {
         if (currentUi_->ReconcileFilteredSelection(*currentLibrary_)) pending_.editSelected=true;
     }
     else if (action == "rescan") pending_.refresh = true;
+    else if (action == "browse-online") {pending_={};pending_.browseOnline=true;}
     else if (action == "song") {
         const int song = target->GetAttribute<int>("data-song", -1);
         if (song >= 0) {
@@ -694,7 +695,7 @@ void NativePlayUi::ProcessKeyboard(FrameInput& input) {
     }
     // Resolve ownership before activation, because a click may rebuild the
     // focused subtree. A single Enter must never fall through to PLAY.
-    if (pending_.viewResultIndex>=0) {
+    if (pending_.viewResultIndex>=0||pending_.browseOnline) {
         SuppressGlobalMenuShortcuts(input);
         return;
     }
@@ -722,7 +723,7 @@ void NativePlayUi::ProcessKeyboard(FrameInput& input) {
             }
         } else {
             if (!pending_.playSelected && !pending_.editSelected &&
-                pending_.viewResultIndex < 0 && !pending_.refresh &&
+                pending_.viewResultIndex < 0 && !pending_.refresh && !pending_.browseOnline &&
                 !focus->HasAttribute("disabled")) focus->Click();
             SuppressGlobalMenuShortcuts(input);
             return;
@@ -739,7 +740,7 @@ void NativePlayUi::ProcessKeyboard(FrameInput& input) {
     // A pointer command already emitted by RmlUi owns this frame. Otherwise
     // resolve the configured library shortcuts.
     if (!pending_.playSelected && !pending_.editSelected &&
-        pending_.viewResultIndex < 0 && !pending_.refresh) {
+        pending_.viewResultIndex < 0 && !pending_.refresh && !pending_.browseOnline) {
         if (input.refreshLibraryPressed) pending_.refresh=true;
         else if (ui.ReconcileFilteredSelection(library)) {
             if (input.openEditorPressed) pending_.editSelected=true;
