@@ -775,3 +775,12 @@ Physical allocation and existing active/daily limits still apply. Partial
 indexes support recent/raw admission; HTTP regression fixtures exceed the
 old lifetime limits without deleting successful history. Failed/raw retention
 and account/legal erasure remain separate unresolved policy decisions.
+
+W11.4 measured local CI on 4 logical CPUs/16 GiB with 10k sets, 100k scores,
+1k players, 10 clients: p95 catalog 10.672 ms, search 204.226, global
+ranking 9.141, map board 63.401, profile 54.257, history 3039.917 (miss).
+Profile history now restricts to indexed owner attempts before the
+effective score lookup and keeps visibility/cursor/snapshot semantics.
+Repeat measurement required; the 250 ms budget is unchanged.
+The unmatched-route log test checks fallback authorization
+(anonymous 401, authenticated 404), not an auth bypass.
