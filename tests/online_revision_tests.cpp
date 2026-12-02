@@ -154,6 +154,16 @@ int main() {
         phases[2].received==hash.bytes&&phases.back().phase==TransferPhase::Verifying,"download progress phases");
     Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::Success&&
         remote.describes==4&&remote.downloads==3,"re-authorized cache hit");
+    std::vector<InstalledPublication> installed;
+    Check(ListInstalledPublications(*scoped,installed,error)&&installed.size()==1&&
+        installed.front().representative.publicationId==r.publicationId&&
+        installed.front().knownRevisionIds==std::vector<std::string>{r.revisionId},
+        "installed publication inventory",error);
+    const auto invalidReceipt=*scoped/"revisions"/"invalid.json";
+    Check(Write(invalidReceipt,"{}"),"invalid receipt fixture");
+    Check(!ListInstalledPublications(*scoped,installed,error)&&installed.size()==1,
+        "inventory failure preserves previous snapshot");
+    fs::remove(invalidReceipt);
     remote.description.status=404;
     Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::Unavailable&&
         remote.downloads==3,"cache cannot bypass withdrawal");

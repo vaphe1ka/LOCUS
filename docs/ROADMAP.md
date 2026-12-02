@@ -459,6 +459,10 @@ state, cancellation, restart recovery, exclusive per-origin transfer lock and
 8 GiB / 4096 archive cache admission are implemented. The verified temporary
 archive is adopted without an extra full copy. Portable and account tests
 cover stale descriptors, recovery, cancellation and scoped discard.
+Worker-only installed publication inventory now groups immutable revision receipts
+by publication, checks archive presence and size, and rejects inconsistent receipts.
+It is not online authorization or full archive verification. Tests cover inventory
+and preservation of the prior snapshot on malformed receipts.
 Installed archive inventory for every difficulty and integration with ordinary
 offline/online PLAY are still pending. Full CI is blocked by the independent
 Taiko conversion regression; physical acceptance remains pending.

@@ -2,6 +2,7 @@
 #include "app/https_transport.h"
 #include "app/publication_revision.h"
 #include <optional>
+#include <vector>
 
 namespace locus::app::online {
 inline constexpr std::size_t DescriptorLimit = 8192;
@@ -113,6 +114,17 @@ PrepareResult PrepareRevision(RevisionSource& source,const std::filesystem::path
 // The authoritative chart range is always derived from server milliseconds.
 bool ValidatePlaybackDuration(const PreparedRevision& prepared,double actualSeconds,
                               std::string& error);
+
+// Lightweight installed archive inventory. Each entry describes a complete
+// immutable publication, not just the difficulty used to download it.
+// No network or authorization; callers must reauthorize online play.
+// Worker-only; malformed receipts fail closed and output stays unchanged.
+struct InstalledPublication {
+    Revision representative;
+    std::vector<std::string> knownRevisionIds;
+};
+bool ListInstalledPublications(const std::filesystem::path& root,
+    std::vector<InstalledPublication>& publications,std::string& error);
 
 // Materialize into an exclusively owned, empty directory outside the store
 // and Songs. Caller cleans it even on failure. Revalidates archive identity

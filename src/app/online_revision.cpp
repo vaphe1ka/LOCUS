@@ -463,6 +463,49 @@ PrepareResult PrepareRevision(RevisionSource& source,const fs::path& root,std::s
     if (result.status!=FetchStatus::Success) result.lease.reset();
     return result;
 }
+bool ListInstalledPublications(const fs::path& root,
+    std::vector<InstalledPublication>& publications,std::string& error) {
+    if (!Store(root,false,error)) return false;
+    std::map<std::string,InstalledPublication> grouped;
+    std::error_code ec;
+    std::size_t count=0;
+    constexpr auto receiptLimit=OnlineArchiveCountLimit*(kMaxPackageEntries-2);
+    for(fs::directory_iterator it(root/"revisions",ec),end;!ec&&it!=end;it.increment(ec)){
+        const auto path=it->path();
+        if(++count>receiptLimit) return Fail(error,"Too many installed revision receipts.");
+        // Atomic text publication may leave temporary files after a crash.
+        if(path.extension()!=".json") continue;
+        const auto id=path.stem().u8string();
+        const auto saved=ReadReceipt(path,id);
+        if(!saved) return Fail(error,"Invalid installed revision receipt.");
+        const auto archive=ArchivePath(root,*saved);
+        if(!Plain(archive,fs::file_type::regular)||
+            fs::file_size(archive,ec)!=saved->archive.bytes||ec)
+            return Fail(error,"Missing or incomplete installed archive.");
+        auto [entry,inserted]=grouped.try_emplace(saved->publicationId,
+            InstalledPublication{*saved,{}});
+        const auto& first=entry->second.representative;
+        if(!inserted&&(first.setId!=saved->setId||
+            first.archive.sha256!=saved->archive.sha256||
+            first.archive.bytes!=saved->archive.bytes||
+            first.manifestSha256!=saved->manifestSha256||
+            first.audioSha256!=saved->audioSha256))
+            return Fail(error,"Conflicting installed publication receipts.");
+        entry->second.knownRevisionIds.push_back(id);
+    }
+    if(ec) return Fail(error,"Cannot enumerate installed revisions.");
+    std::vector<InstalledPublication> result;
+    result.reserve(grouped.size());
+    for(auto& [id,entry]:grouped){
+        if(entry.knownRevisionIds.size()>kMaxPackageEntries-2)
+            return Fail(error,"Too many revisions in installed publication.");
+        std::sort(entry.knownRevisionIds.begin(),entry.knownRevisionIds.end());
+        result.push_back(std::move(entry));
+    }
+    publications=std::move(result);
+    error.clear();
+    return true;
+}
 bool MaterializeRevision(const fs::path& root,std::string_view id,const fs::path& stage,
                          Revision& revision,ValidatedPackage& package,std::string& error) {
     if (!Uuid(id)||!Store(root,false,error)||!stage.is_absolute()||
