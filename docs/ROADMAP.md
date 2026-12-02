@@ -1126,3 +1126,11 @@ management health and one-time bootstrap overlay. CI checks secret-file
 ownership/no-overwrite and actual Compose expansion. Real SMTP delivery,
 provider production-host startup and independent account recovery still
 need acceptance; no public provider is started by this change.
+
+W12.3 backend deployment candidate: successful full backend CI now
+publishes a bounded framework-dependent Linux ZIP and manifest tied to
+the compiled commit/schema, including the monitoring helper. Standalone
+verification and atomic no-overwrite immutable staging; fixtures reject
+tampering, unsafe paths/links and unexpected configuration. Activation,
+worker-image pinning, migration and rollback remain controlled operator
+operations. Actual packaged CI and host acceptance pending.
