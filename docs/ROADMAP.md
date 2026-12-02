@@ -876,3 +876,11 @@ delivery/fulfillment or raw/provider/private evidence export. Human
 review and secure completion remain required. Native privacy tests now
 cover stale owner/generation, logout during request and ambiguous writes;
 home panel avoids repeat layout updates and preserves Back navigation.
+
+W12.1 account settings: native account panel opens the trusted configured
+Keycloak realm account console from a worker, including signed-out users.
+No credentials in URL and no arbitrary discovered redirect. Password,
+email and provider sessions remain provider-owned. Real-provider refresh
+revocation test added. SMTP/verified email, actual recovery delivery and
+immediate per-session access-token invalidation remain open; the fixture
+realm stays invite-only without password reset enabled.

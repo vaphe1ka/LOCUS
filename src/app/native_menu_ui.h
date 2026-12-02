@@ -139,13 +139,16 @@ private:
     NativePlayUi playPresenter_;
     Page visiblePage_ = Page::None;
     enum class HomeAction { None, Play, Editor, Skins, Settings, Exit, Profile, Account, Online,
-        Privacy, PrivacyBack, PrivacyRefresh, PrivacyExport, PrivacyDeletion };
+        Privacy, PrivacyBack, PrivacyRefresh, PrivacyExport, PrivacyDeletion, ManageLogin };
     HomeAction pendingHomeAction_=HomeAction::None;
     std::string lastHomeNotice_, lastProfileLabel_;
     account::HomeView lastAccountView_;
     std::string privacyOpenOwner_;
+    bool privacyPanelOpen_=false;
     std::uint64_t lastPrivacyRevision_=~std::uint64_t(0);
     bool lastPrivacyEnabled_=false,lastPrivacyOpen_=false,lastPrivacyButton_=false;
+    std::uint64_t lastManagementRevision_=~std::uint64_t(0);
+    bool lastManagementEnabled_=false;
     void SyncPrivacy(const HomeMenuUi& home);
     int lastWidth_ = -1, lastHeight_ = -1;
     float lastDensity_ = -1.0f;

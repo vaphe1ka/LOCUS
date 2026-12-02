@@ -297,7 +297,7 @@ void NativeMenuUi::Shutdown() {
 void NativeMenuUi::Activate(Page page) {
     if (visiblePage_ == page) return;
     if(visiblePage_==Page::Online)ReleaseOnlineThumbnail();
-    if(visiblePage_==Page::Home)privacyOpenOwner_.clear();
+    if(visiblePage_==Page::Home){privacyPanelOpen_=false;privacyOpenOwner_.clear();}
     editorPointerRouter_.Reset();
     // Never keep keyboard focus in a document that is about to be hidden.
     // Otherwise Enter/Space on the next screen may target stale controls.
@@ -441,6 +441,7 @@ void NativeMenuUi::ProcessEvent(Rml::Event& event) {
         else if (action == "privacy-refresh") pendingHomeAction_=HomeAction::PrivacyRefresh;
         else if (action == "privacy-export") pendingHomeAction_=HomeAction::PrivacyExport;
         else if (action == "privacy-delete") pendingHomeAction_=HomeAction::PrivacyDeletion;
+        else if (action == "manage-login") pendingHomeAction_=HomeAction::ManageLogin;
         return;
     }
     if (visiblePage_ == Page::Online) {
@@ -717,10 +718,12 @@ void NativeMenuUi::UpdateSettings(GameSettings& settings, SettingsUi& ui,
 }
 
 void NativeMenuUi::SyncPrivacy(const HomeMenuUi& home) {
-    if(!privacyOpenOwner_.empty()&&privacyOpenOwner_!=home.privacyOwner)privacyOpenOwner_.clear();
-    const bool open=!privacyOpenOwner_.empty();
+    if(privacyPanelOpen_&&(privacyOpenOwner_!=home.privacyOwner||!home.accountSettingsAvailable)){
+        privacyPanelOpen_=false;privacyOpenOwner_.clear();
+    }
+    const bool open=privacyPanelOpen_;
     auto element=[this](const char* id){return homeDocument_->GetElementById(id);};
-    const bool buttonVisible=!open&&home.privacyEnabled;
+    const bool buttonVisible=!open&&home.accountSettingsAvailable;
     if(lastPrivacyButton_!=buttonVisible){
         element("home-privacy")->SetProperty("display",buttonVisible?"inline-block":"none");
         lastPrivacyButton_=buttonVisible;
@@ -730,8 +733,21 @@ void NativeMenuUi::SyncPrivacy(const HomeMenuUi& home) {
         element("home-privacy-panel")->SetProperty("display",open?"flex":"none");
         lastPrivacyOpen_=open;
         lastPrivacyRevision_=~std::uint64_t(0);
+        lastManagementRevision_=~std::uint64_t(0);
     }
-    if(!open){lastPrivacyRevision_=~std::uint64_t(0);return;}
+    if(!open)return;
+    const auto& management=home.management;
+    if(lastManagementRevision_!=management.revision||lastManagementEnabled_!=home.managementEnabled){
+        using M=account::ManagementPhase;
+        lastManagementRevision_=management.revision;lastManagementEnabled_=home.managementEnabled;
+        const bool busy=management.phase==M::Queued||management.phase==M::Running;
+        auto* button=element("home-manage-login");
+        if(home.managementEnabled&&!busy)button->RemoveAttribute("disabled");
+        else button->SetAttribute("disabled",true);
+        UpdateRmlText(element("home-management-status"),busy?"OPENING BROWSER":
+            management.phase==M::Opened?"CONTINUE IN YOUR BROWSER":
+            management.phase==M::Failed?"IDENTITY CONSOLE UNAVAILABLE":"");
+    }
     const auto& view=home.privacy;
     if(lastPrivacyRevision_==view.revision&&lastPrivacyEnabled_==home.privacyEnabled)return;
     lastPrivacyRevision_=view.revision;lastPrivacyEnabled_=home.privacyEnabled;
@@ -757,7 +773,7 @@ void NativeMenuUi::SyncPrivacy(const HomeMenuUi& home) {
     std::string status=busy?"CHECKING SERVER":ready?"RESOLVED REQUESTS CAN BE RENEWED AFTER 24 HOURS":
         view.phase==P::Failed?(view.status==F::RateLimited?"REQUEST LIMITED / REFRESH LATER":"STATUS UNCONFIRMED / REFRESH BEFORE RETRY"):
         "REFRESH STATUS TO CONTINUE";
-    if(!home.privacyEnabled)status="WAIT FOR ACCOUNT SESSION";
+    if(!home.privacyEnabled)status=home.privacyOwner.empty()?"SIGN IN TO REQUEST GAME DATA":"WAIT FOR ACCOUNT SESSION";
     UpdateRmlText(element("home-privacy-status"),status);
 }
 
@@ -787,7 +803,7 @@ void NativeMenuUi::UpdateHome(FrameInput& input, const std::string& status,
         lastAccountView_ = accountView;
     }
     SyncPrivacy(home);
-    const bool onlineVisible=canBrowseOnline&&OnlineAvailable()&&privacyOpenOwner_.empty();
+    const bool onlineVisible=canBrowseOnline&&OnlineAvailable()&&!privacyPanelOpen_;
     if(onlineVisible!=lastOnlineVisible_) {
         if(auto* button=homeDocument_->GetElementById("home-online"))
             button->SetProperty("display",onlineVisible?"inline-block":"none");
@@ -813,10 +829,10 @@ void NativeMenuUi::UpdateHome(FrameInput& input, const std::string& status,
     if (auto* focused = context_->GetFocusElement();
         focused && focused->GetTagName() == "button")
         SuppressGlobalMenuShortcuts(input);
-    if(!privacyOpenOwner_.empty()){
+    if(privacyPanelOpen_){
         const bool back=privacyBack||pendingHomeAction_==HomeAction::PrivacyBack;
         SuppressGlobalMenuShortcuts(input);
-        if(back){privacyOpenOwner_.clear();pendingHomeAction_=HomeAction::None;SyncPrivacy(home);}
+        if(back){privacyPanelOpen_=false;privacyOpenOwner_.clear();pendingHomeAction_=HomeAction::None;SyncPrivacy(home);}
     }
     auto privacy=[&](account::PrivacyAction action){
         if(!home.privacyEnabled||home.privacyOwner.empty())return;
@@ -824,14 +840,18 @@ void NativeMenuUi::UpdateHome(FrameInput& input, const std::string& status,
     };
     switch (pendingHomeAction_) {
         case HomeAction::Privacy:
-            if(home.privacyEnabled&&!home.privacyOwner.empty()){
-                privacyOpenOwner_=home.privacyOwner;SyncPrivacy(home);privacy(account::PrivacyAction::Refresh);
+            if(home.accountSettingsAvailable){
+                privacyPanelOpen_=true;privacyOpenOwner_=home.privacyOwner;SyncPrivacy(home);
+                privacy(account::PrivacyAction::Refresh);
             }
             break;
-        case HomeAction::PrivacyBack:privacyOpenOwner_.clear();SyncPrivacy(home);break;
-        case HomeAction::PrivacyRefresh:if(!privacyOpenOwner_.empty())privacy(account::PrivacyAction::Refresh);break;
-        case HomeAction::PrivacyExport:if(!privacyOpenOwner_.empty())privacy(account::PrivacyAction::Export);break;
-        case HomeAction::PrivacyDeletion:if(!privacyOpenOwner_.empty())privacy(account::PrivacyAction::Deletion);break;
+        case HomeAction::PrivacyBack:privacyPanelOpen_=false;privacyOpenOwner_.clear();SyncPrivacy(home);break;
+        case HomeAction::PrivacyRefresh:if(privacyPanelOpen_)privacy(account::PrivacyAction::Refresh);break;
+        case HomeAction::PrivacyExport:if(privacyPanelOpen_)privacy(account::PrivacyAction::Export);break;
+        case HomeAction::PrivacyDeletion:if(privacyPanelOpen_)privacy(account::PrivacyAction::Deletion);break;
+        case HomeAction::ManageLogin:
+            if(privacyPanelOpen_&&home.managementEnabled)events.manageAccount=true;
+            break;
         case HomeAction::Play: input.requestedScreen = Screen::SongSelect; break;
         case HomeAction::Editor: input.requestedScreen = Screen::Editor; break;
         case HomeAction::Skins: input.requestedScreen = Screen::Skin; break;

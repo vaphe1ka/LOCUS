@@ -12,6 +12,8 @@ struct HomeMenuUi {
     account::PrivacyView privacy;
     std::string privacyOwner;
     bool privacyEnabled=false;
+    bool accountSettingsAvailable=false,managementEnabled=false;
+    account::ManagementView management;
 };
 
 } // namespace locus::app

@@ -51,9 +51,9 @@
   background-color:#20243a; border:1dp #746e99; border-radius:14dp; padding:16dp; gap:5dp; }
 #home-privacy-heading { font-size:18dp; font-weight:800; color:#eef1fb; }
 .privacy-copy { font-size:12dp; color:#d0c7fa; }
-#home-privacy-status { color:#ecc3d1; font-size:11dp; }
+#home-privacy-status, #home-management-status { color:#ecc3d1; font-size:11dp; }
 #home-privacy-export-state, #home-privacy-deletion-state { color:#d0c7fa; font-size:12dp; }
-#home-privacy-export, #home-privacy-delete { height:32dp; font-size:12dp; }
+#home-privacy-export, #home-privacy-delete, #home-manage-login { height:30dp; font-size:12dp; }
 .privacy-actions { display:flex; flex-direction:row; gap:8dp; }
 .privacy-actions button { flex:1; height:30dp; font-size:12dp; }
 @media (max-height:460dp) {

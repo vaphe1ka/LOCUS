@@ -19,6 +19,7 @@ inline SkinCommand SkinFileShortcut(const FrameInput& input) noexcept {
 
 struct MenuEvents {
     account::Action accountAction = account::Action::None;
+    bool manageAccount=false;
     account::PrivacyAction privacyAction=account::PrivacyAction::None;
     std::string privacyOwner;
     std::uint64_t privacyRevision=0;

@@ -17,7 +17,10 @@
     </div>
   </div>
   <div id="home-privacy-panel">
-    <div id="home-privacy-heading">ACCOUNT DATA</div>
+    <div id="home-privacy-heading">ACCOUNT SETTINGS</div>
+    <div class="privacy-copy">Manage your password, email and sessions at the trusted identity provider in your system browser.</div>
+    <button id="home-manage-login" data-action="manage-login" class="secondary">MANAGE SIGN-IN</button>
+    <div id="home-management-status"></div>
     <div class="privacy-copy">Request a copy of your data or request account deletion. The operator reviews each request; no data is deleted immediately.</div>
     <div id="home-privacy-status"></div>
     <div id="home-privacy-export-state"></div>
@@ -33,7 +36,7 @@
   <div id="home-account-panel">
     <button id="home-account" class="quiet" data-action="home-account"><span class="button-label">SIGN IN</span></button>
     <div id="home-account-status">OFFLINE</div>
-    <button id="home-privacy" data-action="home-privacy" class="quiet">ACCOUNT DATA</button>
+    <button id="home-privacy" data-action="home-privacy" class="quiet">ACCOUNT SETTINGS</button>
     <button id="home-online" data-action="home-online" class="secondary"><span class="button-label">ONLINE MAPS</span></button>
   </div>
   <div id="home-notice"></div>

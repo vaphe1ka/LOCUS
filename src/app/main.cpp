@@ -533,6 +533,10 @@ int main(int argc, char** argv) try {
             homeUi.privacyOwner=onlineSession.player?onlineSession.player->id:std::string{};
             homeUi.privacyEnabled=onlineSession.phase==locus::app::account::SessionPhase::SignedIn;
             homeUi.privacy=onlineAccount->PrivacySnapshot();
+            homeUi.accountSettingsAvailable=true;
+            using P=locus::app::account::SessionPhase;
+            homeUi.managementEnabled=onlineSession.phase==P::SignedOut||onlineSession.phase==P::Failed||onlineSession.phase==P::SignedIn;
+            homeUi.management=onlineAccount->ManagementSnapshot();
         }
         if(onlineLibraryDirty&&(state.screen==Screen::Home||state.screen==Screen::SongSelect)){
             using Phase=locus::app::account::MapFetchPhase;
@@ -731,6 +735,8 @@ int main(int argc, char** argv) try {
                 onlineAccount->BeginSignIn();
             else if (menuEvents.accountAction == locus::app::account::Action::SignOut)
                 onlineAccount->SignOut();
+            else if(menuEvents.manageAccount)
+                onlineAccount->BeginAccountManagement();
             else if(menuEvents.privacyAction!=locus::app::account::PrivacyAction::None)
                 onlineAccount->BeginPrivacy(menuEvents.privacyAction,menuEvents.privacyOwner,menuEvents.privacyRevision);
         }
