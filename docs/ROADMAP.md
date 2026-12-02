@@ -815,3 +815,13 @@ Defaults are 300 s queue / 540 s running; unknown historical clocks and
 clock skew remain visible. Tests force low-capacity and aged-job alerts.
 Stand status invokes the probe. Actual external alert routing and
 production-host monitoring acceptance remain open.
+
+W11.4 repeat CI (9f57d96, run 46917703387): all six read paths reached
+p95 <= 250 ms on 4 logical CPUs, ~15.3 GiB RAM, 10k sets/100k scores,
+ten concurrent clients. History p95 fell from 3039.917 to 35.444 ms;
+catalog 10.516, search 187.913, global ranking 10.872, board 55.674,
+profile 29.407 ms. Three real short replay samples measured execution
+p95 205.520 ms and queue wait p95 542.388 ms. CI failed subsequently
+in the HTTP concurrency test: the first probe won admission before
+the holding PUT. Synchronize on the actual HTTP 100 Continue before
+probing saturation. No limiter assertion or threshold relaxed.
