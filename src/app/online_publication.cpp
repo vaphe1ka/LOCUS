@@ -102,7 +102,7 @@ bool ValidPublicationRequest(const PublicationRequest& request) {
 std::optional<std::string> PublicationUploadPath(const PublicationRequest& request) {
     if(!ValidPublicationRequest(request))return {};
     return *PublicationPath(request.requestId)+(request.expectedSetId?
-        "?base="+*request.expectedBasePublicationId+"&set="+*request.expectedSetId:"?base=none");
+        "?base="+*request.expectedBasePublicationId+"&set="+*request.expectedSetId+"&rights=1":"?base=none&rights=1");
 }
 bool PublicationTerminal(PublicationState state) noexcept {
     return state==PublicationState::Succeeded||state==PublicationState::Rejected||state==PublicationState::Failed;
@@ -148,7 +148,7 @@ PublicationResult ReadPublication(const net::HttpResult& response,const Publicat
     std::string error;
     if(!core::detail::ValidateJsonStructure(response.body,error))return {S::InvalidResponse,{}};
     const auto j=Json::parse(response.body,nullptr,false);
-    if(!j.is_object()||j.size()!=12)return {S::InvalidResponse,{}};
+    if(!j.is_object()||j.size()!=13)return {S::InvalidResponse,{}};
     try {
         if(!j.at("archiveBytes").is_number_unsigned()||!j.at("runs").is_number_unsigned()||
             j.at("runs").get<std::uint64_t>()>3||!j.at("uploadRuns").is_number_unsigned()||
@@ -158,7 +158,8 @@ PublicationResult ReadPublication(const net::HttpResult& response,const Publicat
         PublicationReceipt receipt;
         receipt.request={j.at("requestId").get<std::string>(),
             {j.at("archiveBytes").get<std::uint64_t>(),j.at("archiveSha256").get<std::string>()}};
-        if(!j.at("hasPrecondition").is_boolean()||!j.at("hasPrecondition").get<bool>())return {S::InvalidResponse,{}};
+        if(!j.at("hasPrecondition").is_boolean()||!j.at("hasPrecondition").get<bool>()||
+            !j.at("rightsVersion").is_number_unsigned()||j.at("rightsVersion")!=1)return {S::InvalidResponse,{}};
         if(!j.at("expectedSetId").is_null())receipt.request.expectedSetId=j.at("expectedSetId").get<std::string>();
         if(!j.at("expectedBasePublicationId").is_null())receipt.request.expectedBasePublicationId=j.at("expectedBasePublicationId").get<std::string>();
         if(!j.at("failureCode").is_null())receipt.failureCode=j.at("failureCode").get<std::string>();

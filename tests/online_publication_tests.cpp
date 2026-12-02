@@ -37,15 +37,15 @@ int main(){
     Check(own(empty,404).status!=FetchStatus::Success&&own(empty,403).status==FetchStatus::Unauthorized,"errors are not absence");
     const PublicationRequest req{id,{320ULL*1024*1024,std::string(64,'a')}};
     Check(ValidPublicationRequest(req)&&PublicationPath(id)=="/api/v1/map-publications/"+id,"request");
-    Check(PublicationUploadPath(req)=="/api/v1/map-publications/"+id+"?base=none","explicit create");
+    Check(PublicationUploadPath(req)=="/api/v1/map-publications/"+id+"?base=none&rights=1","explicit create");
     auto update=req;update.expectedSetId=job;update.expectedBasePublicationId=publication;
-    Check(PublicationUploadPath(update)=="/api/v1/map-publications/"+id+"?base="+publication+"&set="+job,"explicit update");
+    Check(PublicationUploadPath(update)=="/api/v1/map-publications/"+id+"?base="+publication+"&set="+job+"&rights=1","explicit update");
     auto partial=update;partial.expectedSetId.reset();
     Check(!ValidPublicationRequest(partial),"partial target rejected");
     Check(!PublicationPath("../evil")&&!ValidPublicationRequest({id,{req.archive.bytes+1,req.archive.sha256}}),"invalid request");
     Json j={{"id",job},{"requestId",id},{"archiveSha256",req.archive.sha256},{"archiveBytes",req.archive.bytes},
         {"state","queued"},{"runs",0},{"publicationId",nullptr},{"uploadRuns",1},
-        {"hasPrecondition",true},{"expectedSetId",nullptr},{"expectedBasePublicationId",nullptr},{"failureCode",nullptr}};
+        {"hasPrecondition",true},{"expectedSetId",nullptr},{"expectedBasePublicationId",nullptr},{"failureCode",nullptr},{"rightsVersion",1}};
     auto read=[&](const Json& value,unsigned code=200){
         return ReadPublication({net::HttpError::None,code,value.dump(),"application/json"},req);
     };
@@ -54,6 +54,8 @@ int main(){
     Check(read(j).status==PublicationStatus::Success,"GET queued");
     auto bad=j;bad["requestId"]=job;Check(read(bad).status==PublicationStatus::InvalidResponse,"foreign request");
     bad=j;bad["hasPrecondition"]=false;Check(read(bad).status==PublicationStatus::InvalidResponse,"legacy receipt");
+    bad=j;bad["rightsVersion"]=0;Check(read(bad).status==PublicationStatus::InvalidResponse,"no rights declaration");
+    bad=j;bad["rightsVersion"]=2;Check(read(bad).status==PublicationStatus::InvalidResponse,"unexpected rights version");
     bad=j;bad["expectedSetId"]=job;bad["expectedBasePublicationId"]=publication;
     Check(read(bad).status==PublicationStatus::InvalidResponse,"wrong base");
     Check(ReadPublication({net::HttpError::None,200,bad.dump(),"application/json"},update).receipt.has_value(),"matching base");

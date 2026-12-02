@@ -70,9 +70,9 @@ inline ConfirmationView EditorConfirmationView(const EditorSetRequest* set,
         view.approveLabel="Y / RESTORE";
     }else if(set && set->action==EditorSetAction::Publish){
         view.heading="PUBLISH SAVED SONG SET?";
-        view.message="Replace the online set with all saved difficulties. Omitted difficulties and their old versions become unavailable online. Historical scores and local files are kept.";
+        view.message="By publishing, you confirm that you have permission to distribute the complete pack online, including music, artwork and charts. Omitted difficulties become unavailable online; local files and historical scores are kept.";
         view.canSave=false;
-        view.approveLabel="Y / PUBLISH";
+        view.approveLabel="Y / CONFIRM RIGHTS & PUBLISH";
     }else if (set && set->action == EditorSetAction::DeleteSongSet) {
         view.heading = "DELETE ENTIRE SONG SET?";
         view.message = "Song, audio and all charts go to recoverable trash locally. To remove the online set, use Withdraw Online first.";

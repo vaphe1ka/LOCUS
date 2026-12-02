@@ -34,6 +34,17 @@ int main(){
     Check(LoadPublication(tmp.root,origin,owner,loaded,error)&&!loaded,"empty");
     Check(StagePublication(tmp.root,origin,draft,req,exporter,pending,error),"stage");
     Check(pending.request.archive.sha256==HashContentBytes(bytes)&&pending.request.archive.bytes==bytes.size(),"digest");
+    // A v1 record predates explicit rights confirmation. Never silently
+    // adopt it and issue a new attestation when the application restarts.
+    const auto record=pending.archive.parent_path()/"record.json";
+    std::string encoded;
+    {std::ifstream in(record,std::ios::binary);encoded.assign(std::istreambuf_iterator<char>(in),{});}
+    const auto version=encoded.find("\"version\":2");
+    Check(version!=std::string::npos,"rights-aware outbox version");
+    auto legacy=encoded;legacy.replace(version,11,"\"version\":1");
+    {std::ofstream out(record,std::ios::binary|std::ios::trunc);out<<legacy;}
+    Check(!LoadPublication(tmp.root,origin,owner,loaded,error),"legacy record requires explicit reconciliation");
+    {std::ofstream out(record,std::ios::binary|std::ios::trunc);out<<encoded;}
     Check(LoadPublication(tmp.root,origin,owner,loaded,error)&&loaded&&
         loaded->request.requestId==req&&loaded->draft.setId==set&&loaded->draft.basePublicationId==base,"restart retains identity");
     Check(!StagePublication(tmp.root,origin,draft,base,exporter,ignored,error),"no overwrite");

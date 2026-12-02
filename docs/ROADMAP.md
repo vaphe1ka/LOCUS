@@ -835,3 +835,12 @@ with trusted provisioning. Real Keycloak second-account login and synthetic
 expiry/reissue/concurrent redemption fixtures cover the boundary.
 Disabled by default; SMTP, recovery, account settings and privacy
 workflow remain open. No public registration is enabled.
+
+W12.2 schema 35: editor publication confirmation explicitly declares rights
+to distribute the whole pack, including music/artwork; server rejects a
+missing/unknown/duplicate rights=1 before admission and records immutable
+rights_version with the original job/owner/digest. Receipt includes version;
+pre-existing/operator content remains 0. Local outbox v2 rejects v1 records
+rather than inventing consent. Protocol and migration tests exercise the
+new declaration boundary. Legal terms, actual rights review, takedown and
+appeals/erasure acceptance are still open; public uploads remain disabled.

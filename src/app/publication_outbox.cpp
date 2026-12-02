@@ -63,7 +63,7 @@ bool Same(const PendingPublication& a,const PendingPublication& b){
         a.request.expectedBasePublicationId==b.request.expectedBasePublicationId&&a.archive==b.archive;
 }
 Json Encode(const PendingPublication& p,std::string_view originKey){
-    return {{"version",1},{"originKey",std::string(originKey)},{"playerId",p.draft.playerId},
+    return {{"version",2},{"originKey",std::string(originKey)},{"playerId",p.draft.playerId},
         {"authoringId",p.draft.authoringId},{"title",p.draft.title},
         {"setId",p.draft.setId?Json(*p.draft.setId):Json(nullptr)},
         {"basePublicationId",p.draft.basePublicationId?Json(*p.draft.basePublicationId):Json(nullptr)},
@@ -90,7 +90,7 @@ bool Read(const fs::path& folder,std::string_view originKey,std::string_view own
     PendingPublication p;
     try{
         if(!j.is_object()||j.size()!=10||!j.at("version").is_number_unsigned()||
-            j.at("version")!=1||j.at("originKey").get<std::string>()!=originKey||
+            j.at("version")!=2||j.at("originKey").get<std::string>()!=originKey||
             !j.at("archiveBytes").is_number_unsigned())return Fail(error,"Unsupported publication record.");
         p.draft={j.at("playerId").get<std::string>(),j.at("authoringId").get<std::string>(),
             j.at("title").get<std::string>(),{}, {}};
