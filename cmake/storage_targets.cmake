@@ -30,6 +30,9 @@ block(SCOPE_FOR VARIABLES)
     endif()
     FetchContent_MakeAvailable(miniz)
 endblock()
+# The scoped third-party policy must not hide the source location from
+# the portable dependency notice installer.
+FetchContent_GetProperties(miniz SOURCE_DIR miniz_SOURCE_DIR)
 
 add_library(locus_song_library STATIC
     src/app/library_chart_payload.cpp
