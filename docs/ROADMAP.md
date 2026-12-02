@@ -718,3 +718,12 @@ object archive and private bootstrap are sealed with version/image metadata
 and SHA-256, with independent object-content validation and atomic output.
 Manifest corruption/path/permission tests run in backend CI. No public
 deployment, hot backup or fresh-host restore acceptance is claimed.
+
+W11.3 fresh-stand restore implementation: verify bundle and object content,
+reject unsafe tar members, extract only into an empty private root, rebase
+the generated bootstrap's literal configuration, refuse preexisting Compose
+projects/volumes, require exact Keycloak image, restore the PostgreSQL 17
+logical dump transactionally and audit live object references. The restored
+identity/API/scheduler remain stopped until explicit operator startup.
+Portable backup tests cover relocation, wrong checkout and existing-root
+refusal. Actual fresh-host restore and RPO/RTO evidence remain open.
