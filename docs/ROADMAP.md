@@ -572,3 +572,12 @@ are checked again in the mutation transaction; positive self-review denied.
 Existing operator ranking CLI also writes the same audit. HTTP integration tests
 cover forged claims, stale states, self-review and live grant/revoke. Native
 moderation surface and remaining privileged actions are not yet complete.
+
+W10.2 first slice (schema 27): canonical review state per competition,
+owner submit/withdraw, independent reviewer qualify/rank/love/reject/unrank,
+moderator negative decisions, optimistic version and current-revision checks,
+bounded review queue. Ranked bit is a transactional projection of status;
+metadata-only publication retains the state, removed/withdrawn competitions
+reset and new gameplay starts Unranked. Loved stays non-PP. Direct HTTP rank
+bypass removed; explicit private operator override remains audited. Native UI,
+moderation hold/archival and physical acceptance remain open.
