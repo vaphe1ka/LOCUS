@@ -34,8 +34,8 @@ Clock::time_point SessionManager::RefreshAt(const Session& session) {
     return session.expiresAt - std::min(30s, std::chrono::seconds(session.tokens.expiresIn / 2));
 }
 
-SessionManager::SessionManager(std::unique_ptr<SessionBackend> backend)
-    : backend_(std::move(backend)) {
+SessionManager::SessionManager(std::unique_ptr<SessionBackend> backend,std::string originKey)
+    : backend_(std::move(backend)),originKey_(std::move(originKey)) {
     if (!backend_) throw std::invalid_argument("Account session backend required");
     replay_.supported=backend_->SupportsReplayOutbox();
     worker_ = std::thread([this] { Run(); });

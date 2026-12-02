@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 namespace locus::app::account {
 // This interface is used only by the session owner thread. Transport adapters
@@ -118,6 +119,8 @@ struct CatalogView {
     std::shared_ptr<const online::CatalogPage> page;
     std::uint64_t revision = 0;
     online::CatalogQuery query;
+    std::optional<online::InstalledTarget> installedTarget;
+    std::optional<std::pair<int,core::ModFlags>> autoLaunch;
 };
 
 struct OwnerSetView {
@@ -256,7 +259,7 @@ struct OnlineDeliveryView {
 // pending operation immediately. Destruction cancels and joins the worker.
 class SessionManager {
 public:
-    explicit SessionManager(std::unique_ptr<SessionBackend> backend);
+    explicit SessionManager(std::unique_ptr<SessionBackend> backend,std::string originKey={});
     ~SessionManager();
     SessionManager(const SessionManager&) = delete;
     SessionManager& operator=(const SessionManager&) = delete;
@@ -274,6 +277,8 @@ public:
     bool BeginCatalog(bool nextPage = false);
     bool BeginCatalogSearch(const online::CatalogQuery& query,
         std::optional<std::uint64_t> expectedRevision={});
+    bool BeginInstalledCatalog(const online::InstalledTarget& target,
+        std::optional<std::pair<int,core::ModFlags>> play={});
     void CancelCatalog();
     CatalogView CatalogSnapshot() const;
     // Caller owns the already exported immutable archive and its identity.
@@ -355,6 +360,7 @@ private:
     void Publish(SessionPhase phase, std::optional<Player> player = {},
                  SignInStatus error = SignInStatus::Success, bool unconfirmed = false);
     std::unique_ptr<SessionBackend> backend_;
+    const std::string originKey_;
     mutable std::mutex mutex_;
     std::condition_variable wake_;
     SessionView view_;
@@ -387,6 +393,7 @@ private:
     // Taken leases are owned by the application, never by the account worker.
     struct LaunchState {
         LaunchView view;
+        std::optional<online::InstalledTarget> installedTarget;
         std::atomic_bool cancel{false};
         std::unique_ptr<online::PreparedRevision> prepared;
         std::optional<online::AttemptRequest> request;

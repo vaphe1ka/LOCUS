@@ -25,6 +25,7 @@ bool SessionManager::LaunchCleanupNeededLocked() const {
 }
 void SessionManager::ResetLaunchLocked(LaunchPhase phase) {
     launch_.cancel.store(true);
+    launch_.installedTarget.reset();
     launch_.view={phase,{},{},100,0,online::FetchStatus::Success,online::AttemptStatus::Success,launch_.view.revision+1};
 }
 bool SessionManager::BeginOnlineLaunch(std::string_view id,std::uint64_t pageRevision,int rate,core::ModFlags flags) {
@@ -36,6 +37,7 @@ bool SessionManager::BeginOnlineLaunch(std::string_view id,std::uint64_t pageRev
     if(std::none_of(rows.begin(),rows.end(),[id](const auto& row){
         return row.revisionId==id&&row.difficultyVersion==core::kChartDifficultyVersion;
     }))return false;
+    launch_.installedTarget.reset();
     launch_.cancel.store(false);
     launch_.view={LaunchPhase::QueuedPrepare,view_.player->id,std::string(id),rate,flags,
         online::FetchStatus::Success,online::AttemptStatus::Success,launch_.view.revision+1};
@@ -130,12 +132,15 @@ bool SessionManager::ServiceLaunchLocked(std::unique_lock<std::mutex>& lock,cons
         const auto id=launch_.view.revisionId, owner=launch_.view.playerId;
         const auto rate=launch_.view.ratePercent;
         const auto flags=launch_.view.flags;
+        const auto installed=launch_.installedTarget;
         launch_.view.phase=LaunchPhase::Preparing;++launch_.view.revision;
         lock.unlock();
         online::PrepareResult result;
         std::optional<online::AttemptRequest> request;
         try {
             result=backend_->PrepareMap(session,id,launch_.cancel);
+            if(installed&&result.lease&&!online::MatchesInstalledRevision(result.lease->Identity(),*installed))
+                result.status=online::FetchStatus::IntegrityFailed;
             if(result.status==online::FetchStatus::Success&&result.lease&&
                 result.lease->Identity().revisionId==id&&!launch_.cancel.load()) {
                 const auto key=backend_->NewAttemptRequestId();

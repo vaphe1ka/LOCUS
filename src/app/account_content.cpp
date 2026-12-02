@@ -150,6 +150,22 @@ bool SessionManager::BeginCatalogSearch(const online::CatalogQuery& query,
     wake_.notify_one();
     return true;
 }
+bool SessionManager::BeginInstalledCatalog(const online::InstalledTarget& target,
+    std::optional<std::pair<int,core::ModFlags>> play) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!CanBeginUserOperationLocked()||!online::ValidInstalledTarget(target)||
+        target.originKey!=originKey_||
+        (play&&(!core::ValidModRate(play->first)||!core::ValidModFlags(play->second)||
+            core::Assisted(play->second)||replay_.saveJob)))return false;
+    online::CatalogQuery query;
+    query.detailSet=target.setId;
+    ResetLaunchLocked(LaunchPhase::Idle);
+    content_.catalogCancel.store(true);
+    content_.catalog={MapFetchPhase::Queued,view_.player->id,{},online::FetchStatus::Success,
+        {},content_.catalog.revision+1,std::move(query),target,play};
+    wake_.notify_one();
+    return true;
+}
 void SessionManager::CancelCatalog() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!Busy(content_.catalog.phase)) return;
@@ -157,6 +173,7 @@ void SessionManager::CancelCatalog() {
     if (content_.catalog.phase==MapFetchPhase::Queued) {
         content_.catalog.phase=MapFetchPhase::Cancelled;
         content_.catalog.status=online::FetchStatus::Cancelled;
+        content_.catalog.autoLaunch.reset();
         ++content_.catalog.revision;
     }
     wake_.notify_one();
@@ -514,6 +531,19 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
         content_.catalog.phase=result.status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
             result.status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
         ++content_.catalog.revision;
+        const auto play=content_.catalog.autoLaunch;
+        content_.catalog.autoLaunch.reset();
+        if(play&&content_.catalog.installedTarget&&result.status==online::FetchStatus::Success&&
+            content_.catalog.page&&CanBeginUserOperationLocked()&&!replay_.saveJob){
+            const auto& target=*content_.catalog.installedTarget;
+            const auto* row=online::FindInstalledDifficulty(*content_.catalog.page,target);
+            if(row&&row->difficultyVersion==core::kChartDifficultyVersion){
+                launch_.installedTarget=target;
+                launch_.cancel.store(false);
+                launch_.view={LaunchPhase::QueuedPrepare,owner,row->revisionId,play->first,play->second,
+                    online::FetchStatus::Success,online::AttemptStatus::Success,launch_.view.revision+1};
+            }
+        }
         return;
     }
     if (content_.mapFetch.phase==MapFetchPhase::Queued) {

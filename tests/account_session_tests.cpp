@@ -207,6 +207,14 @@ public:
             "10000000-0000-0000-0000-000000000002";
         row.difficultyVersion=core::kChartDifficultyVersion;row.ranked=c.rankedCatalog&&after.empty();
         row.title=query.text;
+        if(!query.detailSet.empty()&&c.fixture){
+            const auto& r=c.fixture->revision;
+            row.revisionId=r.revisionId;row.difficultyId=r.difficultyId;
+            row.setId=r.setId;row.authoringDifficultyId=r.authoringDifficultyId;
+            page.publicationId=r.publicationId;page.archiveBytes=r.archive.bytes;
+            page.items.push_back(row);
+            return {online::FetchStatus::Success,std::move(page)};
+        }
         page.items.push_back(row);
         if(after.empty()) page.next=row.revisionId;
         return {online::FetchStatus::Success,std::move(page)};
@@ -759,6 +767,36 @@ int main() {
                 "catalog cancellation");
         }
         Check(c.catalogCancelled,"catalog cancel flag");
+    }
+    {
+        LaunchFixture fixture;
+        Control c;c.fixture=&fixture;
+        const std::string origin(64,'a');
+        SessionManager manager(std::make_unique<Backend>(c),origin);
+        const auto& r=fixture.revision;
+        online::InstalledTarget target{origin,r.setId,r.publicationId,r.authoringDifficultyId,r.gameplaySha256};
+        const auto play=std::make_pair(125,core::ModFlags(32));
+        Check(!manager.BeginInstalledCatalog(target,play),"anonymous installed launch");
+        Check(manager.BeginSignIn(),"installed login");Wait(manager,SessionPhase::SignedIn);
+        auto wrong=target;wrong.originKey=std::string(64,'b');
+        Check(!manager.BeginInstalledCatalog(wrong,play),"foreign origin rejected");
+        auto stale=target;stale.publicationId="40000000-0000-0000-0000-000000000002";
+        Check(manager.BeginInstalledCatalog(stale,play),"stale publication lookup");
+        Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"stale lookup done");
+        Check(c.prepares==0&&c.issues==0&&manager.LaunchSnapshot().phase==LaunchPhase::Idle,
+            "changed publication never auto-launches");
+        auto corrupt=target;corrupt.gameplaySha256=std::string(64,'0');
+        Check(manager.BeginInstalledCatalog(corrupt,play),"digest lookup");
+        Until([&]{return manager.LaunchSnapshot().phase==LaunchPhase::Failed;},"digest rejected");
+        Check(manager.LaunchSnapshot().preparationStatus==online::FetchStatus::IntegrityFailed&&c.issues==0,
+            "mismatched digest never issues attempt");
+        Until([&]{return fixture.Empty();},"digest lease retired");
+        Check(manager.BeginInstalledCatalog(target,play),"installed exact launch");
+        Until([&]{return manager.LaunchSnapshot().phase==LaunchPhase::Ready;},"installed launch ready");
+        Check(c.prepares==2&&c.issues==1,"exact installed target issues one attempt");
+        auto lease=manager.TakeOnlineLaunch(manager.LaunchSnapshot().revision);
+        Check(lease&&lease->Map().Identity().publicationId==r.publicationId,"installed publication bound");
+        Check(manager.ReturnOnlineLaunch(lease),"installed lease return");
     }
     {
         LaunchFixture fixture;
