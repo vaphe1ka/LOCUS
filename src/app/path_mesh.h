@@ -29,6 +29,18 @@ struct PathRibbonWorkspace {
         float halfWidth=0.0f;
         float opacity=0.0f;
     };
+    struct CrossingBounds {
+        std::size_t index;
+        double minX,maxX,minY,maxY;
+    };
+    struct BridgeGap {
+        std::size_t span;
+        double center,inner,outer;
+        float strength;
+    };
+    std::vector<CrossingBounds> crossingBounds;
+    std::vector<BridgeGap> bridgeGaps;
+    std::vector<double> sampleTimes;
     std::vector<Sample> samples;
     std::vector<PathRibbonRow> rows;
 };

@@ -150,3 +150,5 @@ implemented. See [online architecture](ONLINE_ARCHITECTURE.md) and
 
 Upcoming product work and release gates are in [ROADMAP](ROADMAP.md).
 Hardware evidence and release acceptance are separate in [WINDOWS_ACCEPTANCE](WINDOWS_ACCEPTANCE.md).
+
+**Crossing readability:** the exact-time gameplay ribbon gives the earlier traversal visual priority at transverse self-intersections. The later stroke receives a feathered alpha gap sized by stroke/outline width and crossing angle. The background, route geometry and timing remain unchanged. Ordinary corners and collinear retraces are not cut.

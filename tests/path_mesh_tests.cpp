@@ -441,6 +441,81 @@ int main() {
                 workspace.rows.capacity()==rowCapacity,
                 "ribbon workspace reuses buffers, preserves exact rows, clears stale output");
 
+    {
+        app::RoutePreviewFrame cross;
+        cross.ready=true;
+        cross.horizonSeconds=4.0;
+        cross.spans={
+            {0,1,{-5,0},{5,0},core::Heading::Right},
+            {1,1.5,{5,0},{5,-5},core::Heading::Up},
+            {1.5,2,{5,-5},{0,-5},core::Heading::Left},
+            {2,3,{0,-5},{0,5},core::Heading::Down}
+        };
+        app::PathRibbonWorkspace bridge;
+        app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
+        ok &= Check(bridge.bridgeGaps.size()==1 &&
+                    bridge.bridgeGaps.front().span==3 &&
+                    Near(bridge.bridgeGaps.front().center,2.5),
+                    "bridge cuts only the farther traversal");
+        bool upper=false,lower=false,away=false,corner=false;
+        for (const auto& row:bridge.rows) {
+            if (Near(row.tick,0.5)) {
+                upper=true;
+                ok &= Check(Near(row.opacity,app::ScoredPathOpacity(0.5,4.0)),
+                            "nearer stroke retains original alpha");
+            }
+            if (Near(row.tick,2.5)) {
+                lower=true;
+                ok &= Check(Near(row.opacity,0.0) && row.halfWidth>0,
+                            "later stroke gets alpha gap without width change");
+            }
+            if (Near(row.tick,2.75)) {
+                away=true;
+                ok &= Check(Near(row.opacity,app::ScoredPathOpacity(2.75,4.0)),
+                            "lower stroke recovers away from bridge");
+            }
+            if (Near(row.tick,2.0)) {
+                corner=true;
+                ok &= Check(Near(row.opacity,app::ScoredPathOpacity(2.0,4.0)),
+                            "ordinary joined corner is unaffected");
+            }
+        }
+        ok &= Check(upper && lower && away && corner,"bridge samples are present");
+        auto moved=canvas;
+        moved.left+=50.25f;
+        moved.top-=20.5f;
+        const double gapSize=bridge.bridgeGaps.empty()?0.0:bridge.bridgeGaps.front().outer;
+        app::PrepareScoredPathRibbon(cross,moved,defaults,bridge);
+        ok &= Check(bridge.bridgeGaps.size()==1 &&
+                    Near(bridge.bridgeGaps.front().outer,gapSize),
+                    "camera translation does not affect crossing");
+        cross.hiddenFadeSeconds=2.0;
+        app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
+        ok &= Check(bridge.bridgeGaps.empty(),"invisible Hidden upper stroke cuts no gap");
+        cross.hiddenFadeSeconds=0.0;
+        // A 45-degree crossing uses a wider clearance than a right angle.
+        cross.spans={
+            {0,1,{-5,0},{5,0},core::Heading::Right},
+            {1,1.5,{5,0},{5,-5},core::Heading::Up},
+            {1.5,3,{5,-5},{-5,5},core::Heading::DownLeft}
+        };
+        app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
+        ok &= Check(bridge.bridgeGaps.size()==1 &&
+                    bridge.bridgeGaps.front().span==2 &&
+                    Near(bridge.bridgeGaps.front().center,2.25),
+                    "diagonal crossing also cuts only the later span");
+        cross.spans={
+            {0,1,{-5,0},{5,0},core::Heading::Right},
+            {1,2,{5,0},{-5,0},core::Heading::Left},
+            {2,3,{-5,0},{5,0},core::Heading::Right}
+        };
+        app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
+        ok &= Check(bridge.bridgeGaps.empty(),"collinear returns retain ordinary ribbon");
+        app::PrepareScoredPathRibbon({},canvas,defaults,bridge);
+        ok &= Check(bridge.bridgeGaps.empty() && bridge.crossingBounds.empty(),
+                    "empty preview clears bridge state");
+    }
+
     if (!ok) return 1;
     std::cout << "PATH_MESH_PASS joined=90,135 reverse=180 dense=24 continuous=1\n";
     return 0;

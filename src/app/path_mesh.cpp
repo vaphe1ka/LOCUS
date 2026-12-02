@@ -32,6 +32,101 @@ double Dot(Direction a, Direction b) {
     return a.x * b.x + a.y * b.y;
 }
 
+double Cross(Direction a,Direction b) {
+    return a.x*b.y-a.y*b.x;
+}
+
+// A bridge is an alpha cut in the farther traversal, shared by the
+// existing outline and foreground. No background paint or route offset.
+void PrepareBridgeGaps(const RoutePreviewFrame& preview,RouteCanvas canvas,
+                       const Skin& skin,PathRibbonWorkspace& workspace) {
+    auto& bounds=workspace.crossingBounds;
+    auto& gaps=workspace.bridgeGaps;
+    const auto& spans=preview.spans;
+    if (spans.size()<3 || skin.pathOpacity<=0.0f) return;
+    bounds.reserve(spans.size());
+    for (std::size_t i=0;i<spans.size();++i) {
+        const auto& s=spans[i];
+        bounds.push_back({i,std::min(s.from.x,s.to.x),std::max(s.from.x,s.to.x),
+            std::min(s.from.y,s.to.y),std::max(s.from.y,s.to.y)});
+    }
+    // Sweep the longer axis of the current window to reject disjoint
+    // spans before the exact intersection calculation.
+    double minX=bounds.front().minX,maxX=bounds.front().maxX;
+    double minY=bounds.front().minY,maxY=bounds.front().maxY;
+    for (const auto& a:bounds) {
+        minX=std::min(minX,a.minX); maxX=std::max(maxX,a.maxX);
+        minY=std::min(minY,a.minY); maxY=std::max(maxY,a.maxY);
+    }
+    const bool xAxis=maxX-minX>=maxY-minY;
+    const auto low=[xAxis](const auto& a){return xAxis?a.minX:a.minY;};
+    const auto high=[xAxis](const auto& a){return xAxis?a.maxX:a.maxY;};
+    std::sort(bounds.begin(),bounds.end(),[&](const auto& a,const auto& b){
+        return low(a)<low(b);
+    });
+    const auto proximity=[&](double at){
+        return ScoredPathOpacity(preview.FadeAhead(at),preview.horizonSeconds,skin.fadePower);
+    };
+    const auto width=[&](double at){
+        const float p=preview.outroTail?ScoredPathOpacity(preview.WidthAhead(at),
+            preview.horizonSeconds,skin.fadePower):proximity(at);
+        return ScoredPathWidthFromOpacity(p,skin.pathWidth)*std::max(1.0f,skin.outlineScale);
+    };
+    for (std::size_t i=0;i<bounds.size();++i) {
+        const auto& a=bounds[i];
+        for (std::size_t j=i+1;j<bounds.size() && low(bounds[j])<=high(a);++j) {
+            const auto& b=bounds[j];
+            if (a.maxX<b.minX || b.maxX<a.minX || a.maxY<b.minY || b.maxY<a.minY)
+                continue;
+            const auto overIndex=std::min(a.index,b.index);
+            const auto underIndex=std::max(a.index,b.index);
+            if (underIndex-overIndex<2) continue;
+            const auto& over=spans[overIndex];
+            const auto& under=spans[underIndex];
+            const Direction r{over.to.x-over.from.x,over.to.y-over.from.y};
+            const Direction s{under.to.x-under.from.x,under.to.y-under.from.y};
+            const double rLen=std::hypot(r.x,r.y),sLen=std::hypot(s.x,s.y);
+            if (rLen<=1e-10 || sLen<=1e-10) continue;
+            const double det=Cross(r,s),sine=std::abs(det)/(rLen*sLen);
+            if (sine<1e-6) continue; // Collinear overlap is not a bridge.
+            const Direction d{under.from.x-over.from.x,under.from.y-over.from.y};
+            const double u=Cross(d,s)/det,v=Cross(d,r)/det;
+            if (u<=0.0 || u>=1.0 || v<=0.0 || v>=1.0) continue;
+            const double overTime=over.fromSeconds+(over.toSeconds-over.fromSeconds)*u;
+            const double duration=under.toSeconds-under.fromSeconds;
+            if (duration<=0.0) continue;
+            const double underTime=under.fromSeconds+duration*v;
+            const float p=proximity(overTime)*skin.pathOpacity*
+                ModVisibility(preview,preview.FadeAhead(overTime));
+            if (p<=0.0005f || proximity(underTime)<=0.0005f) continue;
+            // Width and crossing angle determine clearance, with a small
+            // feather. Fade near endpoints instead of cutting real turns.
+            const double cosine=std::abs(Dot(r,s)/(rLen*sLen));
+            const double innerPx=(width(overTime)*0.5+width(underTime)*0.5*cosine+2.0)/sine;
+            const double outerPx=innerPx+2.0;
+            const double rPx=rLen*canvas.step,sPx=sLen*canvas.step;
+            const double endpoint=std::min({u*rPx,(1.0-u)*rPx,v*sPx,(1.0-v)*sPx});
+            const float strength=static_cast<float>(std::clamp(endpoint/outerPx,0.0,1.0))*
+                std::min(1.0f,p*2.0f);
+            if (strength<=0.0005f) continue;
+            const double outer=std::min(outerPx/sPx,std::min(v,1.0-v))*duration;
+            const double inner=outer*innerPx/outerPx;
+            if (outer<=inner) continue;
+            gaps.push_back({underIndex,underTime,inner,outer,strength});
+        }
+    }
+    std::sort(gaps.begin(),gaps.end(),[](const auto& a,const auto& b){
+        return a.span<b.span || (a.span==b.span && a.center<b.center);
+    });
+}
+
+float BridgeVisibility(const PathRibbonWorkspace::BridgeGap& gap,double at) {
+    const double d=std::abs(at-gap.center);
+    if (d>=gap.outer) return 1.0f;
+    const double t=std::clamp((d-gap.inner)/(gap.outer-gap.inner),0.0,1.0);
+    return 1.0f-gap.strength*static_cast<float>(1.0-t);
+}
+
 PathRibbonRow MakeRow(const PathSample& sample, RouteCanvas canvas,
                       Direction normal, double miter, bool startsRun) {
     return {
@@ -160,6 +255,9 @@ void PrepareScoredPathRibbon(const RoutePreviewFrame& preview,
     auto& samples=workspace.samples;
     samples.clear();
     workspace.rows.clear();
+    workspace.crossingBounds.clear();
+    workspace.bridgeGaps.clear();
+    workspace.sampleTimes.clear();
     if (!preview.ready || !std::isfinite(canvas.step) ||
         canvas.step <= 0.0f || !std::isfinite(preview.horizonSeconds) ||
         preview.horizonSeconds <= 0.0) return;
@@ -167,27 +265,54 @@ void PrepareScoredPathRibbon(const RoutePreviewFrame& preview,
     const auto& spans=preview.spans;
     if (spans.empty()) return;
     samples.reserve(spans.size()*2+33);
-    for (const auto& span : spans) {
-        const double duration = span.toSeconds - span.fromSeconds;
-        const int slices = std::max(1, static_cast<int>(
-            std::ceil(duration * kScoredPathSlices / horizon)));
-        for (int part = 0; part <= slices; ++part) {
-            const double fraction = static_cast<double>(part) / slices;
-            const double at = span.fromSeconds + duration * fraction;
-            if (!samples.empty() &&
-                at - samples.back().tick <= 1e-10) continue;
+    PrepareBridgeGaps(preview,canvas,skin,workspace);
+    const auto& gaps=workspace.bridgeGaps;
+    std::size_t gapEnd=0;
+    for (std::size_t index=0;index<spans.size();++index) {
+        const auto& span=spans[index];
+        const double duration=span.toSeconds-span.fromSeconds;
+        if (duration<=0.0) continue;
+        const int slices=std::max(1,static_cast<int>(
+            std::ceil(duration*kScoredPathSlices/horizon)));
+        const auto gapBegin=gapEnd;
+        while (gapEnd<gaps.size() && gaps[gapEnd].span==index) ++gapEnd;
+        const auto sampleAt=[&](double at) {
+            const double fraction=std::clamp((at-span.fromSeconds)/duration,0.0,1.0);
+            if (!samples.empty() && at-samples.back().tick<=1e-10) return;
             const core::GridPoint position{
                 span.from.x + (span.to.x - span.from.x) * fraction,
                 span.from.y + (span.to.y - span.from.y) * fraction};
             const double ahead = preview.FadeAhead(at);
             const float proximity=ScoredPathOpacity(ahead,horizon,skin.fadePower);
-            const float opacity=proximity*skin.pathOpacity*ModVisibility(preview,ahead);
+            float bridge=1.0f;
+            for (auto k=gapBegin;k<gapEnd;++k)
+                bridge=std::min(bridge,BridgeVisibility(gaps[k],at));
+            const float opacity=proximity*skin.pathOpacity*ModVisibility(preview,ahead)*bridge;
             // The outro fades the fixed tail without shrinking the stroke
             // at the moving marker. Ordinary preview taper remains intact.
             const float widthProximity=preview.outroTail ? ScoredPathOpacity(
                 preview.WidthAhead(at),horizon,skin.fadePower) : proximity;
             const float halfWidth=ScoredPathWidthFromOpacity(widthProximity,skin.pathWidth)*0.5f;
             samples.push_back({position, at, halfWidth, opacity});
+        };
+        if (gapBegin==gapEnd) {
+            for (int part=0;part<=slices;++part)
+                sampleAt(span.fromSeconds+duration*static_cast<double>(part)/slices);
+        } else {
+            // Insert precise gap and feather samples, independent of the
+            // normal ribbon sampling interval.
+            auto& times=workspace.sampleTimes;
+            times.clear();
+            for (int part=0;part<=slices;++part)
+                times.push_back(span.fromSeconds+duration*static_cast<double>(part)/slices);
+            for (auto k=gapBegin;k<gapEnd;++k) {
+                const auto& g=gaps[k];
+                for (const double t:{g.center-g.outer,g.center-g.inner,g.center,
+                                    g.center+g.inner,g.center+g.outer})
+                    times.push_back(std::clamp(t,span.fromSeconds,span.toSeconds));
+            }
+            std::sort(times.begin(),times.end());
+            for (const auto at:times) sampleAt(at);
         }
     }
     MakeRows(samples,canvas,workspace.rows);
