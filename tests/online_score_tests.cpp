@@ -22,6 +22,48 @@ struct Source:ScoreSource{
 }
 int main(){
     {
+        const std::string id="10000000-0000-0000-0000-000000000001";
+        core::LoadedChart chart;
+        chart.route.turns={{2,core::Heading::Right,1000},{3,core::Heading::Up,1500}};
+        core::TurnJudge judge(chart.route);
+        judge.BeginReplayCapture(100);
+        judge.PressHeading(core::Heading::Right,1.0);
+        judge.PressHeading(core::Heading::Up,1.5);
+        Check(judge.CompletedReplay()!=nullptr,"public replay fixture");
+        std::string bytes;
+        Check(core::EncodeReplay(*judge.CompletedReplay(),bytes),"encode public replay");
+        Revision map;map.revisionId="30000000-0000-0000-0000-000000000001";
+        map.gameplaySha256=std::string(64,'a');map.audioDurationMs=3000;
+        map.difficultyVersion=core::kChartDifficultyVersion;
+        const auto& g=judge.Counts();
+        Json detail={{"attemptId",id},{"playerId","20000000-0000-0000-0000-000000000001"},
+            {"displayName","Alpha"},{"revisionId",map.revisionId},{"gameplaySha256",map.gameplaySha256},
+            {"audioDurationMs",map.audioDurationMs},{"judgementVersion",core::kJudgementRulesVersion},
+            {"difficultyVersion",core::kChartDifficultyVersion},{"performanceVersion",core::kPerformanceVersion},
+            {"ratePercent",100},{"modFlags",0},{"modSeed",0},{"replaySha256",HashContentBytes(bytes)},
+            {"replayBytes",bytes.size()},{"keyPresses",g.Resolved()},{"perfect",g.perfect},{"good",g.good},
+            {"bad",g.bad},{"miss",g.miss},{"maxCombo",judge.MaxCombo()},{"accuracyPercent",g.AccuracyPercent()},
+            {"pp",12.5},{"stars",2.0},{"rankApproved",false}};
+        const auto parsed=ParsePublicScore(Response(detail),id);
+        Check(parsed.has_value(),"public score descriptor");
+        core::ReplayTrace trace;
+        Check(VerifyPublicReplay(*parsed,map,chart,bytes,trace)&&trace.events.size()==judge.CompletedReplay()->events.size(),
+            "public replay verified by shared judge");
+        auto corrupt=bytes;corrupt.back()^=1;
+        Check(!VerifyPublicReplay(*parsed,map,chart,corrupt,trace),"replay digest mismatch");
+        auto wrong=map;wrong.gameplaySha256=std::string(64,'b');
+        Check(!VerifyPublicReplay(*parsed,wrong,chart,bytes,trace),"wrong immutable chart");
+        auto modified=*parsed;modified.ratePercent=125;
+        Check(!VerifyPublicReplay(modified,map,chart,bytes,trace),"wrong replay settings");
+        modified=*parsed;modified.grades.perfect--;modified.grades.good++;
+        Check(!VerifyPublicReplay(modified,map,chart,bytes,trace),"claimed grade mismatch");
+        auto bad=detail;bad["replayBytes"]=core::kMaxReplayBytes+1;
+        Check(!ParsePublicScore(Response(bad),id),"oversized replay");
+        bad=detail;bad["modFlags"]=64;
+        Check(!ParsePublicScore(Response(bad),id),"assisted score");
+        Check(!PublicReplayPath("../bad")&&!ParsePublicScore(Response(detail),map.revisionId),"bind public score ID");
+    }
+    {
         Json row={{"playerId","20000000-0000-0000-0000-000000000001"},{"displayName","Alpha"},
             {"totalPp",39.5},{"rankedDifficulties",2}};
         Json page={{"rankingVersion",1},{"performanceVersion",core::kPerformanceVersion},{"refreshedAt","2026-11-29T10:00:00Z"},

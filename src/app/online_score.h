@@ -110,6 +110,30 @@ struct RankingResult {
 std::string RankingPath();
 std::optional<RankingPage> ParseRanking(const net::HttpResult&);
 RankingResult ReadRanking(const net::HttpResult&);
+// Spectator-only descriptor. It deliberately cannot be used as an issued
+// attempt or supplied to the submission/outbox API.
+struct PublicScoreDetail {
+    std::string attemptId,playerId,displayName,revisionId,gameplaySha256;
+    std::uint64_t audioDurationMs=0;
+    int judgementVersion=0,difficultyVersion=0,performanceVersion=0;
+    int ratePercent=100;
+    core::ModFlags modFlags=0;
+    std::uint32_t modSeed=0;
+    net::DownloadIdentity replay;
+    int keyPresses=0,maxCombo=0;
+    core::GradeCounts grades;
+    double accuracyPercent=0,pp=0,stars=0;
+    bool rankApproved=false;
+};
+std::optional<std::string> PublicScorePath(std::string_view attemptId);
+std::optional<std::string> PublicReplayPath(std::string_view attemptId);
+std::optional<PublicScoreDetail> ParsePublicScore(const net::HttpResult&,std::string_view attemptId);
+// Worker-only: verify bytes, immutable map identity, exact rules/configuration
+// and reproduced score. Never manufacture an AttemptReceipt. On failure
+// the caller's trace is unchanged.
+bool VerifyPublicReplay(const PublicScoreDetail&,const Revision&,const core::LoadedChart&,
+    std::string_view bytes,core::ReplayTrace& trace);
+
 struct VerifiedScore {
     std::string attemptId;
     core::GradeCounts grades;

@@ -1,5 +1,6 @@
 #include "app/online_score.h"
 #include "core/performance.h"
+#include "core/score_verification.h"
 #include "core/utf8.h"
 #include <set>
 #include <algorithm>
@@ -364,6 +365,92 @@ RankingResult ReadRanking(const net::HttpResult& response){
     default:return {FetchStatus::TransportFailed,{}};
     }
 }
+std::optional<std::string> PublicScorePath(std::string_view id){
+    if(!AttemptPath(id))return {};
+    return "/api/v1/scores/"+std::string(id);
+}
+std::optional<std::string> PublicReplayPath(std::string_view id){
+    auto path=PublicScorePath(id);
+    if(path)*path+="/replay";
+    return path;
+}
+std::optional<PublicScoreDetail> ParsePublicScore(const net::HttpResult& response,std::string_view id){
+    if(!PublicScorePath(id)||!ValidBody(response))return {};
+    std::string error;
+    if(!core::detail::ValidateJsonStructure(response.body,error))return {};
+    const auto j=Json::parse(response.body,nullptr,false);
+    if(!j.is_object()||j.size()!=24)return {};
+    try{
+        PublicScoreDetail d;
+        d.attemptId=j.at("attemptId").get<std::string>();
+        d.playerId=j.at("playerId").get<std::string>();
+        d.displayName=j.at("displayName").get<std::string>();
+        d.revisionId=j.at("revisionId").get<std::string>();
+        d.gameplaySha256=j.at("gameplaySha256").get<std::string>();
+        d.replay.sha256=j.at("replaySha256").get<std::string>();
+        if(d.attemptId!=id||!PackagePath(d.playerId)||!PackagePath(d.revisionId)||
+            !core::utf8::ValidName(d.displayName,64,256)||!net::ValidDownloadIdentity({1,d.gameplaySha256})||
+            !j.at("rankApproved").is_boolean()||!j.at("audioDurationMs").is_number_unsigned()||
+            !j.at("replayBytes").is_number_unsigned()||!j.at("modSeed").is_number_unsigned())return {};
+        d.rankApproved=j.at("rankApproved").get<bool>();
+        d.audioDurationMs=j.at("audioDurationMs").get<std::uint64_t>();
+        d.replay.bytes=j.at("replayBytes").get<std::uint64_t>();
+        const auto seed=j.at("modSeed").get<std::uint64_t>();
+        if(!d.audioDurationMs||d.audioDurationMs>86400000||!net::ValidDownloadIdentity(d.replay)||
+            d.replay.bytes<core::kReplayHeaderBytes+core::kReplayEventBytes||
+            d.replay.bytes>core::kMaxReplayBytes||
+            (d.replay.bytes-core::kReplayHeaderBytes)%core::kReplayEventBytes||seed>4294967295ULL)return {};
+        d.modSeed=static_cast<std::uint32_t>(seed);
+        int flags=0;
+        if(!Int(j,"judgementVersion",core::kJudgementRulesVersion,d.judgementVersion)||d.judgementVersion!=core::kJudgementRulesVersion||
+            !Int(j,"difficultyVersion",core::kChartDifficultyVersion,d.difficultyVersion)||d.difficultyVersion!=core::kChartDifficultyVersion||
+            !Int(j,"performanceVersion",core::kPerformanceVersion,d.performanceVersion)||d.performanceVersion!=core::kPerformanceVersion||
+            !Int(j,"ratePercent",150,d.ratePercent)||!core::ValidModRate(d.ratePercent)||
+            !Int(j,"modFlags",511,flags)||!core::ValidModFlags(static_cast<core::ModFlags>(flags))||
+            core::Assisted(static_cast<core::ModFlags>(flags)))return {};
+        d.modFlags=static_cast<core::ModFlags>(flags);
+        if(!core::HasMod(d.modFlags,core::PlayMod::Random)&&d.modSeed)return {};
+        auto& g=d.grades;
+        if(!Int(j,"keyPresses",static_cast<int>(MaxKeys),d.keyPresses)||d.keyPresses==0||
+            !Int(j,"perfect",d.keyPresses,g.perfect)||!Int(j,"good",d.keyPresses,g.good)||
+            !Int(j,"bad",d.keyPresses,g.bad)||!Int(j,"miss",d.keyPresses,g.miss)||g.Resolved()!=d.keyPresses||
+            !Int(j,"maxCombo",d.keyPresses-g.miss,d.maxCombo)||
+            ((d.keyPresses>g.miss)&&d.maxCombo<d.keyPresses/(g.miss+1))||
+            (core::HasMod(d.modFlags,core::PlayMod::SuddenDeath)&&g.miss)||
+            (core::HasMod(d.modFlags,core::PlayMod::Perfect)&&(g.good+g.bad+g.miss))||
+            !Number(j,"accuracyPercent",0,100,d.accuracyPercent)||std::abs(d.accuracyPercent-g.AccuracyPercent())>1e-9||
+            !Number(j,"pp",0,std::numeric_limits<double>::max(),d.pp)||
+            !Number(j,"stars",0,100000,d.stars)||((d.stars==0||g.miss==d.keyPresses)&&d.pp!=0))return {};
+        return d;
+    }catch(const Json::exception&){return {};}
+}
+bool VerifyPublicReplay(const PublicScoreDetail& d,const Revision& map,const core::LoadedChart& chart,
+    std::string_view bytes,core::ReplayTrace& trace){
+    if(d.revisionId!=map.revisionId||d.gameplaySha256!=map.gameplaySha256||
+        d.audioDurationMs!=map.audioDurationMs||d.difficultyVersion!=map.difficultyVersion||
+        d.judgementVersion!=core::kJudgementRulesVersion||d.performanceVersion!=core::kPerformanceVersion||
+        bytes.size()!=d.replay.bytes||bytes.size()>core::kMaxReplayBytes||
+        HashContentBytes(bytes)!=d.replay.sha256)return false;
+    core::ReplayTrace candidate;
+    if(!core::DecodeReplay(bytes,candidate)||candidate.events.empty()||
+        candidate.judgementVersion!=d.judgementVersion||candidate.ratePercent!=d.ratePercent||
+        candidate.modFlags!=d.modFlags||candidate.modSeed!=d.modSeed||
+        candidate.offsetSeconds!=chart.offsetSeconds)return false;
+    const double duration=d.audioDurationMs/1000.0,margin=d.ratePercent/100.0+1.0;
+    for(const auto& event:candidate.events)
+        if(event.action==core::ReplayAction::Finish||event.songSeconds< -margin||
+            event.songSeconds>duration+margin)return false;
+    const auto score=core::EvaluateCompletedReplay(chart.route,chart.offsetSeconds,candidate);
+    if(!score)return false;
+    const auto& g=score->grades;
+    if(g.Resolved()!=d.keyPresses||g.perfect!=d.grades.perfect||g.good!=d.grades.good||
+        g.bad!=d.grades.bad||g.miss!=d.grades.miss||score->statistics.maxCombo!=d.maxCombo||
+        std::abs(g.AccuracyPercent()-d.accuracyPercent)>1e-9)return false;
+    // The server PP is presentation data. Do not compare platform-dependent
+    // floating point rating calculations or submit a new score.
+    trace=std::move(candidate);return true;
+}
+
 std::optional<VerifiedScore> ParseVerifiedScore(const net::HttpResult& response,
     const AttemptReceipt& attempt,std::size_t keys){
     if(!ValidBody(response)||!AttemptPath(attempt.id)||keys==0||keys>MaxKeys||

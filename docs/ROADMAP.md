@@ -538,3 +538,9 @@ are bound to the exact score; object bytes are verified before streaming, with
 visibility rechecked before headers and shared download slots. Real HTTP tests
 cover cross-account access, revoked/private results, authentication and Range
 rejection. Native replay preparation/playback and physical acceptance remain open.
+
+W9.3 portable client descriptor/verification slice: strict current-rule public
+score parser with replay format/size/digest and attempt/revision binding;
+replays re-evaluate the authoritative prepared chart through the shared judge,
+matching grades, combo and accuracy before spectator activation. No attempt
+receipt or submission capability is created. Native download/activation remains open.
