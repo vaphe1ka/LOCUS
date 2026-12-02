@@ -1,4 +1,5 @@
 #include "app/online_revision.h"
+#include "app/online_catalog.h"
 #include "app/exclusive_file_lock.h"
 #include "app/song_archive.h"
 #include "core/chart_difficulty.h"
@@ -163,6 +164,27 @@ int main() {
     Check(cached&&cached->publicationId==r.publicationId&&
         !FindCachedRevision(*scoped,r.difficultyId)&&!FindCachedRevision(*scoped,"../evil"),
         "exact cached receipt probe");
+    CatalogPage catalog;
+    CatalogEntry firstRow;
+    firstRow.revisionId=r.revisionId;
+    firstRow.difficultyId=r.difficultyId;
+    firstRow.setId=r.setId;
+    auto siblingRow=firstRow;
+    siblingRow.revisionId="10000000-0000-0000-0000-000000000002";
+    siblingRow.difficultyId="20000000-0000-0000-0000-000000000002";
+    catalog.items={firstRow,siblingRow};
+    AnnotateCachedCatalog(*scoped,catalog);
+    Check(catalog.items[0].cached&&!catalog.items[1].cached,"exact summary cache presence");
+    catalog.publicationId=r.publicationId;catalog.archiveBytes=hash.bytes;
+    AnnotateCachedCatalog(*scoped,catalog);
+    Check(catalog.items[0].cached&&catalog.items[1].cached,"complete current publication presence");
+    catalog.publicationId="40000000-0000-0000-0000-000000000099";
+    AnnotateCachedCatalog(*scoped,catalog);
+    Check(!catalog.items[0].cached&&!catalog.items[1].cached,"stale publication not marked cached");
+    catalog.publicationId=r.publicationId;
+    catalog.archiveBytes++;
+    AnnotateCachedCatalog(*scoped,catalog);
+    Check(!catalog.items[0].cached&&!catalog.items[1].cached,"archive size mismatch not marked cached");
     Check(installed.front().title=="Online"&&installed.front().difficulties.size()==2&&
         installed.front().difficulties[0].revisionId==r.revisionId&&
         installed.front().difficulties[1].title=="Other"&&
@@ -190,7 +212,8 @@ int main() {
     Check(!PrepareInstalledChart(*scoped,r.revisionId,std::string(32,'c'),error)&&
         fs::is_empty(*scoped/"staging"),"unknown offline difficulty");
     cancel=true;
-    Check(!PrepareInstalledChart(*scoped,r.revisionId,std::string(32,'a'),error),"offline cancellation");
+    Check(!PrepareInstalledChart(*scoped,r.revisionId,std::string(32,'a'),error,&cancel)&&
+        fs::is_empty(*scoped/"staging"),"offline cancellation");
     cancel=false;
     Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::Unavailable&&
         remote.downloads==3,"cache cannot bypass withdrawal");

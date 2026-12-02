@@ -472,7 +472,10 @@ without network or a sibling server ID; tests cover cancellation, unknown IDs,
 withdrawn server access and corrupted archives. ONLINE catalog now marks cached
 revisions on worker-side receipt/size checks, including all current siblings
 in set detail, and updates the visible page after a completed download.
-This is a presence indicator only, not integrity or authorization. Integration with ordinary
+This is a presence indicator only, not integrity or authorization. Portable CI
+at b5bf24c passed the online revision contract (31/32 total; independent Taiko
+failure). The subsequent offline cancellation test initially omitted its stop
+flag; fixed the fixture and added real cache annotation checks. Integration with ordinary
 offline/online PLAY are still pending. Full CI is blocked by the independent
 Taiko conversion regression; physical acceptance remains pending.
 Use the private stand and Windows acceptance guides as execution procedures,
