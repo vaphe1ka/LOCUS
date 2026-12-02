@@ -784,3 +784,10 @@ effective score lookup and keeps visibility/cursor/snapshot semantics.
 Repeat measurement required; the 250 ms budget is unchanged.
 The unmatched-route log test checks fallback authorization
 (anonymous 401, authenticated 404), not an auth bypass.
+
+W11.2 schema 32: bounded dry-run/apply raw release keeps receipts and
+identity while expiring old retryable uploads and releasing failed/rejected
+references after seven terminal days. Migration starts grace conservatively
+for existing failed replays. No score or successful publication is released;
+quarantine/sweep still checks all live references. Private policy only;
+legal holds, account erasure and real-host operational acceptance remain open.
