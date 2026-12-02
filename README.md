@@ -56,7 +56,7 @@ Unmodified Perfect/Good/Bad timing windows are ±50/110/180 ms of song time. Acc
 
 ## Song selection and mapping
 
-At startup HOME chooses a random installed Song Set when the initial asynchronous library scan publishes (uniform by song, not chart count). HOME and Song Select share its preview transport and cover background; gameplay/results suspend that transport and returning to the menu resumes it. Settings, skins and editor do not inherit menu artwork or music. Missing artwork uses the normal HOME atmosphere.
+At startup HOME chooses a random installed Song Set when the initial asynchronous library scan publishes (uniform by song, not chart count). HOME and Song Select share its preview transport and cover background; gameplay/results suspend that transport and returning to the menu resumes it. Settings, skins and editor do not inherit menu artwork or music. SKINS uses its own non-scored autoplay transport. Missing artwork uses the normal HOME atmosphere.
 
 HOME → PLAY opens a searchable song tree, with metadata and saved chart attempts on the left. Search is Unicode case-insensitive, matches partial terms in any order across song title, artist, mapper, tags and difficulty names. Click the selected chart again or press Enter when a text field is not focused to play. EDIT, MODS and RESCAN share the library footer. PACKS/CHARTS switches between grouped sets and individual chart rows; difficulty sorting is global. Chart rows show the best local grade beside stars. Import is handled by the editor's Song Setup. MODS opens a separate panel with speed sliders and modifier toggles. Difficulty V7 ranks charts by execution density (diagonals count as 1.5 actions), individual key strain, coordination, rhythm and stamina. Read* is diagnostic only. Ratings are computed on demand, never serialized.
 
@@ -85,6 +85,8 @@ Song Setup provides NEW, DUPLICATE, IMPORT, EXPORT, DELETE CHART, DELETE SET, RE
 Editor timing tools: cached peak/RMS audio waveform in the upper note ruler (WAVE ON/OFF below Snap and Zoom), metronome toggle and a manually editable Song Set tempo map. The lower overview shows the physical difficulty graph only when editing a chart in ROUTE; Song Setup shows shared tempo markers and transport position without waveform or difficulty. Editing tempo preserves authored note timestamps.
 
 ## Settings and skins
+
+**Live skin preview:** SKINS autoplays the last launched chart, or a more recently selected difficulty, with its own music stream and the actual PLAY renderer. The timeline previews the selected position while dragging; release seeks the audio once, preserving pause state. PAUSE / PLAY freezes or resumes the preview, and the song loops at EOF. Skin edits apply immediately; autoplay hits, camera, musical gaps and HUD use the normal presentation. No scores, replays or online attempts are created. If there is no playable selection, the built-in demo is used. Preview controls do not change the skin file format.
 
 SETTINGS has DISPLAY (VSync, FPS limit/counter, fullscreen, background dim 0–100%), AUDIO / OFFSET (independent music, hitsound and metronome volumes, offset/calibration) and PLAY/MENUS/EDITOR binding groups. Defaults: VSync on, 240 FPS cap, counter off, music 70%, hitsounds 50%, metronome 100%, offset 0. F11 toggles borderless fullscreen.
 
