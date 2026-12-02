@@ -984,3 +984,10 @@ checks SHA-256, exact length, required distribution files and rejects ambiguous
 Windows archive paths and links. Backend fixture tests malformed manifests,
 corruption and unsafe layouts; Windows CI verifies the generated ZIP before
 upload. Not a signature or malware scan. New CI acceptance pending.
+
+W11.5 / W12.1 privacy receipt write boundary: API can only insert pending
+receipts and read existing ones; cannot modify terminal state, timestamps
+or delete history. The signed request and operator resolution serialize
+on the same owner row, avoiding an UPDATE grant solely for receipt locks.
+SQL denials and effective-column grant rejection join the existing real
+HTTP privacy workflow tests. No migration or wire change; CI pending.
