@@ -1050,3 +1050,13 @@ append-only. Publication snapshot removal can append its required moderation
 audit under the scheduler login without reading prior audit rows. Actual
 publication updates and replay verification in HTTP CI now use the worker
 role rather than a combined fixture login. Schema unchanged; CI pending.
+
+W11.3 separated offline backup: separate versioned manifest binds exact
+game commit, identity provider version, PostgreSQL dump and validated
+identity/object TAR hashes. Storage owner takes exclusive root lease,
+checks no other game DB clients, uses pg_dump and verifies its catalog.
+Restore to empty 0750 provisioned volume verifies object digests and
+syncs files; interrupted restore leaves a fail-closed startup marker.
+Fixture checks private archive layout, locking, corruption and restoration.
+Identity snapshot remains an explicit offline provider operation; fresh
+host end-to-end backup/restore, RPO/RTO and CI confirmation remain open.
