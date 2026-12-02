@@ -463,7 +463,10 @@ Worker-only installed publication inventory now groups immutable revision receip
 by publication, checks archive presence and size, and rejects inconsistent receipts.
 It is not online authorization or full archive verification. Tests cover inventory
 and preservation of the prior snapshot on malformed receipts.
-Installed archive inventory for every difficulty and integration with ordinary
+The archive-digest keyed derived inventory now persists metadata for every
+validated difficulty at install time, and reconstructs old/missing indexes
+from verified archives on the worker. Server revision IDs are attached only
+from actual matching receipts; unknown IDs stay empty. Integration with ordinary
 offline/online PLAY are still pending. Full CI is blocked by the independent
 Taiko conversion regression; physical acceptance remains pending.
 Use the private stand and Windows acceptance guides as execution procedures,

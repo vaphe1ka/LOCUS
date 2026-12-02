@@ -96,7 +96,7 @@ bool VerifiedArchive(const fs::path& path, const net::DownloadIdentity& identity
     return true;
 }
 bool ExtractVerified(const fs::path& archive, const Revision& r, const fs::path& stage,
-                     ValidatedPackage& package, std::string& error) {
+                     ValidatedPackage& package, std::string& error, PackageRevisionContent* identity=nullptr) {
     std::error_code ec;
     if (!Plain(stage,fs::file_type::directory) || !fs::is_empty(stage,ec) || ec)
         return Fail(error,"Online extraction stage must be empty.");
@@ -110,6 +110,7 @@ bool ExtractVerified(const fs::path& archive, const Revision& r, const fs::path&
         chart->second.gameplaySha256!=r.gameplaySha256)
         return Fail(error,"Package does not match the server revision.");
     package=std::move(validated);
+    if(identity) *identity=std::move(content);
     return true;
 }
 struct Stage {
@@ -144,6 +145,92 @@ bool SameReceipt(const fs::path& path,const Revision& r) {
 }
 fs::path ArchivePath(const fs::path& root,const Revision& r) {
     return root/"packages"/(r.archive.sha256+".locuspack");
+}
+// Compact derived index keyed by archive digest. It contains no paths,
+// credentials or authority to play online. Rebuild under the origin lock.
+constexpr std::size_t InventoryLimit=2*1024*1024;
+bool AdmitArchive(const fs::path&,const Revision&,bool,std::string&);
+fs::path InventoryPath(const fs::path& root,const Revision& r) {
+    return root/"inventory"/(r.archive.sha256+".json");
+}
+Json BuildInventory(const Revision& r,const ValidatedPackage& package,
+                    const PackageRevisionContent& content) {
+    Json items=Json::array();
+    for(const auto& [id,entry]:package.difficulties){
+        const auto& identity=content.difficulties.at(id);
+        items.push_back({{"id",id},{"title",entry.chart.title},
+            {"gameplaySha256",identity.gameplaySha256},{"chartSha256",identity.file.sha256},
+            {"notes",entry.chart.route.turns.size()}});
+    }
+    return {{"version",1},{"archive",r.archive.sha256},{"manifest",r.manifestSha256},
+        {"audio",r.audioSha256},{"title",package.manifest.title},
+        {"artist",package.manifest.artist},{"items",std::move(items)}};
+}
+bool DecodeInventory(const Json& j,const Revision& r,InstalledPublication& entry) {
+    try {
+        if(!j.is_object()||j.size()!=7||j.at("version")!=1||
+            j.at("archive")!=r.archive.sha256||j.at("manifest")!=r.manifestSha256||
+            j.at("audio")!=r.audioSha256)return false;
+        auto title=j.at("title").get<std::string>(),artist=j.at("artist").get<std::string>();
+        const auto& items=j.at("items");
+        if(title.size()>kMaxSongMetadataBytes||artist.size()>kMaxSongMetadataBytes||
+            !items.is_array()||items.empty()||items.size()>kMaxPackageEntries-2)return false;
+        std::vector<InstalledDifficulty> difficulties;
+        std::string previous;
+        bool matched=false;
+        for(const auto& item:items){
+            if(!item.is_object()||item.size()!=5||!item.at("notes").is_number_unsigned())return false;
+            InstalledDifficulty d{item.at("id").get<std::string>(),item.at("title").get<std::string>(),
+                item.at("gameplaySha256").get<std::string>(),item.at("chartSha256").get<std::string>(),
+                {},item.at("notes").get<std::size_t>()};
+            if(!core::ValidDifficultyId(d.authoringId)||d.authoringId<=previous||
+                d.title.size()>InventoryLimit||!Hex(d.gameplaySha256,64)||!Hex(d.chartSha256,64))return false;
+            previous=d.authoringId;
+            if(d.authoringId==r.authoringDifficultyId){
+                if(d.gameplaySha256!=r.gameplaySha256||d.chartSha256!=r.chartSha256)return false;
+                matched=true;
+            }
+            difficulties.push_back(std::move(d));
+        }
+        if(!matched)return false;
+        entry.title=std::move(title);entry.artist=std::move(artist);
+        entry.difficulties=std::move(difficulties);
+        return true;
+    } catch(const Json::exception&){return false;}
+}
+bool ReadInventory(const fs::path& path,const Revision& r,InstalledPublication& entry) {
+    std::error_code ec;
+    if(!Plain(path,fs::file_type::regular))return false;
+    const auto size=fs::file_size(path,ec);
+    if(ec||!size||size>InventoryLimit)return false;
+    std::ifstream in(path,std::ios::binary);
+    std::string bytes(static_cast<std::size_t>(size),'\0'),error;
+    if(!in.read(bytes.data(),static_cast<std::streamsize>(size))||
+        in.peek()!=std::char_traits<char>::eof()||in.bad()||
+        !core::detail::ValidateJsonStructure(bytes,error))return false;
+    return DecodeInventory(Json::parse(bytes,nullptr,false),r,entry);
+}
+bool WriteInventory(const fs::path& root,const Revision& r,const ValidatedPackage& package,
+                    const PackageRevisionContent& identity,std::string& error) {
+    const auto folder=root/"inventory";
+    if(!Directory(folder)||!IsPathWithinDirectory(root,folder))
+        return Fail(error,"Invalid online inventory directory.");
+    const auto bytes=BuildInventory(r,package,identity).dump();
+    return (bytes.size()<=InventoryLimit&&AtomicReplaceTextFile(InventoryPath(root,r),bytes,error))||
+        Fail(error,"Cannot publish online inventory.");
+}
+bool LoadInventory(const fs::path& root,InstalledPublication& entry,std::string& error) {
+    const auto& r=entry.representative;
+    if(ReadInventory(InventoryPath(root,r),r,entry))return true;
+    if(!AdmitArchive(root,r,true,error))return false;
+    Stage stage;
+    if(!stage.Open(root/"staging"))return Fail(error,"Cannot allocate inventory recovery stage.");
+    ValidatedPackage package;
+    PackageRevisionContent identity;
+    if(!ExtractVerified(ArchivePath(root,r),r,stage.path,package,error,&identity))return false;
+    if(!WriteInventory(root,r,package,identity,error))return false;
+    return DecodeInventory(BuildInventory(r,package,identity),r,entry)||
+        Fail(error,"Invalid rebuilt inventory.");
 }
 // A new transfer holds the origin lock until commit. No live transfer-*
 // directory can belong to another process; never touch install-* leases.
@@ -314,7 +401,13 @@ bool InstallRevisionLocked(const fs::path& root,const Revision& r,const fs::path
             return Fail(error,"Cannot stage downloaded archive.");
     }
     ValidatedPackage validated;
-    if (!ExtractVerified(cached?target:candidate,r,stage.path/"files",validated,error)) return false;
+    PackageRevisionContent identity;
+    if (!ExtractVerified(cached?target:candidate,r,stage.path/"files",validated,error,&identity)) return false;
+    // Publish the derived index before the receipt. Interrupted installs may
+    // leave an unreferenced index, which is never enumerated by the library.
+    InstalledPublication indexed;
+    if(!ReadInventory(InventoryPath(root,r),r,indexed)&&
+        !WriteInventory(root,r,validated,identity,error))return false;
     std::unique_ptr<PreparedRevision> lease;
     if (prepared) {
         // DescribePackageRevision already applied authoritative set timing.
@@ -466,7 +559,10 @@ PrepareResult PrepareRevision(RevisionSource& source,const fs::path& root,std::s
 bool ListInstalledPublications(const fs::path& root,
     std::vector<InstalledPublication>& publications,std::string& error) {
     if (!Store(root,false,error)) return false;
+    ExclusiveFileLock lock;
+    if(!lock.Open(root/"transfer.lock"))return Fail(error,"Online transfer already active.");
     std::map<std::string,InstalledPublication> grouped;
+    std::map<std::string,Revision> receipts;
     std::error_code ec;
     std::size_t count=0;
     constexpr auto receiptLimit=OnlineArchiveCountLimit*(kMaxPackageEntries-2);
@@ -489,9 +585,12 @@ bool ListInstalledPublications(const fs::path& root,
             first.archive.sha256!=saved->archive.sha256||
             first.archive.bytes!=saved->archive.bytes||
             first.manifestSha256!=saved->manifestSha256||
-            first.audioSha256!=saved->audioSha256))
+            first.audioSha256!=saved->audioSha256||
+            first.audioDurationMs!=saved->audioDurationMs||
+            first.difficultyVersion!=saved->difficultyVersion))
             return Fail(error,"Conflicting installed publication receipts.");
         entry->second.knownRevisionIds.push_back(id);
+        receipts.emplace(id,*saved);
     }
     if(ec) return Fail(error,"Cannot enumerate installed revisions.");
     std::vector<InstalledPublication> result;
@@ -499,6 +598,16 @@ bool ListInstalledPublications(const fs::path& root,
     for(auto& [id,entry]:grouped){
         if(entry.knownRevisionIds.size()>kMaxPackageEntries-2)
             return Fail(error,"Too many revisions in installed publication.");
+        if(!LoadInventory(root,entry,error))return false;
+        for(const auto& revisionId:entry.knownRevisionIds){
+            const auto& saved=receipts.at(revisionId);
+            auto it=std::lower_bound(entry.difficulties.begin(),entry.difficulties.end(),
+                saved.authoringDifficultyId,[](const auto& d,const auto& id){return d.authoringId<id;});
+            if(it==entry.difficulties.end()||it->authoringId!=saved.authoringDifficultyId||
+                it->gameplaySha256!=saved.gameplaySha256||it->chartSha256!=saved.chartSha256||
+                !it->revisionId.empty())return Fail(error,"Conflicting installed difficulty identity.");
+            it->revisionId=revisionId;
+        }
         std::sort(entry.knownRevisionIds.begin(),entry.knownRevisionIds.end());
         result.push_back(std::move(entry));
     }

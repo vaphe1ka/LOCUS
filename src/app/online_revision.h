@@ -118,10 +118,18 @@ bool ValidatePlaybackDuration(const PreparedRevision& prepared,double actualSeco
 // Lightweight installed archive inventory. Each entry describes a complete
 // immutable publication, not just the difficulty used to download it.
 // No network or authorization; callers must reauthorize online play.
-// Worker-only; malformed receipts fail closed and output stays unchanged.
+// Worker-only; reads a compact derived index, rebuilding missing/stale indexes
+// from verified archives. Malformed receipts fail closed; output stays unchanged.
+struct InstalledDifficulty {
+    std::string authoringId,title,gameplaySha256,chartSha256;
+    std::string revisionId; // empty until an authoritative descriptor is received
+    std::size_t notes=0;
+};
 struct InstalledPublication {
     Revision representative;
     std::vector<std::string> knownRevisionIds;
+    std::string title,artist;
+    std::vector<InstalledDifficulty> difficulties;
 };
 bool ListInstalledPublications(const std::filesystem::path& root,
     std::vector<InstalledPublication>& publications,std::string& error);

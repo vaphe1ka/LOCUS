@@ -159,6 +159,14 @@ int main() {
         installed.front().representative.publicationId==r.publicationId&&
         installed.front().knownRevisionIds==std::vector<std::string>{r.revisionId},
         "installed publication inventory",error);
+    Check(installed.front().title=="Online"&&installed.front().difficulties.size()==2&&
+        installed.front().difficulties[0].revisionId==r.revisionId&&
+        installed.front().difficulties[1].title=="Other"&&
+        installed.front().difficulties[1].revisionId.empty(),"all difficulties indexed without invented IDs");
+    const auto indexPath=*scoped/"inventory"/(hash.sha256+".json");
+    Check(fs::remove(indexPath)&&ListInstalledPublications(*scoped,installed,error)&&
+        installed.front().difficulties.size()==2&&fs::is_regular_file(indexPath),
+        "rebuild missing derived inventory",error);
     const auto invalidReceipt=*scoped/"revisions"/"invalid.json";
     Check(Write(invalidReceipt,"{}"),"invalid receipt fixture");
     Check(!ListInstalledPublications(*scoped,installed,error)&&installed.size()==1,
@@ -259,6 +267,9 @@ int main() {
     Check(InstallRevision(store,second,{},error),"shared package second difficulty",error);
     Check(std::distance(fs::directory_iterator(store/"packages"),fs::directory_iterator{})==1 &&
         std::distance(fs::directory_iterator(store/"revisions"),fs::directory_iterator{})==2,"deduplication");
+    Check(ListInstalledPublications(store,installed,error)&&installed.size()==1&&
+        installed.front().difficulties[1].revisionId==second.revisionId,
+        "bind second authoritative revision to existing index",error);
     Revision loaded;ValidatedPackage package;
     Check(MaterializeRevision(store,r.revisionId,stage,loaded,package,error)&&
         loaded.revisionId==r.revisionId&&package.difficulties.count(r.authoringDifficultyId)==1,"materialize",error);
