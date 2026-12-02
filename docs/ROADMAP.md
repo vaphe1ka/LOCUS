@@ -1082,3 +1082,10 @@ identity. HTTP changes only set visibility; scheduler updates publication
 metadata but cannot directly hide/restore sets. No service DELETE on
 these tables; operator-only destructive maintenance. Column ACL
 escalation and direct SQL denials are tested. CI pending.
+
+W11.5 broker host isolation: replace default configuration providers and
+post-construction mutation with ASP.NET empty builder, explicit Kestrel
+core and routing registration. Require the exact single Unix listener
+before readiness; CI injects TCP endpoint configuration and checks it
+cannot create listeners. Startup failure logs bounded method identities,
+not exception messages or configuration. CI pending.
