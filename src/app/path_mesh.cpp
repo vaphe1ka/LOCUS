@@ -184,8 +184,8 @@ void PrepareScoredPathRibbon(const RoutePreviewFrame& preview,
             const float opacity=proximity*skin.pathOpacity*ModVisibility(preview,ahead);
             // The outro fades the fixed tail without shrinking the stroke
             // at the moving marker. Ordinary preview taper remains intact.
-            const float widthProximity=ScoredPathOpacity(
-                preview.WidthAhead(at),horizon,skin.fadePower);
+            const float widthProximity=preview.outroTail ? ScoredPathOpacity(
+                preview.WidthAhead(at),horizon,skin.fadePower) : proximity;
             const float halfWidth=ScoredPathWidthFromOpacity(widthProximity,skin.pathWidth)*0.5f;
             samples.push_back({position, at, halfWidth, opacity});
         }

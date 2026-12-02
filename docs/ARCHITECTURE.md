@@ -17,7 +17,7 @@ pre-release; incompatible changes are allowed but must be called out.
 | `locus_result_model` | Portable local attempt snapshot, validation and comparison with core scoring | Filesystem, account authentication, server IDs |
 | `locus_player_profile` | Atomically created persistent local player identity; separate from authenticated user identity | Account login, profile switching |
 | `RunResultsStore` | Owner-scoped result v3 JSON and lazily loaded sidecars; assigns random attempt ID/time | UI, audio, online trust |
-| `PlayPresentation` | Presentation-only camera lag, outro and adjustment notice | Authoritative song time or note results |
+| `PlayPresentation` | Presentation-only camera lag, musical breaks, outro and adjustment notice | Authoritative song time or note results |
 | `path_mesh` / `route_renderer` / `gameplay_ui` | Project sampled route into a clipped square, draw ribbons, turn targets and marker | Loading files or changing gameplay state |
 | Screen controllers | Play, editor, library, skin and modal commands | Other screens' storage or render internals |
 | `OnlineScreenController` | Catalog command dispatch, signed-in entry, cancellation on exit, launch feedback and attempt-result presentation | Credentials, HTTP transport, RmlUi elements or gameplay activation |
@@ -68,7 +68,7 @@ cumulative run positions and explicit turn events. No gameplay corner is
 projected onto the nearest editor tick. `PositionAt` is logarithmic in
 the number of events and `Window` visits only visible runs. `PlayPresentation`
 compiles once per chart activation and lends the immutable route to camera,
-path mesh and junction renderer. The outro captures the completion timestamp without recompiling the chart. The visible tail has a fixed endpoint and fade origin; the camera settles independently at the final click, while the avatar follows the remaining exact-time route and shrinks with the ribbon before the results blackout.
+path mesh and junction renderer. The outro captures the completion timestamp without recompiling the chart. The visible tail has a fixed endpoint and fade origin; the camera settles independently at the final click, while the avatar follows the remaining exact-time route and fades with the ribbon at unchanged marker radius and marker-side stroke width before the results blackout.
 Difficulty V7 uses exact timestamps, weighted execution density and continuous rhythm/recovery strain; its independent READ diagnostic approximates local geometry and never contributes to overall.
 
 The world-space scale still uses ticks-per-beat as a *unit conversion*:
