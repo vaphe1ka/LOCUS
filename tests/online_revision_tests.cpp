@@ -172,7 +172,22 @@ int main() {
     Check(!ListInstalledPublications(*scoped,installed,error)&&installed.size()==1,
         "inventory failure preserves previous snapshot");
     fs::remove(invalidReceipt);
+    // The second difficulty is playable offline without a server-issued
+    // revision ID, even while the server is denying access to new attempts.
     remote.description.status=404;
+    auto offline=PrepareInstalledChart(*scoped,r.revisionId,std::string(32,'b'),error);
+    Check(offline&&offline->Chart().difficultyId==std::string(32,'b')&&
+        offline->Title()=="Online"&&Read(offline->Audio())=="abc"&&
+        offline->GameplaySha256()==content.difficulties.at(std::string(32,'b')).gameplaySha256,
+        "offline preparation without sibling server descriptor",error);
+    const auto offlineStage=offline->Audio().parent_path();
+    offline.reset();
+    Check(!fs::exists(offlineStage),"offline lease releases extraction");
+    Check(!PrepareInstalledChart(*scoped,r.revisionId,std::string(32,'c'),error)&&
+        fs::is_empty(*scoped/"staging"),"unknown offline difficulty");
+    cancel=true;
+    Check(!PrepareInstalledChart(*scoped,r.revisionId,std::string(32,'a'),error),"offline cancellation");
+    cancel=false;
     Check(FetchRevision(remote,*scoped,r.revisionId,cancel)==FetchStatus::Unavailable&&
         remote.downloads==3,"cache cannot bypass withdrawal");
     remote.description.status=401;
@@ -303,6 +318,8 @@ int main() {
     auto corrupt=Read(target);corrupt.back()^=1;
     Check(Write(target,corrupt),"inject corrupt cache");
     Check(!MaterializeRevision(store,r.revisionId,stage,loaded,package,error)&&fs::is_empty(stage),"corrupt archive");
+    Check(!PrepareInstalledChart(store,r.revisionId,r.authoringDifficultyId,error)&&
+        fs::is_empty(store/"staging"),"offline preparation rejects tampered cache");
     Check(!InstallRevision(store,r,archive,error)&&Read(target)==corrupt,"no overwrite of corrupt immutable blob");
     Check(Read(songs/"edited.json")=="local editor draft"&&fs::is_empty(store/"staging"),"local isolation");
     return 0;

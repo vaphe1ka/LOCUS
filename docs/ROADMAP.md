@@ -466,7 +466,10 @@ and preservation of the prior snapshot on malformed receipts.
 The archive-digest keyed derived inventory now persists metadata for every
 validated difficulty at install time, and reconstructs old/missing indexes
 from verified archives on the worker. Server revision IDs are attached only
-from actual matching receipts; unknown IDs stay empty. Integration with ordinary
+from actual matching receipts; unknown IDs stay empty. An offline-only worker
+preparation lease now selects any authored difficulty from a verified archive
+without network or a sibling server ID; tests cover cancellation, unknown IDs,
+withdrawn server access and corrupted archives. Integration with ordinary
 offline/online PLAY are still pending. Full CI is blocked by the independent
 Taiko conversion regression; physical acceptance remains pending.
 Use the private stand and Windows acceptance guides as execution procedures,

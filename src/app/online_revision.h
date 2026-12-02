@@ -134,6 +134,37 @@ struct InstalledPublication {
 bool ListInstalledPublications(const std::filesystem::path& root,
     std::vector<InstalledPublication>& publications,std::string& error);
 
+// Offline-only chart lease. Deliberately has no server revision/attempt
+// capability, even if the chosen difficulty has a known server ID.
+class PreparedOfflineChart final {
+public:
+    ~PreparedOfflineChart();
+    PreparedOfflineChart(const PreparedOfflineChart&)=delete;
+    PreparedOfflineChart& operator=(const PreparedOfflineChart&)=delete;
+    const core::LoadedChart& Chart() const noexcept {return chart_;}
+    const std::filesystem::path& Audio() const noexcept {return audio_;}
+    const std::filesystem::path& Background() const noexcept {return background_;}
+    const std::string& Title() const noexcept {return title_;}
+    const std::string& Artist() const noexcept {return artist_;}
+    const std::string& GameplaySha256() const noexcept {return gameplaySha256_;}
+    std::uint64_t AudioDurationMs() const noexcept {return audioDurationMs_;}
+private:
+    PreparedOfflineChart()=default;
+    friend std::unique_ptr<PreparedOfflineChart> PrepareInstalledChart(
+        const std::filesystem::path&,std::string_view,std::string_view,
+        std::string&,const std::atomic_bool*);
+    std::filesystem::path stage_,audio_,background_;
+    core::LoadedChart chart_;
+    std::string title_,artist_,gameplaySha256_;
+    std::uint64_t audioDurationMs_=0;
+};
+// Worker-only: revalidate archive and effective content, never trust the
+// derived inventory as proof of bytes. The representative receipt identifies
+// the complete archive; authoringId selects any difficulty within it.
+std::unique_ptr<PreparedOfflineChart> PrepareInstalledChart(
+    const std::filesystem::path& root,std::string_view representativeRevision,
+    std::string_view authoringId,std::string& error,const std::atomic_bool* cancel=nullptr);
+
 // Materialize into an exclusively owned, empty directory outside the store
 // and Songs. Caller cleans it even on failure. Revalidates archive identity
 // and effective gameplay identity; does not decode audio or authorize play.

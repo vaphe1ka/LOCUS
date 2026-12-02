@@ -200,7 +200,7 @@ bool DecodeInventory(const Json& j,const Revision& r,InstalledPublication& entry
 }
 bool ReadInventory(const fs::path& path,const Revision& r,InstalledPublication& entry) {
     std::error_code ec;
-    if(!Plain(path,fs::file_type::regular))return false;
+    if(!Plain(path.parent_path(),fs::file_type::directory)||!Plain(path,fs::file_type::regular))return false;
     const auto size=fs::file_size(path,ec);
     if(ec||!size||size>InventoryLimit)return false;
     std::ifstream in(path,std::ios::binary);
@@ -614,6 +614,50 @@ bool ListInstalledPublications(const fs::path& root,
     publications=std::move(result);
     error.clear();
     return true;
+}
+PreparedOfflineChart::~PreparedOfflineChart() {
+    if(!stage_.empty()){
+        std::error_code ec;
+        fs::remove_all(stage_,ec);
+    }
+}
+std::unique_ptr<PreparedOfflineChart> PrepareInstalledChart(
+    const fs::path& root,std::string_view representativeRevision,std::string_view authoringId,
+    std::string& error,const std::atomic_bool* cancel) {
+    if(cancel&&cancel->load()){Fail(error,"Offline preparation cancelled.");return {};}
+    if(!Uuid(representativeRevision)||!core::ValidDifficultyId(authoringId)||!Store(root,false,error)){
+        Fail(error,"Invalid installed chart identity or store.");return {};
+    }
+    const auto saved=ReadReceipt(root/"revisions"/(std::string(representativeRevision)+".json"),
+        representativeRevision);
+    if(!saved){Fail(error,"Missing or invalid installed revision receipt.");return {};}
+    // Share admission with downloads, but retain only a private extraction
+    // after preparation. The lease cannot be mistaken for an online attempt.
+    ExclusiveFileLock lock;
+    if(!lock.Open(root/"transfer.lock")){Fail(error,"Online transfer already active.");return {};}
+    if(!AdmitArchive(root,*saved,true,error))return {};
+    Stage stage;
+    if(!stage.Open(root/"staging")){Fail(error,"Cannot allocate offline preparation stage.");return {};}
+    ValidatedPackage package;
+    PackageRevisionContent identity;
+    if(!ExtractVerified(ArchivePath(root,*saved),*saved,stage.path,package,error,&identity))return {};
+    if(cancel&&cancel->load()){Fail(error,"Offline preparation cancelled.");return {};}
+    const auto selected=package.difficulties.find(std::string(authoringId));
+    if(selected==package.difficulties.end()){Fail(error,"Difficulty not present in installed archive.");return {};}
+    if(!core::PrepareChartForSong(selected->second.chart,saved->audioDurationMs/1000.0,error))return {};
+    if(cancel&&cancel->load()){Fail(error,"Offline preparation cancelled.");return {};}
+    std::unique_ptr<PreparedOfflineChart> lease(new PreparedOfflineChart);
+    lease->chart_=std::move(selected->second.chart);
+    lease->audio_=std::move(package.audio);
+    lease->title_=std::move(package.manifest.title);
+    lease->artist_=std::move(package.manifest.artist);
+    lease->gameplaySha256_=identity.difficulties.at(std::string(authoringId)).gameplaySha256;
+    lease->audioDurationMs_=saved->audioDurationMs;
+    if(!package.manifest.backgroundFile.empty())
+        lease->background_=stage.path/fs::u8path(package.manifest.backgroundFile);
+    lease->stage_.swap(stage.path);
+    error.clear();
+    return lease;
 }
 bool MaterializeRevision(const fs::path& root,std::string_view id,const fs::path& stage,
                          Revision& revision,ValidatedPackage& package,std::string& error) {
