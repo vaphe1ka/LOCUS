@@ -5,6 +5,9 @@
 #include "app/path_containment.h"
 #include "app/song_archive.h"
 #include "core/chart_difficulty.h"
+#include "core/chart_revision.h"
+#include "core/utf8.h"
+#include <array>
 #include "core/strict_json.h"
 #include <algorithm>
 #include <atomic>
@@ -149,6 +152,15 @@ fs::path ArchivePath(const fs::path& root,const Revision& r) {
 // Compact derived index keyed by archive digest. It contains no paths,
 // credentials or authority to play online. Rebuild under the origin lock.
 constexpr std::size_t InventoryLimit=2*1024*1024;
+constexpr int InventoryVersion=2;
+constexpr std::array<double core::ChartDifficulty::*,11> InventoryMetrics{{
+    &core::ChartDifficulty::overall,&core::ChartDifficulty::speed,
+    &core::ChartDifficulty::fingerStrain,&core::ChartDifficulty::rhythm,
+    &core::ChartDifficulty::coordination,&core::ChartDifficulty::reading,
+    &core::ChartDifficulty::stamina,&core::ChartDifficulty::peak,
+    &core::ChartDifficulty::notesPerSecondPeak,&core::ChartDifficulty::keysPerSecondPeak,
+    &core::ChartDifficulty::activeSeconds
+}};
 bool AdmitArchive(const fs::path&,const Revision&,bool,std::string&);
 fs::path InventoryPath(const fs::path& root,const Revision& r) {
     return root/"inventory"/(r.archive.sha256+".json");
@@ -158,33 +170,63 @@ Json BuildInventory(const Revision& r,const ValidatedPackage& package,
     Json items=Json::array();
     for(const auto& [id,entry]:package.difficulties){
         const auto& identity=content.difficulties.at(id);
+        const auto rating=core::CalculateChartDifficulty(entry.chart.route,entry.chart.offsetSeconds);
+        Json metrics=Json::array();
+        for(const auto metric:InventoryMetrics)metrics.push_back(rating.*metric);
         items.push_back({{"id",id},{"title",entry.chart.title},
             {"gameplaySha256",identity.gameplaySha256},{"chartSha256",identity.file.sha256},
-            {"notes",entry.chart.route.turns.size()}});
+            {"notes",entry.chart.route.turns.size()},{"keys",rating.keyPresses},
+            {"localRevision",core::ChartGameplayRevision(entry.chart)},{"rating",std::move(metrics)}});
     }
-    return {{"version",1},{"archive",r.archive.sha256},{"manifest",r.manifestSha256},
+    return {{"version",InventoryVersion},{"difficultyVersion",core::kChartDifficultyVersion},
+        {"archive",r.archive.sha256},{"manifest",r.manifestSha256},
         {"audio",r.audioSha256},{"title",package.manifest.title},
-        {"artist",package.manifest.artist},{"items",std::move(items)}};
+        {"artist",package.manifest.artist},{"mapper",package.manifest.mapper},
+        {"tags",package.manifest.tags},{"bpm",package.manifest.bpm.value_or(120.0)},
+        {"items",std::move(items)}};
 }
 bool DecodeInventory(const Json& j,const Revision& r,InstalledPublication& entry) {
     try {
-        if(!j.is_object()||j.size()!=7||j.at("version")!=1||
+        if(!j.is_object()||j.size()!=11||j.at("version")!=InventoryVersion||
+            j.at("difficultyVersion")!=core::kChartDifficultyVersion||
             j.at("archive")!=r.archive.sha256||j.at("manifest")!=r.manifestSha256||
             j.at("audio")!=r.audioSha256)return false;
         auto title=j.at("title").get<std::string>(),artist=j.at("artist").get<std::string>();
+        auto mapper=j.at("mapper").get<std::string>();
+        const auto& tagsJson=j.at("tags");
+        if(!tagsJson.is_array()||tagsJson.size()>kMaxSongSetTags||!j.at("bpm").is_number())return false;
+        auto tags=tagsJson.get<std::vector<std::string>>();
+        const double bpm=j.at("bpm").get<double>();
         const auto& items=j.at("items");
-        if(title.size()>kMaxSongMetadataBytes||artist.size()>kMaxSongMetadataBytes||
+        if(!std::isfinite(bpm)||bpm<=0||!ValidSongSetMapper(mapper)||!ValidSongSetTags(tags)||
+            !core::utf8::ValidName(title,kMaxSongMetadataCharacters,kMaxSongMetadataBytes)||
+            (!artist.empty()&&!core::utf8::ValidName(artist,kMaxSongMetadataCharacters,kMaxSongMetadataBytes))||
             !items.is_array()||items.empty()||items.size()>kMaxPackageEntries-2)return false;
         std::vector<InstalledDifficulty> difficulties;
         std::string previous;
         bool matched=false;
         for(const auto& item:items){
-            if(!item.is_object()||item.size()!=5||!item.at("notes").is_number_unsigned())return false;
+            if(!item.is_object()||item.size()!=8||!item.at("notes").is_number_unsigned()||
+                !item.at("keys").is_number_unsigned())return false;
             InstalledDifficulty d{item.at("id").get<std::string>(),item.at("title").get<std::string>(),
                 item.at("gameplaySha256").get<std::string>(),item.at("chartSha256").get<std::string>(),
                 {},item.at("notes").get<std::size_t>()};
+            d.localGameplayRevision=item.at("localRevision").get<std::string>();
+            const auto keys=item.at("keys").get<std::uint64_t>();
+            const auto& metrics=item.at("rating");
             if(!core::ValidDifficultyId(d.authoringId)||d.authoringId<=previous||
-                d.title.size()>InventoryLimit||!Hex(d.gameplaySha256,64)||!Hex(d.chartSha256,64))return false;
+                !core::ValidDifficultyId(d.localGameplayRevision)||
+                !core::utf8::ValidName(d.title,100,1024)||d.notes>65536||
+                keys<d.notes||keys>2*d.notes||!metrics.is_array()||metrics.size()!=InventoryMetrics.size()||
+                !Hex(d.gameplaySha256,64)||!Hex(d.chartSha256,64))return false;
+            d.rating.notes=d.notes;
+            d.rating.keyPresses=static_cast<std::size_t>(keys);
+            for(std::size_t i=0;i<InventoryMetrics.size();++i){
+                if(!metrics[i].is_number())return false;
+                const auto value=metrics[i].get<double>();
+                if(!std::isfinite(value)||value<0)return false;
+                d.rating.*InventoryMetrics[i]=value;
+            }
             previous=d.authoringId;
             if(d.authoringId==r.authoringDifficultyId){
                 if(d.gameplaySha256!=r.gameplaySha256||d.chartSha256!=r.chartSha256)return false;
@@ -194,6 +236,7 @@ bool DecodeInventory(const Json& j,const Revision& r,InstalledPublication& entry
         }
         if(!matched)return false;
         entry.title=std::move(title);entry.artist=std::move(artist);
+        entry.mapper=std::move(mapper);entry.tags=std::move(tags);entry.bpm=bpm;
         entry.difficulties=std::move(difficulties);
         return true;
     } catch(const Json::exception&){return false;}
@@ -229,7 +272,7 @@ bool LoadInventory(const fs::path& root,InstalledPublication& entry,std::string&
     PackageRevisionContent identity;
     if(!ExtractVerified(ArchivePath(root,r),r,stage.path,package,error,&identity))return false;
     if(!WriteInventory(root,r,package,identity,error))return false;
-    return DecodeInventory(BuildInventory(r,package,identity),r,entry)||
+    return ReadInventory(InventoryPath(root,r),r,entry)||
         Fail(error,"Invalid rebuilt inventory.");
 }
 // A new transfer holds the origin lock until commit. No live transfer-*
@@ -624,6 +667,44 @@ bool ListInstalledPublications(const fs::path& root,
     publications=std::move(result);
     error.clear();
     return true;
+}
+bool ListInstalledOrigins(const fs::path& parent,std::vector<InstalledOrigin>& origins,
+    std::size_t& skipped,std::string& error,const std::atomic_bool* cancel) {
+    if(!parent.is_absolute()||!Plain(parent,fs::file_type::directory))
+        return Fail(error,"Invalid online inventory parent.");
+    const auto base=parent/"Online";
+    std::error_code ec;
+    const auto type=fs::symlink_status(base,ec).type();
+    if(type==fs::file_type::not_found){
+        origins.clear();skipped=0;error.clear();return true;
+    }
+    if(ec||!Plain(base,fs::file_type::directory)||!IsPathWithinDirectory(parent,base))
+        return Fail(error,"Invalid online inventory root.");
+    std::vector<InstalledOrigin> result;
+    std::size_t rejected=0,visited=0,charts=0;
+    for(fs::directory_iterator it(base,ec),end;!ec&&it!=end;it.increment(ec)){
+        if(cancel&&cancel->load())return Fail(error,"Online inventory cancelled.");
+        if(++visited>64)return Fail(error,"Too many online origin directories.");
+        const auto root=it->path();
+        if(!Hex(root.filename().u8string(),64)||!Plain(root,fs::file_type::directory)){
+            ++rejected;continue;
+        }
+        InstalledOrigin origin{root,{}};
+        std::string reason;
+        if(!ListInstalledPublications(root,origin.publications,reason)){
+            ++rejected;continue;
+        }
+        for(const auto& publication:origin.publications){
+            if(publication.difficulties.size()>100000-charts)
+                return Fail(error,"Online inventory chart limit exceeded.");
+            charts+=publication.difficulties.size();
+        }
+        if(!origin.publications.empty())result.push_back(std::move(origin));
+    }
+    if(ec)return Fail(error,"Cannot enumerate online origin directories.");
+    if(cancel&&cancel->load())return Fail(error,"Online inventory cancelled.");
+    std::sort(result.begin(),result.end(),[](const auto& a,const auto& b){return a.root<b.root;});
+    origins=std::move(result);skipped=rejected;error.clear();return true;
 }
 PreparedOfflineChart::~PreparedOfflineChart() {
     if(!stage_.empty()){

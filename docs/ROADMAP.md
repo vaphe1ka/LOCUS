@@ -478,7 +478,11 @@ failure). The subsequent offline cancellation test initially omitted its stop
 flag; fixed the fixture and added real cache annotation checks. The PLAY footer
 now opens ONLINE discovery directly, preserving the original return screen
 across online attempts. Signed-out users receive an explicit sign-in notice.
-Integration of cached entries into the ordinary
+Inventory V2 stores compact local rating metrics, replay fingerprint and
+set search metadata, rebuilding V1 automatically. Existing origin directories
+are discoverable without a configured server or signed-in account; failed
+origins are isolated. Fixed MSVC JSON/string_view comparison in download
+journal (`9525a74`). Integration of cached entries into the ordinary
 offline/online PLAY are still pending. Full CI is blocked by the independent
 Taiko conversion regression; physical acceptance remains pending.
 Use the private stand and Windows acceptance guides as execution procedures,

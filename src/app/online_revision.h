@@ -1,6 +1,7 @@
 #pragma once
 #include "app/https_transport.h"
 #include "app/publication_revision.h"
+#include "core/chart_difficulty.h"
 #include <optional>
 #include <vector>
 
@@ -129,15 +130,29 @@ struct InstalledDifficulty {
     std::string authoringId,title,gameplaySha256,chartSha256;
     std::string revisionId; // empty until an authoritative descriptor is received
     std::size_t notes=0;
+    std::string localGameplayRevision;
+    core::ChartDifficulty rating;
 };
 struct InstalledPublication {
     Revision representative;
     std::vector<std::string> knownRevisionIds;
-    std::string title,artist;
+    std::string title,artist,mapper;
+    std::vector<std::string> tags;
+    double bpm=120;
     std::vector<InstalledDifficulty> difficulties;
 };
 bool ListInstalledPublications(const std::filesystem::path& root,
     std::vector<InstalledPublication>& publications,std::string& error);
+
+// Discover existing origin stores without network, credentials or creating a store.
+// A failed origin is reported separately so local Songs stay usable. Worker-only.
+struct InstalledOrigin {
+    std::filesystem::path root;
+    std::vector<InstalledPublication> publications;
+};
+bool ListInstalledOrigins(const std::filesystem::path& parent,
+    std::vector<InstalledOrigin>& origins,std::size_t& skipped,std::string& error,
+    const std::atomic_bool* cancel=nullptr);
 
 // Offline-only chart lease. Deliberately has no server revision/attempt
 // capability, even if the chosen difficulty has a known server ID.

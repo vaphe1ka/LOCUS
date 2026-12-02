@@ -185,6 +185,14 @@ int main() {
     catalog.archiveBytes++;
     AnnotateCachedCatalog(*scoped,catalog);
     Check(!catalog.items[0].cached&&!catalog.items[1].cached,"archive size mismatch not marked cached");
+    Check(installed.front().difficulties[0].rating.notes==2&&
+        installed.front().difficulties[0].rating.keyPresses>=2&&
+        core::ValidDifficultyId(installed.front().difficulties[0].localGameplayRevision),
+        "persisted local rating and replay fingerprint");
+    std::vector<InstalledOrigin> origins;
+    std::size_t skipped=0;
+    Check(ListInstalledOrigins(root,origins,skipped,error)&&origins.size()==1&&
+        origins.front().root==*scoped&&skipped==0,"offline origin discovery",error);
     Check(installed.front().title=="Online"&&installed.front().difficulties.size()==2&&
         installed.front().difficulties[0].revisionId==r.revisionId&&
         installed.front().difficulties[1].title=="Other"&&
