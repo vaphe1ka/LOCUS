@@ -16,7 +16,7 @@
   worker/media/provider image IDs, версию клиента, judgement V1,
   Difficulty V7, PP V4, replay LOCREP04, Ranking V1.
 - Проверить manifest/SHA-256 обоих кандидатов согласно
-  [release procedure](../infra/release/README.md). Не исполнять непроверенный ZIP.
+  [release procedure](https://github.com/vaphe1ka/LOCUS-Online/blob/main/infra/release/README.md). Не исполнять непроверенный ZIP.
 - Выделить тестовые карты, аккаунты A/B/C и отдельного администратора/
   модератора/reviewer. Не использовать единственную копию пользовательских
   данных, публичные аккаунты, музыку без разрешения или production-базу для
@@ -37,10 +37,11 @@
   ноты, музыкальные паузы и диагональные пересечения. Проверить одинаковую
   скорость выхода/входа персонажа, отсутствие лишней линии, совпадение
   подсказок и фактического маршрута. Тестировать несколько масштабов.
-- EDIT: импорт osu!taiko, сохранение исходных timestamps, узнаваемость
-  повторяющихся музыкальных паттернов, отсутствие систематического
-  перекоса в диагонали или повороты. Сохранение и повторное открытие
-  многосложностного набора, undo/redo, preview и редакторская калибровка.
+- EDIT: самостоятельный импорт OSU/OSZ создаёт пустой черновик с исходным
+  аудио, оффсетом, BPM и временем предпросмотра.
+- LOCUS-Converter: открыть OSZ, выбрать несколько сложностей, проверить
+  паттерны в предпросмотре с музыкой и перемоткой, экспортировать LOCUS Pack.
+  Импортировать этот пакет в игру, запустить карту и открыть её в редакторе.
 - SKINS: live autoplay выбранной карты, seek/pause/resume, смена карты,
   возврат в обычную игру; preview не создаёт result/replay/online attempt,
   не меняет PLAY transport и не блокирует ввод.
@@ -51,7 +52,7 @@
 
 ## B. W7 — основной игровой онлайн
 
-Запустить закрытый Windows/WSL stand по [инструкции](../infra/dev/README.md).
+Запустить закрытый Windows/WSL stand по [инструкции](https://github.com/vaphe1ka/LOCUS-Online/blob/main/infra/dev/README.md).
 Проверить readiness, schema, два независимых входа и сохранение данных
 после штатного stop/start. Действия делать через игру, не SQL.
 
@@ -80,7 +81,7 @@
 | W9.3 | B смотрит score/replay A и историческую revision, corrupt/held/unsupported replay | Проверка immutable descriptor, точное воспроизведение, нет новых attempts, запрещённые bytes недоступны |
 | W9.4 | Корпус реальных попыток, matched-density patterns и rates; прерванный recalc и повторный activate/rollback | Согласованные версии, desktop/worker parity; сравнение формул и обоснованная калибровка; нет mixed generations |
 
-Для W9.4 использовать [competition policy](ONLINE_COMPETITION_POLICY.md),
+Для W9.4 использовать [competition policy](https://github.com/vaphe1ka/LOCUS-Online/blob/main/docs/ONLINE_COMPETITION_POLICY.md),
 [difficulty](CHART_DIFFICULTY.md), [PP](PERFORMANCE.md). Сохранять
 коммит, chart digest, rate/mod/seed, реальные grades/accuracy, stars/PP,
 ощущение сложности и причину выброса. Не менять формулу только ради
@@ -98,7 +99,7 @@
 
 ## F. W11 — эксплуатация на отдельном Linux-хосте
 
-Использовать production-профиль из [release procedure](../infra/release/README.md),
+Использовать production-профиль из [release procedure](https://github.com/vaphe1ka/LOCUS-Online/blob/main/infra/release/README.md),
 а не публично выставленный dev stand.
 
 | ID | Проверка | Ожидается |
@@ -133,7 +134,7 @@ SMTP и канал alerts; условия использования и privacy 
 основания для hold/удаления и политика повторных нарушителей.
 Юридическое согласование и реальные контакты нельзя заменить
 автоматическими тестами. До их утверждения регистрация/публикация закрыты.
-Использовать [операторскую процедуру](../infra/release/README.md) для
+Использовать [операторскую процедуру](https://github.com/vaphe1ka/LOCUS-Online/blob/main/infra/release/README.md) для
 export/retire/resolve; не выдавать сохранённые доказательства третьим лицам.
 
 ## Отчёт и решение

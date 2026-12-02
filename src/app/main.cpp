@@ -676,7 +676,6 @@ int main(int argc, char** argv) try {
             if (state.screen == Screen::Editor && confirmation.visible) {
                 // The native confirmation owns every input event while open.
                 editorChoice = nativeMenu.UpdateConfirmation(confirmation);
-                if (auto edit=nativeMenu.TakeTaikoEdit()) editorSet.EditTaiko(*edit);
             } else if (state.screen == Screen::Home)
                 nativeMenu.UpdateHome(input, menuStatus, homeUi, menuEvents,
                     onlineAccount && onlineSession.phase==locus::app::account::SessionPhase::SignedIn);

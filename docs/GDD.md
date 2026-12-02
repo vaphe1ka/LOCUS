@@ -145,7 +145,7 @@ Offline play remains independent of the private service. Configured native onlin
 screens support sign-in, downloadable catalog, server-issued attempts, replay
 outbox, verified scores, editor publication, score history, revision leaderboards,
 profiles and global ranking. Public hosting and competitive anti-cheat are not
-implemented. See [online architecture](ONLINE_ARCHITECTURE.md) and
+implemented. See [online architecture](https://github.com/vaphe1ka/LOCUS-Online/blob/main/docs/ONLINE_ARCHITECTURE.md) and
 [Performance V4](PERFORMANCE.md).
 
 Upcoming product work and release gates are in [ROADMAP](ROADMAP.md).

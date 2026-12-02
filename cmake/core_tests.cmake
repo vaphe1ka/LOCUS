@@ -35,9 +35,9 @@ target_compile_features(locus_chart_json_tests PRIVATE cxx_std_17)
 target_link_libraries(locus_chart_json_tests PRIVATE locus_core)
 add_test(NAME locus_chart_json_compatibility COMMAND locus_chart_json_tests)
 
-add_executable(locus_osu_taiko_tests tests/osu_taiko_tests.cpp)
-target_link_libraries(locus_osu_taiko_tests PRIVATE locus_legacy_converter)
-add_test(NAME locus_osu_taiko_conversion COMMAND locus_osu_taiko_tests)
+add_executable(locus_osu_timing_tests tests/osu_timing_tests.cpp)
+target_link_libraries(locus_osu_timing_tests PRIVATE locus_osu_timing)
+add_test(NAME locus_osu_timing_parser COMMAND locus_osu_timing_tests)
 
 add_executable(locus_tempo_map_tests tests/tempo_map_tests.cpp)
 target_compile_features(locus_tempo_map_tests PRIVATE cxx_std_17)
@@ -93,11 +93,3 @@ add_test(NAME locus_local_player_identity COMMAND locus_player_profile_tests)
 add_executable(locus_performance_tests tests/performance_tests.cpp)
 target_link_libraries(locus_performance_tests PRIVATE locus_result_model)
 add_test(NAME locus_performance_v1 COMMAND locus_performance_tests)
-
-add_executable(locus_worker_fixture tests/worker_fixture.cpp)
-target_link_libraries(locus_worker_fixture PRIVATE locus_package)
-add_test(NAME locus_worker_protocol_v1 COMMAND "${CMAKE_COMMAND}"
-    "-DWORKER=$<TARGET_FILE:locus_worker>"
-    "-DFIXTURE=$<TARGET_FILE:locus_worker_fixture>"
-    "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/worker-protocol-test"
-    -P "${PROJECT_SOURCE_DIR}/tests/worker_protocol_test.cmake")

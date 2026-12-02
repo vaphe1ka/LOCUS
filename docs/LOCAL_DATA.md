@@ -16,9 +16,9 @@ credentials or pending replay queues into public chart archives.
 | Judgement rules | 1 | [Judgement](../src/core/judgement.h) |
 | Scoring replay | LOCREP04 | [Results](RESULTS.md#scoring-replays-locrep04) |
 | Pending local run | LOCRUN01 | [Recovery](RESULTS.md#background-publication-and-recovery) |
-| Pending online replay | LOCOUT01 | [Online architecture](ONLINE_ARCHITECTURE.md) |
+| Pending online replay | LOCOUT01 | [Online architecture](https://github.com/vaphe1ka/LOCUS-Online/blob/main/docs/ONLINE_ARCHITECTURE.md) |
 | Difficulty / PP | 5 / 2 | [Difficulty](CHART_DIFFICULTY.md), [Performance](PERFORMANCE.md) |
-| Worker protocol / database schema / global ranking | 1 / 10 / 1 | [Worker](../workers/README.md), [migrations](../server/Migrations), [ranking](PERFORMANCE.md#online-ranking-v1) |
+| Worker protocol / database schema / global ranking | 1 / 10 / 1 | [Worker](https://github.com/vaphe1ka/LOCUS-Online/blob/main/workers/README.md), [migrations](https://github.com/vaphe1ka/LOCUS-Online/blob/main/server/Migrations), [ranking](PERFORMANCE.md#online-ranking-v1) |
 
 `Songs/` contains authored Song Sets; `Trash/` contains recoverable deletions.
 `Songs/.locus-index` is disposable derived data. `player.json` identifies the

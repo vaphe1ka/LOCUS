@@ -2,7 +2,6 @@
 
 #include "app/chart_editor_ui.h"
 #include "app/music_picker.h"
-#include "app/taiko_tuning.h"
 #include "app/editor_import_job.h"
 
 #include <cstdint>
@@ -27,8 +26,6 @@ struct EditorSetRequest {
     bool discardsDraft = false;
     int previewMs = 0;
     std::vector<std::filesystem::path> importPaths;
-    core::TaikoOptions taiko;
-    TaikoTuningView tuning;
     bool importRunning=false;
     std::string importStatus;
     std::uint64_t visibilityRevision=0;
@@ -102,7 +99,6 @@ public:
         return pending_ ? &*pending_ : nullptr;
     }
     void Confirm(bool approve, bool cancel);
-    void EditTaiko(TaikoEdit edit);
     void CancelPending() noexcept;
     bool ImportBusy() const noexcept { return import_.Busy(); }
     bool MutationBusy() const noexcept { return mutation_.valid(); }
@@ -149,7 +145,6 @@ private:
     EditorSetContext ctx_;
     EditorSetPickers pickers_;
     std::optional<EditorSetRequest> pending_;
-    core::TaikoOptions lastTaiko_;
     EditorImportJob import_;
     std::uint64_t importCatalogRevision_=0,importDiskEpoch_=0;
     PublishAction publishAction_;

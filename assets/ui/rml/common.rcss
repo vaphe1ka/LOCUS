@@ -94,27 +94,3 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 .rank-B { color:#94d7ff; }
 .rank-C { color:#c6a4ff; }
 .rank-D { color:#f39cae; }
-
-/* Taiko settings scroll independently of the import/cancel footer. */
-#confirmation-panel.taiko { max-width:485dp; }
-#confirmation-panel.taiko #confirmation-notice { display:none; }
-#confirmation-panel.taiko #confirmation-approve { background-color:#a2d8ee; color:#172633; border-color:#c2eafa; }
-#confirmation-panel.taiko #confirmation-approve:hover { background-color:#c2eafa; }
-#taiko-form { min-height:0; overflow-y:auto; }
-.taiko-setting, .taiko-tools, .weight-row { display:flex; align-items:center; gap:8dp; }
-.taiko-setting { height:35dp; }
-.taiko-setting span { flex:1; }
-.taiko-setting button { flex:0 0 47%; height:31dp; font-size:13dp; }
-.taiko-tools { padding:8dp 0; }
-.taiko-tools button { flex:1; height:32dp; font-size:12dp; }
-.weight-help { padding:4dp 0; }
-.weight-group { margin:9dp 0 3dp; color:#b5a4f3; font-size:13dp; font-weight:bold; }
-.weight-row { height:29dp; padding-right:4dp; }
-.weight-row label { flex:1; min-width:0; font-size:12dp; }
-.weight-row input { tab-index:auto; flex:0 1 40%; min-width:0; height:23dp; border:1dp transparent; }
-.weight-row input:focus { border:1dp #c8dcff; }
-.weight-row slidertrack { height:21dp; border-radius:4dp; background-color:#333e58; }
-.weight-row sliderprogress { height:21dp; border-radius:4dp; background-color:#535473; }
-.weight-row sliderbar { width:12dp; height:21dp; border-radius:4dp; background-color:#b5a4f3; }
-.weight-row input.weight-number { flex:0 0 64dp; padding:2dp 4dp; background-color:#202a40; color:#a2d8ee; font-size:12dp; }
-.weight-row input.invalid { border:1dp #ef9d92; }

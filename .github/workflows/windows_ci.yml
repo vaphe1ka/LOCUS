@@ -13,7 +13,7 @@ on:
       - "LICENSE"
       - "COMMUNITY_CONTENT_PERMISSION.md"
       - "build_and_run.bat"
-      - "infra/release/verify_candidate.py"
+      - "tools/verify_candidate.py"
       - ".github/workflows/windows_ci.yml"
   pull_request:
     paths:
@@ -27,7 +27,7 @@ on:
       - "LICENSE"
       - "COMMUNITY_CONTENT_PERMISSION.md"
       - "build_and_run.bat"
-      - "infra/release/verify_candidate.py"
+      - "tools/verify_candidate.py"
       - ".github/workflows/windows_ci.yml"
   workflow_dispatch:
     inputs:
@@ -84,18 +84,6 @@ jobs:
           "phase,elapsed_ms,unique_production_sources,parallel" | Set-Content build/windows/build-profile.csv
           "clean,$clean,$owned,2" | Add-Content build/windows/build-profile.csv
           Write-Output "BUILD_PROFILE clean_ms=$clean unique_production_sources=$owned"
-
-      - name: Generate original playable online test pack
-        run: |
-          New-Item -ItemType Directory -Path build/windows/playtest | Out-Null
-          & build/windows/Release/locus_worker_fixture.exe --playable build/windows/playtest
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Upload playable test map
-        uses: actions/upload-artifact@v4
-        with:
-          name: locus-online-test-map
-          path: build/windows/playtest/online-test.locuspack
-          if-no-files-found: error
 
       - name: Exercise WinHTTP against trusted and untrusted local TLS
         run: |
@@ -292,7 +280,7 @@ jobs:
             sha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           }
           $manifest | ConvertTo-Json | Set-Content -Encoding utf8 build/windows/dist/LOCUS-windows-x64.manifest.json
-          $verifyArgs = @("infra/release/verify_candidate.py", "build/windows/dist/LOCUS-windows-x64.manifest.json", $zip,
+          $verifyArgs = @("tools/verify_candidate.py", "build/windows/dist/LOCUS-windows-x64.manifest.json", $zip,
               "--commit=$commit", "--version=$($version.version)")
           if ([string]::IsNullOrEmpty($env:LOCUS_CI_RELEASE_ISSUER)) {
             $verifyArgs += "--offline"

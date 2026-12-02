@@ -83,7 +83,7 @@ old v3 records without this field remain readable but unrated.
 `locus_result_model` builds and validates completed local attempt snapshots
 without disk I/O. `RunResultsStore` assigns the immutable local player ID, random attempt ID and time, and writes v3 JSON with the unchanged LOCREP04 sidecar.
 
-These records are local history, not authenticated scores. The local random attempt ID is not a server-issued score ID or online request UUID; `gameplayRevision` is a noncryptographic fingerprint and does not bind the audio bytes. The replay proves reproducibility under the judge, not that a human produced its input. The implemented online flow uses server-issued immutable attempts, LOCOUT01 replay outbox records and server-owned verified scores; it never uploads local history as an authoritative result. See [online architecture](ONLINE_ARCHITECTURE.md).
+These records are local history, not authenticated scores. The local random attempt ID is not a server-issued score ID or online request UUID; `gameplayRevision` is a noncryptographic fingerprint and does not bind the audio bytes. The replay proves reproducibility under the judge, not that a human produced its input. The implemented online flow uses server-issued immutable attempts, LOCOUT01 replay outbox records and server-owned verified scores; it never uploads local history as an authoritative result. See [online architecture](https://github.com/vaphe1ka/LOCUS-Online/blob/main/docs/ONLINE_ARCHITECTURE.md).
 
 ## Result rank
 

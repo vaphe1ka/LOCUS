@@ -3,7 +3,6 @@
 #include "core/chart_json.h"
 #include "core/chart_difficulty.h"
 #include "core/tempo_map.h"
-#include "core/osu_taiko.h"
 
 #include <atomic>
 #include <cstdint>
@@ -160,10 +159,9 @@ public:
     // must be byte-identical to the Set's shared audio; never replace it.
     // Import/export portable .locuspack (ZIP store-only) bundles, merging
     // existing sets by identity and retaining unmentioned difficulties.
-    // Convert a foreign osu! archive or loose map into a new managed set.
-    bool ImportOsuSet(const std::filesystem::path& source, const core::TaikoOptions& options,
-                      std::filesystem::path& installedSet, std::string& error,
-                      const std::atomic<bool>* cancelled = nullptr);
+    // Import one empty authoring draft for each distinct audio/timing combination.
+    LibraryImportBatch ImportOsuTiming(const std::filesystem::path& source,
+                                       const std::atomic<bool>* cancelled = nullptr);
     bool ImportPackage(const std::filesystem::path& archive,
                        std::filesystem::path& installedSet,
                        std::string& error);

@@ -4,51 +4,43 @@
 #include "app/local_file_io.h"
 #include "app/path_containment.h"
 
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#endif
-
-#include <cctype>
-#include <cwctype>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <system_error>
 #include <vector>
 
 namespace locus::app {
-namespace {
 
-#ifdef _WIN32
-bool Utf8ToWide(const std::string& utf8, std::wstring& wide) {
-    const int count = MultiByteToWideChar(
-        CP_UTF8, MB_ERR_INVALID_CHARS, utf8.c_str(),
-        static_cast<int>(utf8.size()), nullptr, 0);
-    if (count <= 0) return false;
-    wide.resize(static_cast<std::size_t>(count));
-    return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.c_str(),
-                               static_cast<int>(utf8.size()), wide.data(), count) == count;
-}
-#endif
-
-
-} // namespace
-
-bool OpenChartWithAudioPath(const std::wstring& chartFile,
+bool OpenChartWithAudioPath(const std::filesystem::path& chartFile,
                             core::LoadedChart& chart,
-                            std::wstring& absoluteAudioPath,
+                            std::filesystem::path& absoluteAudioPath,
                             std::string& error,
                             const std::uint64_t* expectedFingerprint,
                             std::uint64_t* actualFingerprint,
                             std::size_t* actualBytes) {
     if (actualBytes) *actualBytes = 0;
-#ifdef _WIN32
     std::vector<std::uint8_t> bytes;
-    if (!ReadLocalFileBytes(chartFile, bytes, error, kMaxChartFileBytes)) {
+#ifdef _WIN32
+    if (!ReadLocalFileBytes(chartFile.native(), bytes, error, kMaxChartFileBytes)) {
         error = "Chart file: " + error;
         return false;
     }
+#else
+    std::ifstream input(chartFile,std::ios::binary | std::ios::ate);
+    const auto size=input.tellg();
+    if (size<=0 || size>static_cast<std::streamoff>(kMaxChartFileBytes)) {
+        error="Chart file is inaccessible, empty or exceeds 8 MiB.";
+        return false;
+    }
+    bytes.resize(static_cast<std::size_t>(size));
+    input.seekg(0);
+    if (!input.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(size)) ||
+        input.peek()!=std::char_traits<char>::eof()) {
+        error="Cannot read chart file.";
+        return false;
+    }
+#endif
     if (actualBytes) *actualBytes = bytes.size();
     const std::string_view contents(reinterpret_cast<const char*>(bytes.data()),bytes.size());
     if (expectedFingerprint || actualFingerprint) {
@@ -64,20 +56,15 @@ bool OpenChartWithAudioPath(const std::wstring& chartFile,
         return false;
     }
 
-    std::wstring relative;
-    if (!Utf8ToWide(parsed.audioPath, relative)) {
-        error = "audioPath: invalid UTF-8 path";
-        return false;
-    }
     std::error_code status;
     const auto root = std::filesystem::canonical(
-        std::filesystem::path(chartFile).parent_path(), status);
+        chartFile.parent_path(), status);
     if (status) {
         error = "Chart directory could not be accessed.";
         return false;
     }
     const auto resolved = std::filesystem::canonical(
-        root / std::filesystem::path(relative), status);
+        root / std::filesystem::u8path(parsed.audioPath), status);
     if (status) {
         error = "audioPath: referenced song does not exist or cannot be accessed";
         return false;
@@ -91,18 +78,20 @@ bool OpenChartWithAudioPath(const std::wstring& chartFile,
         return false;
     }
     chart = std::move(parsed);
-    absoluteAudioPath = resolved.wstring();
+    absoluteAudioPath = resolved;
     error.clear();
     return true;
-#else
-    (void)chartFile;
-    (void)chart;
-    (void)absoluteAudioPath;
-    (void)expectedFingerprint;
-    (void)actualFingerprint;
-    error = "Chart files require Windows.";
-    return false;
-#endif
+}
+
+bool OpenChartWithAudioPath(const std::wstring& chartFile, core::LoadedChart& chart,
+                           std::wstring& absoluteAudioPath, std::string& error,
+                           const std::uint64_t* expectedFingerprint,
+                           std::uint64_t* actualFingerprint, std::size_t* actualBytes) {
+    std::filesystem::path audio;
+    if (!OpenChartWithAudioPath(std::filesystem::path(chartFile),chart,audio,error,
+                               expectedFingerprint,actualFingerprint,actualBytes)) return false;
+    absoluteAudioPath=audio.wstring();
+    return true;
 }
 
 } // namespace locus::app

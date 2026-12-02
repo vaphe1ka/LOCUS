@@ -133,7 +133,7 @@ Editor imports run in an owned background job with a private compact catalog,
 immutable paths/settings and a cooperative cancellation token. The editor modal
 prevents concurrent in-process writes; the frame thread alone publishes the
 completed index and opens an imported chart only if drafts are clean. Older
-library scans are invalidated at start and finish. Cancellation is checked at file, PCM block, phrase/search pass and OSZ
+library scans are invalidated at start and finish. Cancellation is checked at file and OSZ
 commit boundaries. Atomic disk commits are not interrupted. Completed earlier
 files are retained, and cancelled imports do not navigate away from the editor.
 Catalog publication also checks the captured live revision and mutation epoch;
@@ -172,7 +172,7 @@ tests only for contracts or failures they can actually detect.
 
 ## Online readiness
 
-The `LOCUS_BUILD_APP=OFF` build supplies the portable chart/judge/replay/difficulty engine and `EvaluateCompletedReplay`, the shared scoring consistency verifier. The portable `locus_package` target contains the ZIP codec, manifest codec and staged package structural validator, shared by desktop import and headless tests, plus SHA-256 publication content descriptors. `locus_result_model` builds eligible local attempt snapshots without disk access; the store remains responsible for persistence. The desktop catalog and other filesystem adapters are not a portable server storage layer: `ReadLocalFileBytes` and `OpenChartWithAudioPath` have Windows-only implementations. The private ASP.NET Core/PostgreSQL backend owns published revisions, authenticated attempts, verified scores and ranking eligibility; native Windows integration runs on the account worker. The portable C++ worker verifies gameplay using the same core, and separate media workers validate uploaded media. The private stand is runnable; public deployment and production moderation remain pending. See [online architecture](ONLINE_ARCHITECTURE.md).
+The `LOCUS_BUILD_APP=OFF` build supplies the portable chart/judge/replay/difficulty engine and `EvaluateCompletedReplay`, the shared scoring consistency verifier. The portable `locus_package` target contains the ZIP codec, manifest codec and staged package structural validator, shared by desktop import and headless tests, plus SHA-256 publication content descriptors. `locus_result_model` builds eligible local attempt snapshots without disk access; the store remains responsible for persistence. The desktop catalog and other filesystem adapters are not a portable server storage layer: `ReadLocalFileBytes` and `OpenChartWithAudioPath` have Windows-only implementations. The private ASP.NET Core/PostgreSQL backend owns published revisions, authenticated attempts, verified scores and ranking eligibility; native Windows integration runs on the account worker. The portable C++ worker verifies gameplay using the same core, and separate media workers validate uploaded media. The private stand is runnable; public deployment and production moderation remain pending. See [online architecture](https://github.com/vaphe1ka/LOCUS-Online/blob/main/docs/ONLINE_ARCHITECTURE.md).
 
 ## Difficulty and runtime ownership
 
@@ -203,8 +203,22 @@ The headless library selection module owns the exact modified-difficulty service
 
 The route window uses exact double song seconds for both the frozen fade origin and terminal endpoint. Live play extends only the current lookahead along the last heading; editor and spectator route windows remain clamped. Spectator flags are supplied before the presentation snapshot is prepared. The last successful hit flash remains visible and fades with the avatar.
 
-Detailed worker, publication and memory contracts: [runtime performance](RUNTIME_PERFORMANCE.md). For versioned local files see [local data](LOCAL_DATA.md); the native and server interfaces are described in [UI architecture](UI_RML_MIGRATION.md) and [online architecture](ONLINE_ARCHITECTURE.md).
+Detailed worker, publication and memory contracts: [runtime performance](RUNTIME_PERFORMANCE.md). For versioned local files see [local data](LOCAL_DATA.md); the native and server interfaces are described in [UI architecture](UI_RML_MIGRATION.md) and [online architecture](https://github.com/vaphe1ka/LOCUS-Online/blob/main/docs/ONLINE_ARCHITECTURE.md).
 
 ### Musical break presentation
 
 PLAY uses adjacent exact-time turn events to identify gaps that can fit a full visual departure, empty interval and return. The camera settles on the preceding note, the marker and forward ribbon leave the clipped square at the configured movement speed, and the route preview is then empty. The camera relocates along the same straight run while the field is empty; the ribbon leads the marker in from the opposite edge. Normal camera following resumes on a whole-measure lead-in at least one real second before the next note (including practice rate and tempo changes). Gaps too short for the viewport, skin extents and lookahead retain normal gameplay. Phases are sampled from song time, so seeks, pausing and replay use the same presentation without modifying chart geometry, transport or scoring. The outro retains the avatar radius and marker-side ribbon width while fading alpha; the fixed tail endpoint and results blackout are unchanged.
+
+## Shared SDK
+
+`sdk/CMakeLists.txt` can be configured directly with CMake 3.25+. It
+provides `LOCUS::Core` for chart, timing, judgement, replay, Difficulty,
+PP and verification and `LOCUS::Package` for the native manifest and
+pack codec. `LOCUS_SDK_MEDIA` adds CPU PCM decoding and
+`LOCUS_SDK_OSU_SOURCE` adds bounded OSU/OSZ file access.
+
+External repositories use FetchContent with an immutable game commit and
+`SOURCE_SUBDIR sdk`. For a coordinated change, publish the game SDK commit
+first, update the consumer pins and verify all three revisions together.
+For local changes, use `FETCHCONTENT_SOURCE_DIR_LOCUS_SDK` to point to a
+neighboring checkout.

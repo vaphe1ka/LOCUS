@@ -2,12 +2,16 @@
 
 Source baseline: `1c2add18846405f561b157a9160f7f9ec83b8445`.
 Recovery branch: `migration/baseline-1c2add18`.
+Shared SDK pin in both consumers: `438b4162a03ba2afc74cd6102611d1a32be91d37`.
 
-Consumers build the SDK directly from `sdk/CMakeLists.txt` at a fixed
-LOCUS commit, with a source-directory override for sibling checkouts.
-The SDK provides the shared gameplay model and native pack codec. OSU/OSZ
-I/O and CPU-only audio decoding are optional SDK targets.
+- Converter and Online retain filtered Git history from the baseline.
+- LOCUS builds the SDK, native game and online client. Direct OSU and OSZ
+  import creates empty timing drafts. LOCUS Pack, chart, replay and HTTP
+  formats are unchanged by the split.
+- LOCUS-Converter builds a desktop preview and headless CLI with the
+  original generator and existing native pack writer.
+- LOCUS-Online owns deployment and server CI. Existing Windows and WSL
+  checkouts can follow its migration procedure without changing the
+  existing private data root or Compose project identities.
 
-The game still builds its existing importer during this step. Removal
-follows verification of the converter and server in their new repositories.
-The W7–W12 manual acceptance gate remains open.
+The W7–W12 manual acceptance gate remains open. See `docs/ACCEPTANCE.md`.

@@ -9,7 +9,9 @@ option(LOCUS_BUILD_BENCHMARKS "Build optional headless route preview profiler" O
 option(LOCUS_ENABLE_RMLUI "Required RmlUi desktop interface" ON)
 
 include(FetchContent)
-set(LOCUS_SDK_OSU_SOURCE ${LOCUS_BUILD_APP})
+if(LOCUS_BUILD_APP OR LOCUS_BUILD_TESTS)
+    set(LOCUS_SDK_OSU_SOURCE ON)
+endif()
 set(LOCUS_SDK_MEDIA ${LOCUS_BUILD_APP})
 add_subdirectory(sdk)
 # Keep dependency source paths available to the license installer.
@@ -22,9 +24,8 @@ if(MSVC)
     add_compile_options(/utf-8)
 endif()
 
-# Transitional target for the game until the converter is published.
-add_library(locus_legacy_converter STATIC src/core/taiko_patterns.cpp src/core/osu_taiko.cpp)
-target_link_libraries(locus_legacy_converter PUBLIC locus_core)
+add_library(locus_osu_timing STATIC src/app/osu_timing.cpp)
+target_link_libraries(locus_osu_timing PUBLIC locus_core)
 
 # Portable local attempt model; persistence and account identity remain adapters.
 add_library(locus_result_model STATIC src/app/run_result_model.cpp)
@@ -147,14 +148,6 @@ if(LOCUS_BUILD_TESTS)
     endif()
 endif()
 
-# Internal offline worker boundary, built in the Linux core configuration.
-add_library(locus_verification_job STATIC workers/verification_job.cpp)
-target_link_libraries(locus_verification_job PUBLIC locus_package)
-target_include_directories(locus_verification_job PUBLIC "${PROJECT_SOURCE_DIR}/workers")
-add_executable(locus_worker workers/main.cpp)
-target_link_libraries(locus_worker PRIVATE locus_verification_job nlohmann_json::nlohmann_json)
-set_target_properties(locus_worker locus_verification_job PROPERTIES CXX_EXTENSIONS OFF)
-
 if(LOCUS_BUILD_TESTS)
     enable_testing()
     include(cmake/core_tests.cmake)
@@ -163,6 +156,15 @@ if(LOCUS_BUILD_BENCHMARKS)
     add_executable(locus_editor_bench benchmarks/editor_bench.cpp)
     target_compile_features(locus_editor_bench PRIVATE cxx_std_17)
     target_link_libraries(locus_editor_bench PRIVATE locus_core)
+endif()
+
+if(LOCUS_BUILD_APP OR LOCUS_BUILD_TESTS)
+    include(cmake/storage_targets.cmake)
+endif()
+if(LOCUS_BUILD_TESTS)
+    add_executable(locus_osu_set_tests tests/osu_timing_import_tests.cpp)
+    target_link_libraries(locus_osu_set_tests PRIVATE locus_song_library miniz)
+    add_test(NAME locus_osu_set_import COMMAND locus_osu_set_tests)
 endif()
 
 include(cmake/verify_source_ownership.cmake)
@@ -175,7 +177,6 @@ if(NOT LOCUS_ENABLE_RMLUI)
     message(FATAL_ERROR "The desktop application requires RmlUi. For a headless build use LOCUS_BUILD_APP=OFF.")
 endif()
 include(cmake/dependencies.cmake)
-include(cmake/storage_targets.cmake)
 include(cmake/runtime_targets.cmake)
 include(cmake/editor_targets.cmake)
 include(cmake/application_targets.cmake)
@@ -710,10 +711,7 @@ if(LOCUS_BUILD_TESTS)
             WORKING_DIRECTORY "$<TARGET_FILE_DIR:locus>")
     endif()
 
-    add_executable(locus_osu_set_tests tests/osu_set_tests.cpp)
-    target_link_libraries(locus_osu_set_tests PRIVATE locus_song_library locus_pcm_decoder miniz)
-    target_compile_definitions(locus_osu_set_tests PRIVATE LOCUS_AUDIO_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/hitsounds")
-    add_test(NAME locus_osu_set_import COMMAND locus_osu_set_tests)
+
 
     add_executable(locus_song_library_tests
         tests/song_library_tests.cpp

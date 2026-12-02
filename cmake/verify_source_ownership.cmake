@@ -3,6 +3,8 @@
 # Run after all first-party targets in this directory have been declared.
 function(locus_verify_source_ownership)
     get_property(targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    get_property(sdk_targets DIRECTORY sdk PROPERTY BUILDSYSTEM_TARGETS)
+    list(APPEND targets ${sdk_targets})
     set(owned)
     set(report "source,target\n")
     foreach(target IN LISTS targets)
@@ -10,12 +12,13 @@ function(locus_verify_source_ownership)
         if(NOT sources)
             continue()
         endif()
+        get_target_property(source_dir ${target} SOURCE_DIR)
         foreach(source IN LISTS sources)
             if(source MATCHES "^\\$<")
                 continue()
             endif()
             cmake_path(ABSOLUTE_PATH source
-                BASE_DIRECTORY "${PROJECT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE absolute)
+                BASE_DIRECTORY "${source_dir}" NORMALIZE OUTPUT_VARIABLE absolute)
             cmake_path(RELATIVE_PATH absolute BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
                 OUTPUT_VARIABLE relative)
             if(NOT relative MATCHES "^src/(app|core)/.*[.]cpp$")

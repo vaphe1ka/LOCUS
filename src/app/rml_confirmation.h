@@ -1,8 +1,7 @@
 #pragma once
 #include "app/confirmation_view.h"
 #include "app/rml_modal_focus.h"
-#include "app/rml_taiko_tuning.h"
-#include <utility>
+#include "app/rml_ui_text.h"
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
 
@@ -14,8 +13,6 @@ class RmlConfirmation {
 public:
     void Attach(Rml::ElementDocument* document) {
         document_ = document;
-        tuning_.Attach(document);
-        edit_.reset();
         view_ = {};
         choice_ = ConfirmationChoice::None;
         if (auto* layer = Element("confirmation-layer"))
@@ -26,19 +23,17 @@ public:
         // A new prompt may replace an existing one without a hidden frame.
         // Notice/status updates do not invalidate a user's focus.
         return view.visible == view_.visible && (!view.visible ||
-            (view.heading == view_.heading && (view.message == view_.message || (view.taiko && view_.taiko)) &&
+            (view.heading == view_.heading && view.message == view_.message &&
              view.approveLabel == view_.approveLabel));
     }
 
     bool Sync(const ConfirmationView& view) {
         if (!document_ || view == view_) return false;
         if (!SamePrompt(view)) {
-            edit_.reset();
             if (view.visible) document_->Focus();
             SetRmlModalVisibility(Element("confirmation-layer"),view.visible);
             choice_ = ConfirmationChoice::None;
         }
-        if (view.taiko || view_.taiko) tuning_.Sync(view,view_);
         if (view.visible) {
             if (view.heading != view_.heading || !view_.visible)
                 UpdateRmlText(Element("confirmation-heading"),view.heading);
@@ -87,35 +82,9 @@ public:
             target = target->GetParentNode();
         if (!target || target->HasAttribute("disabled")) return;
         const auto action = target->GetAttribute<Rml::String>("data-confirmation","");
-        if (view_.taiko) {
-            if (action=="style") edit_=TaikoEdit{TaikoEditKind::Style};
-            if (action=="grid") edit_=TaikoEdit{TaikoEditKind::Grid};
-            if (action=="repeat" && !view_.repeatLabel.empty()) edit_=TaikoEdit{TaikoEditKind::Repeat};
-            if (action=="expand" && view_.taiko->style!=core::TaikoStyle::Classic) edit_=TaikoEdit{TaikoEditKind::Expand};
-            if (action=="reset") {
-                tuning_.ResetFields();
-                edit_=TaikoEdit{TaikoEditKind::Reset};
-            }
-        }
         const auto choice = ChooseConfirmation(view_,action=="save",action=="approve",action=="cancel");
-        if (choice==ConfirmationChoice::Approve && !CanApprove()) return;
         if (choice != ConfirmationChoice::None) choice_ = choice;
     }
-    // Keyboard accelerators share the same semantic controls as pointer
-    // clicks; an edit already produced by the DOM has priority.
-    void TaikoShortcuts(bool style, bool grid, bool repeat) {
-        if (!document_ || !Visible() || !view_.taiko || edit_) return;
-        const auto* focus = document_->GetContext()->GetFocusElement();
-        if (focus && focus->HasAttribute("data-weight-text")) return;
-        if (style) Click(Element("taiko-style"));
-        else if (grid) Click(Element("taiko-grid"));
-        else if (repeat) Click(Element("taiko-repeat"));
-    }
-    bool CanApprove() const { return tuning_.CanApprove(view_); }
-    void Change(Rml::Element* target,const std::string& value) {
-        if (auto edit=tuning_.Change(target,value,view_)) edit_=edit;
-    }
-    std::optional<TaikoEdit> TakeTaikoEdit() { return std::exchange(edit_,std::nullopt); }
     ConfirmationChoice TakeChoice() noexcept {
         const auto result = choice_;
         choice_ = ConfirmationChoice::None;
@@ -127,8 +96,6 @@ private:
     }
     Rml::ElementDocument* document_ = nullptr;
     ConfirmationView view_;
-    RmlTaikoTuning tuning_;
-    std::optional<TaikoEdit> edit_;
     ConfirmationChoice choice_ = ConfirmationChoice::None;
 };
 } // namespace locus::app

@@ -157,11 +157,11 @@ bool SongLibrary::Refresh(std::string& message,
         if (reuse) {
             indexed = *prior;
         } else {
-            std::wstring audio;
+            fs::path audio;
             std::string problem;
             std::uint64_t parsedFingerprint = 0;
             std::size_t parsedBytes = 0;
-            const bool opened = OpenChartWithAudioPath(path.wstring(),chart,audio,problem,
+            const bool opened = OpenChartWithAudioPath(path,chart,audio,problem,
                 nullptr,&parsedFingerprint,&parsedBytes);
             stats.parsedBytes += parsedBytes;
             // If a candidate changed between its streaming probe and
@@ -188,7 +188,7 @@ bool SongLibrary::Refresh(std::string& message,
             }
             contentFingerprint = parsedFingerprint;
             indexed.RefreshMetadata(chart);
-            indexed.audioFile = fs::path(audio);
+            indexed.audioFile = std::move(audio);
             ++stats.parsedCharts;
             stats.peakParsedNotes=std::max(stats.peakParsedNotes,chart.route.turns.size());
         }

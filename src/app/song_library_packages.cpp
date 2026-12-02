@@ -69,13 +69,13 @@ bool ExportSavedSongSet(const fs::path& libraryRoot,const fs::path& setFolder,
             return false;
         }
         core::LoadedChart parsed;
-        std::wstring audio;
-        if (!OpenChartWithAudioPath(file.wstring(),parsed,audio,error)) {
+        fs::path audio;
+        if (!OpenChartWithAudioPath(file,parsed,audio,error)) {
             error=file.filename().u8string()+": "+error;
             return false;
         }
         if (parsed.audioPath!=published.audioFile ||
-            !fs::equivalent(fs::path(audio),sharedAudio,ec) || ec) {
+            !fs::equivalent(audio,sharedAudio,ec) || ec) {
             error=file.filename().u8string()+": difficulty uses different audio.";
             return false;
         }

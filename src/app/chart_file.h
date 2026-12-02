@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 
 namespace locus::app {
@@ -12,9 +13,17 @@ namespace locus::app {
 // including indented JSON. Used consistently by load/save/cache checking.
 inline constexpr std::size_t kMaxChartFileBytes = 8U * 1024U * 1024U;
 
-// Open UTF-8 chart JSON from a Unicode Windows path, resolve its normalized
+// Open UTF-8 chart JSON from a native path, resolve its normalized
 // chart-relative local song path, reject symlinks/junctions that escape the
 // chart directory. Does not open the audio device or mutate the active game.
+bool OpenChartWithAudioPath(const std::filesystem::path& chartFile,
+                            core::LoadedChart& chart,
+                            std::filesystem::path& absoluteAudioPath,
+                            std::string& error,
+                            const std::uint64_t* expectedFingerprint = nullptr,
+                            std::uint64_t* actualFingerprint = nullptr,
+                            std::size_t* actualBytes = nullptr);
+
 bool OpenChartWithAudioPath(const std::wstring& chartFile,
                             core::LoadedChart& chart,
                             std::wstring& absoluteAudioPath,

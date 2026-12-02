@@ -32,30 +32,10 @@ inline ConfirmationView EditorConfirmationView(const EditorSetRequest* set,
         view.cancelLabel="Cancel import";
         return view;
     }
-    if (set && set->action == EditorSetAction::ImportTaiko) {
-        view.taiko=set->taiko;
-        view.expanded=set->tuning.expanded && set->taiko.style!=core::TaikoStyle::Classic;
-        view.heading="Taiko conversion";
-        view.approveLabel="Import";
-        switch (set->taiko.style) {
-            case core::TaikoStyle::Musical:
-                view.styleLabel="Musical";
-                view.message="Shape repeated rhythms, drum colours and audio accents into gestures.";
-                break;
-            case core::TaikoStyle::Flow:
-                view.styleLabel="Flow";
-                view.message="Spread fast streams across fingers with fewer doubles and chords.";
-                break;
-            case core::TaikoStyle::Classic:
-                view.styleLabel="Classic";
-                view.message="Use the original eight-direction grid cycle.";
-                break;
-        }
-        view.gridLabel=set->taiko.grid==core::TaikoGrid::Automatic ? "Automatic" : "Half speed";
-        if (set->taiko.style!=core::TaikoStyle::Classic)
-            view.repeatLabel=set->taiko.variation==core::TaikoVariation::Transform ?
-                "Rotate and mirror" : "Literal repeats";
-        view.cancelLabel="Cancel";
+    if (set && set->action==EditorSetAction::ImportConfirmed) {
+        view.heading="IMPORT OSU! TIMING?";
+        view.message="Create empty drafts with source audio, BPM changes, offsets and preview time.";
+        view.approveLabel="Y / IMPORT";
         return view;
     }
     view.canSave = !set || set->discardsDraft;

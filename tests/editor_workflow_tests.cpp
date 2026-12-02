@@ -102,8 +102,8 @@ public:
     }
 };
 
-fs::path pickedTaiko,exportDestination;
-app::ImportPickResult PickImport() { return {{pickedTaiko}, {}, false}; }
+fs::path pickedOsu,exportDestination;
+app::ImportPickResult PickImport() { return {{pickedOsu}, {}, false}; }
 app::MusicPickResult CancelPick() { return {{}, {}, true}; }
 app::MusicPickResult CancelSave(const std::wstring&) {
     return {{}, {}, true};
@@ -1013,17 +1013,15 @@ int main() {
                 "Replay rewind then forward seek reproduces the same result");
     scoredGame.Stop(true);
     scoredGame.ClearReplay();
-    pickedTaiko=sources/"Tuning.osu";
+    pickedOsu=sources/"Timing.osu";
     {
-        std::ofstream out(pickedTaiko);
-        out<<"osu file format v14\n[General]\nMode:1\n[Metadata]\nVersion:Tuning fixture\n"
-               "[TimingPoints]\n0,500,4,2,0,100,1,0\n[HitObjects]\n";
-        for (int i=1;i<=8;++i) out<<"0,0,"<<400*i<<",1,4\n";
+        std::ofstream out(pickedOsu);
+        out<<"osu file format v14\n[General]\nAudioFilename: timing.wav\nPreviewTime: 250\n"
+               "[TimingPoints]\n0,500,4,2,0,100,1,0\n[HitObjects]\nignored data\n";
     }
+    ok &= Check(locus::test::WriteSilentWav(sources/"timing.wav"),"timing import WAV");
     const auto countBefore=library.ChartCount();
     sets.Request(app::EditorSetAction::Import);
-    sets.EditTaiko({app::TaikoEditKind::Expand});
-    sets.EditTaiko({app::TaikoEditKind::Weight,static_cast<int>(core::TaikoWeight::Diagonals),0});
     app::FrameInput importApproval;
     importApproval.editorTest=true;
     editorNavigation.Handle(importApproval,app::ConfirmationChoice::Approve);
@@ -1036,24 +1034,21 @@ int main() {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     ok &= Check(!sets.ImportBusy() && !sets.HasPending(),"import completion retires modal");
-    bool importedSingles=false;
+    bool importedDraft=false;
     for (const auto& set:library.Songs()) for (const auto& chart:set.charts) {
         core::LoadedChart payload;
-        if (!chart.CopyPayload(payload,error) || payload.title!="Tuning fixture") continue;
-        importedSingles=payload.route.turns.size()==8 && std::none_of(payload.route.turns.begin(),
-            payload.route.turns.end(),[](const auto& turn){return core::IsDiagonal(turn.direction);});
+        if (set.title!="Timing" || !chart.CopyPayload(payload,error)) continue;
+        importedDraft=payload.route.turns.empty() && set.previewStartMs==250 &&
+            set.tempoMap.size()==1 && set.tempoMap.front().bpm==120;
     }
-    ok &= Check(library.ChartCount()==countBefore+1 && importedSingles,
-                "import controller applies edited weights to installed difficulty");
+    ok &= Check(library.ChartCount()==countBefore+1 && importedDraft,
+                "import controller installs an empty draft with the source timing");
     sets.Request(app::EditorSetAction::Import);
-    sets.EditTaiko({app::TaikoEditKind::Reset});
-    ok &= Check(sets.Pending() && sets.Pending()->taiko==core::TaikoOptions{},"reset pending import");
     app::FrameInput cancelImport;
     editorNavigation.Handle(cancelImport,app::ConfirmationChoice::Cancel);
+    ok &= Check(!sets.HasPending() && library.ChartCount()==countBefore+1,
+                "cancelling the import prompt creates no draft");
     sets.Request(app::EditorSetAction::Import);
-    ok &= Check(sets.Pending() && sets.Pending()->taiko.weights.Value(core::TaikoWeight::Diagonals)==0 &&
-                !sets.Pending()->tuning.expanded && library.ChartCount()==countBefore+1,
-                "cancelled reset keeps the previously accepted import settings");
     app::FrameInput closeImport;
     closeImport.closeRequested=true;
     editorNavigation.Handle(closeImport,app::ConfirmationChoice::None);

@@ -72,13 +72,10 @@ In Chart Editor:
 
 Default shortcuts: O attach audio, Space preview, T TEST, Ctrl+S save focused difficulty, Ctrl+Shift+S new difficulty, Ctrl+O/Ctrl+N open/new, Ctrl+C/X/V copy/cut/paste, Ctrl+Z/Y undo/redo. Arrow keys navigate the upper ruler and adjust snap; Backspace/Delete removes notes. Save/Discard/Cancel protects dirty drafts; Save All leaves any failed draft open.
 
-Song Setup's IMPORT also converts native osu!taiko maps and sets. Musical uses
-drum colours, repeated phrases and the pack's WAV/MP3/OGG Vorbis attacks. Flow favours
-finger alternation. Musical and Flow preserve full eight-direction gestures across
-recognized repeats, including diagonal positions; rotations and reflections apply
-to the whole motif. Classic retains the original direction cycle. Choose the
-pulse and whether repeating motifs may rotate or reflect, then open the
-difficulty and press TEST. See [taiko import](docs/SONG_SETS.md#import-osutaiko-difficulty).
+Song Setup imports OSU and OSZ as empty native drafts containing source audio,
+offsets, BPM changes and preview time. To generate playable charts, use
+[LOCUS-Converter](https://github.com/vaphe1ka/LOCUS-Converter) and import its
+native LOCUS Pack in Song Setup.
 
 Song Setup provides NEW, DUPLICATE, IMPORT, EXPORT, DELETE CHART, DELETE SET, RESTORE, OPEN FOLDER and background controls. Export the saved Song Set as `.locuspack` (store-only ZIP). Export reads and validates live disk files under writer locks, independently of the library's cached chart fingerprints. Save pending editor changes before exporting. Imports validate paths, CRC, bounds and shared audio identity; reimport merges persistent IDs without deleting unrelated difficulties. External chart saves install into the library rather than overwrite the source. Deletes are recoverable; chart overwrites retain backups.
 
@@ -132,9 +129,9 @@ Local [Performance V4](docs/PERFORMANCE.md) is experimental; supported completed
 
 ## Private online playtest
 
-The private [online test stand](infra/dev/README.md) connects the native Windows client to Keycloak, PostgreSQL schema v10, ASP.NET Core and isolated C++/media workers on Linux. It includes a generated playable test map, an independent queue supervisor and a loopback-configured Windows launcher (`test_online.bat`). For a fresh disposable stand, the guide now provides automatic TLS/credential generation, initial account provisioning and idempotent demo publication preparation. Follow it to sign in, download, play and receive server-verified PP. This is not a public deployment. The first Windows/WSL playtest verified sign-in, download, HD gameplay and server-scored replay submission (10.7 PP); broader manual acceptance remains pending.
+The private [online test stand](https://github.com/vaphe1ka/LOCUS-Online/blob/main/infra/dev/README.md) connects the native Windows client to Keycloak, PostgreSQL schema v10, ASP.NET Core and isolated C++/media workers on Linux. It includes a generated playable test map, an independent queue supervisor and a loopback-configured Windows launcher (`test_online.bat`). For a fresh disposable stand, the guide now provides automatic TLS/credential generation, initial account provisioning and idempotent demo publication preparation. Follow it to sign in, download, play and receive server-verified PP. This is not a public deployment. The first Windows/WSL playtest verified sign-in, download, HD gameplay and server-scored replay submission (10.7 PP); broader manual acceptance remains pending.
 
-The offline game remains usable without a server. Online attempts and scores are separate from offline history, with persistent replay upload and server-authoritative verification. Native editor publication, online score history, per-revision leaderboards, public profile views, global ranking and private operator ranking approval are implemented. Public hosting, public moderation and full ranked acceptance remain pending. See [online architecture](docs/ONLINE_ARCHITECTURE.md) and [HTTP contracts](protocol/openapi.yaml).
+The offline game remains usable without a server. Online attempts and scores are separate from offline history, with persistent replay upload and server-authoritative verification. Native editor publication, online score history, per-revision leaderboards, public profile views, global ranking and private operator ranking approval are implemented. Public hosting, public moderation and full ranked acceptance remain pending. See [online architecture](https://github.com/vaphe1ka/LOCUS-Online/blob/main/docs/ONLINE_ARCHITECTURE.md) and [HTTP contracts](https://github.com/vaphe1ka/LOCUS-Online/blob/main/protocol/openapi.yaml).
 
 ## Community chart packs with music — future hosting policy
 
@@ -183,6 +180,6 @@ Start with the [documentation index](docs/README.md).
 - [Chart format](docs/CHART_FORMAT.md)
 - [Song Set storage and recovery](docs/SONG_SETS.md)
 - [Completed Results and scoring replay storage](docs/RESULTS.md)
-- [Online architecture and preparation](docs/ONLINE_ARCHITECTURE.md)
+- [Online architecture and preparation](https://github.com/vaphe1ka/LOCUS-Online/blob/main/docs/ONLINE_ARCHITECTURE.md)
 
 The Windows CI checks compilation, chart/editor behavior and scoring without a GUI. Physical audio latency and desktop appearance still require real-device testing.

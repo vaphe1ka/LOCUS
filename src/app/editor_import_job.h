@@ -14,7 +14,6 @@ struct ImportRequest {
     std::vector<std::filesystem::path> paths;
     std::filesystem::path targetSet, targetAudio;
     std::string targetSetId;
-    core::TaikoOptions taiko;
 };
 struct ImportOutcome {
     ImportRequest request;

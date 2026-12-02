@@ -1,8 +1,8 @@
 # LOCUS — Roadmap
 
 This is the single active product roadmap. Current behavior and contracts live in
-[GDD](GDD.md), [architecture](ARCHITECTURE.md), [online architecture](ONLINE_ARCHITECTURE.md),
-[performance](PERFORMANCE.md) and [OpenAPI](../protocol/openapi.yaml).
+[GDD](GDD.md), [architecture](ARCHITECTURE.md), [online architecture](https://github.com/vaphe1ka/LOCUS-Online/blob/main/docs/ONLINE_ARCHITECTURE.md),
+[performance](PERFORMANCE.md) and [OpenAPI](https://github.com/vaphe1ka/LOCUS-Online/blob/main/protocol/openapi.yaml).
 Concrete regressions live in GitHub Issues; see [engineering status](REFACTORING_PLAN.md).
 
 ## 1. Execution rules
@@ -62,7 +62,7 @@ support it.
 ### W7 — Private playable product and publication lifecycle
 
 Depends on the existing W0–W6 implementation. Use the existing
-[Windows/WSL stand](../infra/dev/README.md), two distinct pre-provisioned
+[Windows/WSL stand](https://github.com/vaphe1ka/LOCUS-Online/blob/main/infra/dev/README.md), two distinct pre-provisioned
 accounts and a disposable chart collection. Keep public ingress closed.
 
 - [ ] **W7.1 — Reproduce the baseline and make local operation repeatable.**
@@ -185,7 +185,7 @@ Depends on W7 identity semantics; native presentation builds on W8.
   revision when permitted; replay never submits a new result; unauthorized,
   withdrawn, malformed or unsupported replay handled safely.
 - [ ] **W9.4 — Calibrate competition rules and versioned recalculation.**
-  Current eligibility matrix: [competition policy V1](ONLINE_COMPETITION_POLICY.md).
+  Current eligibility matrix: [competition policy V1](https://github.com/vaphe1ka/LOCUS-Online/blob/main/docs/ONLINE_COMPETITION_POLICY.md).
   Collect real attempts covering speed, rhythm, jacks, diagonals, stamina and
   rates. Publish eligibility matrix for every mod/rate/calibration and score
   format, excluding assisted/failed/test runs and never ranking offline runs
@@ -369,7 +369,7 @@ tasks and acceptance only when starting each milestone.
 - Calibrate Difficulty V7 and Performance V4 on matched-density patterns and
   real attempts (streams, jacks, alternating keys, diagonals, stamina).
   Reading remains a separate diagnostic. W9.4 owns competitive sign-off.
-- Play representative osu!taiko conversions and improve comfort/diversity
+- Play representative packs exported by [LOCUS-Converter](https://github.com/vaphe1ka/LOCUS-Converter) and improve mapping ergonomics
   from observed problems. Preserve every original hit and its timestamp.
 - Validate dense route rendering, feedback, HUD, waveform and metronome on
   real recordings and displays. Improve tools and visuals from player and
@@ -478,8 +478,7 @@ withdrawn server access and corrupted archives. ONLINE catalog now marks cached
 revisions on worker-side receipt/size checks, including all current siblings
 in set detail, and updates the visible page after a completed download.
 This is a presence indicator only, not integrity or authorization. Portable CI
-at b5bf24c passed the online revision contract (31/32 total; independent Taiko
-failure). The subsequent offline cancellation test initially omitted its stop
+at b5bf24c passed the online revision contract. The subsequent offline cancellation test initially omitted its stop
 flag; fixed the fixture and added real cache annotation checks. The PLAY footer
 now opens ONLINE discovery directly, preserving the original return screen
 across online attempts. Signed-out users receive an explicit sign-in notice.
@@ -494,8 +493,7 @@ library worker and reverify the selected archive; local results are scoped to
 the exact downloaded publication. Modified ratings share one extraction per
 pack. Set detail now includes the stable authoring difficulty ID, with strict
 client parsing and exact installed-publication matching tests. This changes
-that response contract; client and server must be updated together. Native direct online launch/update controls are described below. Full CI is blocked by the independent
-Taiko conversion regression; physical acceptance remains pending.
+that response contract; client and server must be updated together. Native direct online launch/update controls are described below. Physical acceptance remains pending.
 Use the private stand and Windows acceptance guides as execution procedures,
 not separate roadmaps. For each completed task record in this section (or link
 to its GitHub issue with evidence): task ID, commit, CI/test command and result,
@@ -656,11 +654,6 @@ between job cycles; `queues reconcile-ingress` is an explicit pass. Manual
 abort commands also require exclusive ownership. Stale partial object files
 are retained pending reference-aware storage lifecycle work (W11.2).
 
-Taiko regression diagnosis at 95cf5c3: portable CI measured 0/128 inferred
-metrical chords after shared motif articulation. Keep the 1..32 regression
-assertion. Re-audition shared proposals after orientation, preserve one canonical
-shape per motif and carry actual candidate histories across adjacent repetitions.
-
 W11.2 first slice: all object puts (including CLI and worker assets) share the
 root writer lease. `object inventory` reports logical bytes and filesystem
 capacity; `object reap-pending --apply` validates the complete bounded layout
@@ -668,11 +661,6 @@ and cleans up to 256 stale partial files older than one hour under an exclusive
 lock, without removing committed content. Free-space reserve and preallocation
 reject low disk capacity before streaming. Reference-aware committed-object
 GC and aggregate reservation quotas remain open.
-
-The first Taiko re-audition pass (cc2ecb7) still produced 0/128; the regression
-assertion remains unchanged. Shared recurring inferred accents now contribute
-continuous support-weighted musical evidence to the shared candidate objective,
-without adding mandatory chords or a fixed NPS threshold.
 
 W11.2 `object reference-audit`: bounded read-only filesystem/SQL inventory
 covers all historical archives/assets/thumbnails and retained raw jobs/replays.
@@ -742,12 +730,6 @@ Storage tests exercise forced low capacity, invalid reserve, allocation
 exclusion and deduplication. No per-request full-store inventory is added.
 Private object layout includes the allocation gate; server tools must match.
 
-Taiko regression candidate: Musical segmentation keeps a complete metrical
-group of exact smaller cells when their metrical accents differ, so a
-shared articulation can express a sparse recurring accent rather than
-all-or-none on each short cell. The existing 1..32/128 and repeated 8-hit
-placement assertions remain unchanged. CI must confirm the fix.
-
 W11.4 read-load fixture: existing 10k catalog is extended by 1,000 synthetic
 players and 100k synthetic verified score rows on 50 visible ranked maps.
 The actual ranking rebuild and six public/authenticated metadata read paths
@@ -757,10 +739,6 @@ CI publishes p50/p95/p99/max and target misses as a JSON artifact with
 runner CPU/memory and dataset metadata. Timings are local CI diagnostics,
 not the declared release-host sign-off; transfer, verification/queue latency,
 alerts and real-host measurements remain open.
-
-Portable core CI passed after the Taiko metrical-group change (`5ae422c`,
-run 46910198213); the prior sustained accent and motif regression assertions
-remain unchanged. Windows acceptance and playtesting remain pending.
 
 W11.4 API logging: JSON console output and one route-template request
 completion event with method, status, elapsed milliseconds, request ID and

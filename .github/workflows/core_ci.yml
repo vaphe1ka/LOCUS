@@ -5,7 +5,7 @@ on:
       - "CMakeLists.txt"
       - "cmake/**"
       - "src/**"
-      - "workers/**"
+      - "sdk/**"
       - "tests/**"
       - "benchmarks/**"
       - "examples/**"
@@ -15,7 +15,7 @@ on:
       - "CMakeLists.txt"
       - "cmake/**"
       - "src/**"
-      - "workers/**"
+      - "sdk/**"
       - "tests/**"
       - "benchmarks/**"
       - "examples/**"
@@ -45,5 +45,7 @@ jobs:
         run: cmake --build build/core --parallel 2
       - name: Test
         run: ctest --test-dir build/core --output-on-failure --no-tests=error
+      - name: Verify Windows candidate manifest contract
+        run: python3 tests/release_candidate.py
       - name: Profile editor model
         run: ./build/core/locus_editor_bench

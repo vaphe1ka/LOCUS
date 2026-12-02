@@ -11,7 +11,6 @@
 #include "app/song_library.h"
 #include "app/song_set_storage.h"
 #include "core/chart_editor.h"
-#include "core/osu_taiko.h"
 
 #include <algorithm>
 #include <chrono>
@@ -716,7 +715,6 @@ void EditorSetController::Confirm(bool approve, bool cancel) {
         return;
     }
     if (!approve) return;
-    if (pending_->action==EditorSetAction::ImportTaiko) lastTaiko_=pending_->taiko;
     EditorSetRequest saved = std::move(*pending_);
     pending_.reset();
     if (!saved.difficultyId.empty()) {
@@ -730,11 +728,6 @@ void EditorSetController::Confirm(bool approve, bool cancel) {
         saved.chart=set.charts[static_cast<std::size_t>(chart)].file;
     }
     Execute(saved);
-}
-
-void EditorSetController::EditTaiko(TaikoEdit edit) {
-    if (!ImportBusy() && pending_ && pending_->action==EditorSetAction::ImportTaiko)
-        pending_->tuning.Apply(pending_->taiko,edit);
 }
 
 bool EditorSetController::Execute(const EditorSetRequest& request) {
@@ -865,18 +858,16 @@ bool EditorSetController::Execute(const EditorSetRequest& request) {
             }
             EditorSetRequest next=request;
             next.importPaths=picked.paths;
-            next.taiko=lastTaiko_;
-            next.action=EditorSetAction::ImportTaiko;
+            next.action=EditorSetAction::ImportConfirmed;
             if (std::any_of(picked.paths.begin(),picked.paths.end(),IsOsuImport)) {
                 pending_=std::move(next);
                 return true;
             }
             return Execute(next);
         }
-        case EditorSetAction::ImportTaiko: {
+        case EditorSetAction::ImportConfirmed: {
             ImportRequest input;
             input.paths=request.importPaths;
-            input.taiko=request.taiko;
             if (song) {
                 input.targetSet=folder;
                 input.targetSetId=song->id;

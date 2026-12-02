@@ -49,8 +49,8 @@ bool detail::MaterializeIndexedChart(const LibraryChart& indexed,
         return false;
     }
     core::LoadedChart candidate;
-    std::wstring resolvedAudio;
-    if (!OpenChartWithAudioPath(indexed.file.wstring(),candidate,resolvedAudio,error,
+    std::filesystem::path resolvedAudio;
+    if (!OpenChartWithAudioPath(indexed.file,candidate,resolvedAudio,error,
                                 &indexed.indexedContentFingerprint)) return false;
     const auto stale = [&]() {
         error = "Song Set or difficulty changed on disk; refresh the library.";
@@ -67,7 +67,7 @@ bool detail::MaterializeIndexedChart(const LibraryChart& indexed,
         candidate.difficultyId != indexed.metadata.difficultyId ||
         candidate.title != indexed.metadata.title ||
         candidate.route.turns.size() != indexed.metadata.noteCount ||
-        !sameFile(fs::path(resolvedAudio),indexed.audioFile) ||
+        !sameFile(resolvedAudio,indexed.audioFile) ||
         !sameFile(indexed.file.parent_path()/fs::u8path(manifest.audioFile),indexed.audioFile))
         return stale();
     if (!ApplySongTiming(candidate,manifest.tempoMap,error)) return false;

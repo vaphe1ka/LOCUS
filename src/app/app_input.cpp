@@ -112,7 +112,7 @@ FrameInput PollFrameInput(bool debugScreens, const AppState& state,
                           bool editorConfirmationOpen) {
     // All confirmation commands and text belong to the isolated RmlUi
     // context. In particular, never drain the editor's character queue
-    // while a Taiko numeric field is being edited.
+    // while a native modal owns keyboard focus.
     if (state.quitConfirmation || state.levelExitConfirmation) {
         ConsumeNativeCloseRequest();
         return {};

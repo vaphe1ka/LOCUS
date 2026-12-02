@@ -1,5 +1,4 @@
 #include "app/editor_import_job.h"
-#include "app/osu_set_import.h"
 #include <algorithm>
 #include <chrono>
 #include <exception>
@@ -76,31 +75,12 @@ ImportOutcome EditorImportJob::Run(std::unique_ptr<SongLibrary> index,ImportRequ
             });
             if (found==songs.end()) { result.error="The selected Song Set changed before import."; return result; }
         }
-        std::optional<core::TaikoAudio> packAudio;
         std::vector<fs::path> native;
         for (const auto& source:input.paths) {
             if (stopped()) break;
             if (!IsOsuImport(source)) { native.push_back(source); continue; }
-            LibraryImportResult item;
-            item.source=source;
-            item.package=Extension(source)==L".osz" || !hadSet;
-            if (item.package) {
-                item.indexed=library.ImportOsuSet(source,input.taiko,item.installed,item.error,&progress->cancel);
-            } else {
-                core::TaikoBeatmap map;
-                core::LoadedChart chart;
-                if (ReadOsuTaikoFile(source,map,item.error)) {
-                    if (!packAudio) {
-                        packAudio.emplace();
-                        if (input.taiko.UsesAudio())
-                            *packAudio=AnalyzeInstalledTaikoAudio(input.targetAudio,kTaikoFullTrackMs,&progress->cancel);
-                    }
-                    if (!stopped() && core::ConvertOsuTaiko(map,input.taiko,chart,item.error,*packAudio,&progress->cancel) && !stopped())
-                        item.indexed=library.CreateDifficulty(input.targetAudio,chart,item.installed,item.error,input.targetSet);
-                }
-            }
-            if (stopped() && !item.indexed && item.error.empty()) item.error="Import cancelled.";
-            result.batch.files.push_back(std::move(item));
+            auto batch=library.ImportOsuTiming(source,&progress->cancel);
+            for (auto& item:batch.files) result.batch.files.push_back(std::move(item));
             ++progress->completed;
         }
         if (!native.empty() && !stopped()) {

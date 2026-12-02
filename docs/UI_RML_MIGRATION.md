@@ -72,7 +72,7 @@ uncommitted native chart/metadata field. The production coordinator is
 exercised by the on-disk editor workflow test.
 Global and editor confirmations are drawn and receive all input in the
 isolated native context. The editor character queue is never consumed by
-canvas input while a Taiko tuning prompt is open.
+canvas input while a confirmation prompt is open.
 Raylib retains gameplay, Listen and measured editor/skin canvases.
 The editor renderer requires measured native regions and prepared comparison
 frames; it no longer compiles routes or draws fallback toolbars, forms or
@@ -124,8 +124,7 @@ new difficulties request title focus, and quit guards check uncommitted DOM
 values. SET selection stores stable difficulty IDs; virtualization owns scroll.
 SET tempo rows borrow the authoritative tempo map, retain focused text, and
 restore rejected values on blur. Status text uses native clipping and error
-styling. Taiko tuning uses semantic weight edits, per-weight slider ranges and
-numeric input up to ten. The HT/DT rows expose Daycore/Nightcore respectively.
+styling.
 
 ## Library browsing and modifiers
 

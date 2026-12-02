@@ -1,6 +1,4 @@
 #pragma once
-#include "app/taiko_tuning.h"
-#include <optional>
 #include <string>
 
 namespace locus::app {
@@ -9,17 +7,14 @@ enum class ConfirmationChoice { None, Save, Approve, Cancel };
 struct ConfirmationView {
     bool visible = false;
     bool canSave = false;
-    std::string heading, message, notice, styleLabel, gridLabel, repeatLabel;
+    std::string heading, message, notice;
     std::string approveLabel = "Y / CONFIRM";
     std::string saveLabel = "S / SAVE", cancelLabel = "N / CANCEL";
-    std::optional<core::TaikoOptions> taiko;
-    bool expanded=false;
     bool canApprove=true;
     bool canCancel=true;
     bool operator==(const ConfirmationView& other) const noexcept {
-        return canCancel==other.canCancel && canApprove==other.canApprove && taiko==other.taiko && expanded==other.expanded && visible == other.visible && canSave == other.canSave &&
+        return canCancel==other.canCancel && canApprove==other.canApprove && visible == other.visible && canSave == other.canSave &&
             heading == other.heading && message == other.message && notice == other.notice &&
-            styleLabel==other.styleLabel && gridLabel==other.gridLabel && repeatLabel==other.repeatLabel &&
             approveLabel == other.approveLabel && saveLabel == other.saveLabel && cancelLabel == other.cancelLabel;
     }
 };

@@ -46,7 +46,7 @@ inline double RatingCoordinationImpulse(unsigned mask,unsigned previous,double d
 }
 
 // Conversion uses its own established pattern-selection cost scale.
-// Rating calibration must not silently retune the Taiko generator.
+// Rating calibration must not silently retune the Pattern generator.
 inline double SameFingerImpulse(double gap) noexcept {
     return 0.65*std::pow(0.125/(gap+0.025),1.2);
 }

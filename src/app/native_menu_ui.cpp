@@ -217,7 +217,6 @@ bool NativeMenuUi::Initialize() {
     editorDocument_->AddEventListener("blur",this,true);
     skinDocument_->AddEventListener("focus",this,true);
     skinDocument_->AddEventListener("blur",this,true);
-    confirmationDocument_->AddEventListener("change",this);
     playPresenter_.Attach(document_);
     onlinePresenter_.Attach(onlineDocument_);
     settingsPresenter_.Attach(settingsDocument_);
@@ -235,7 +234,6 @@ void NativeMenuUi::Shutdown() {
     if (confirmationContext_) {
         if (confirmationDocument_) {
             confirmationDocument_->RemoveEventListener("click",this);
-            confirmationDocument_->RemoveEventListener("change",this);
         }
         confirmationContext_->UnloadAllDocuments();
         Rml::RemoveContext("locus-confirmation");
@@ -418,7 +416,6 @@ void NativeMenuUi::ProcessEvent(Rml::Event& event) {
     if (!target) return;
     if (ShowingConfirmation()) {
         if (event.GetType()=="click") confirmation_.Click(target);
-        if (event.GetType()=="change") confirmation_.Change(target,event.GetParameter<Rml::String>("value",""));
         return;
     }
     if (visiblePage_ == Page::Home) {
@@ -1164,42 +1161,15 @@ ConfirmationChoice NativeMenuUi::UpdateConfirmation(const ConfirmationView& view
     if (wheel != 0) confirmationContext_->ProcessMouseWheel(-wheel,mods);
     auto* panel = confirmation_.Panel();
     auto* focus = confirmationContext_->GetFocusElement();
-    if (IsKeyPressed(KEY_TAB)) {
-        if (MoveRmlModalFocus(panel,focus,IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT)) && view.taiko)
-            confirmationContext_->GetFocusElement()->ScrollIntoView({Rml::ScrollAlignment::Nearest});
-    } else if (IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER))
+    if (IsKeyPressed(KEY_TAB))
+        MoveRmlModalFocus(panel,focus,IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT));
+    else if (IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER))
         ActivateRmlModalButton(panel,focus);
-    focus = confirmationContext_->GetFocusElement();
-    const bool numberFocused=focus && focus->HasAttribute("data-weight-text");
-    if (numberFocused) {
-        for (const auto key:{KEY_LEFT,KEY_RIGHT,KEY_HOME,KEY_END,KEY_BACKSPACE,KEY_DELETE,KEY_A,KEY_C,KEY_V,KEY_X}) {
-            if (!IsKeyPressed(key) && !IsKeyPressedRepeat(key)) continue;
-            const auto code=ToRmlKey(key);
-            confirmationContext_->ProcessKeyDown(code,mods);
-            confirmationContext_->ProcessKeyUp(code,mods);
-        }
-        int cp=0;
-        while ((cp=GetCharPressed())!=0)
-            if ((cp>='0' && cp<='9') || cp=='.' || cp==',' || cp=='e' || cp=='E' || cp=='-' || cp=='+')
-                confirmationContext_->ProcessTextInput(Rml::String(1,static_cast<char>(cp)));
-    } else if (focus && focus->HasAttribute("data-weight")) {
-        for (const auto key:{KEY_LEFT,KEY_RIGHT}) {
-            if (!IsKeyPressed(key) && !IsKeyPressedRepeat(key)) continue;
-            const auto code=key==KEY_LEFT ? Rml::Input::KI_LEFT : Rml::Input::KI_RIGHT;
-            confirmationContext_->ProcessKeyDown(code,mods);
-            confirmationContext_->ProcessKeyUp(code,mods);
-        }
-    }
-    const bool accelerators = !numberFocused &&
-        !(mods & (Rml::Input::KM_CTRL | Rml::Input::KM_ALT));
+    const bool accelerators=!(mods & (Rml::Input::KM_CTRL | Rml::Input::KM_ALT));
     const auto keyboard = ChooseConfirmation(view,accelerators && IsKeyPressed(KEY_S),
         accelerators && IsKeyPressed(KEY_Y),(accelerators && IsKeyPressed(KEY_N))||IsKeyPressed(KEY_ESCAPE));
     const auto pointer = confirmation_.TakeChoice();
-    if (accelerators && keyboard==ConfirmationChoice::None && pointer==ConfirmationChoice::None)
-        confirmation_.TaikoShortcuts(IsKeyPressed(KEY_S),IsKeyPressed(KEY_G),IsKeyPressed(KEY_R));
     confirmationContext_->Update();
-    if (keyboard==ConfirmationChoice::Approve && !confirmation_.CanApprove())
-        return ConfirmationChoice::None;
     return keyboard != ConfirmationChoice::None ? keyboard : pointer;
 }
 
