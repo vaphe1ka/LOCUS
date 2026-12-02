@@ -15,7 +15,8 @@ namespace locus::app {
 
 enum class SkinCommand {
     None, Load, Save, SaveAs, Reset, ActivateProfile, StoreProfile, RefreshProfiles,
-    DeleteProfile, RestoreProfile, OpenProfilesFolder, LoadHitSound, ClearHitSound, PreviewHitSound
+    DeleteProfile, RestoreProfile, OpenProfilesFolder, LoadHitSound, ClearHitSound, PreviewHitSound,
+    LoadMissSound, ClearMissSound, PreviewMissSound
 };
 struct SkinProfileItem {
     std::filesystem::path path;

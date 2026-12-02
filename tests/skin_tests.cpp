@@ -35,11 +35,16 @@ int main() {
     std::string audioError;
     audioSkin.hitSound=HitSoundAsset::Create(HitSoundFormat::Wav,wav,audioError);
     check(static_cast<bool>(audioSkin.hitSound),"decode PCM without audio device");
+    audioSkin.missSound=audioSkin.hitSound;
     audioSkin.backgroundDim=37.0f;
     Skin decodedAudio;
     check(ParseSkin(SerializeSkin(audioSkin),decodedAudio,audioError) &&
           decodedAudio.hitSound && decodedAudio.hitSound->Bytes()==wav,
           "self-contained hitsound round trip");
+    check(decodedAudio.missSound && decodedAudio.missSound->Bytes()==wav,"independent miss sound round trip");
+    auto invalidMiss=nlohmann::json::parse(SerializeSkin(audioSkin));
+    invalidMiss["audio"]["missSoundHex"]="invalid";
+    check(!ParseSkin(invalidMiss.dump(),decodedAudio,audioError) && decodedAudio.missSound,"invalid miss sound leaves profile intact");
     check(decodedAudio.backgroundDim==37.0f && decodedAudio.BackgroundVeil()==94,
           "background dim round trip");
     auto invalidDim=nlohmann::json::parse(SerializeSkin(audioSkin));
@@ -49,7 +54,7 @@ int main() {
     auto legacyDim=nlohmann::json::parse(SerializeSkin(audioSkin));
     legacyDim["version"]=2; legacyDim.erase("backgroundDim");
     check(ParseSkin(legacyDim.dump(),decodedAudio,audioError) && decodedAudio.backgroundDim==65.0f &&
-          decodedAudio.hitSound,"v2 loads with default dim");
+          decodedAudio.hitSound && !decodedAudio.missSound,"v2 loads with default dim and no miss sound");
     check(!DecodeHitSound("0z",wav) &&
           !HitSoundAsset::Create(HitSoundFormat::Wav,"RIFF",audioError),"reject malformed audio");
     // A 5-second PCM sample exceeds the previous 2-second policy.

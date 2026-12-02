@@ -208,7 +208,9 @@ bool TestNativeSkinTextEditing() {
                     }
                     if (ui.page==4) {
                         auto* status=document->GetElementById("skin-hitsound-status");
-                        ok &= Check(status && status->GetInnerRML()=="NO HITSOUND",
+                        ok &= Check(status && status->GetInnerRML()=="HIT SOUND / NONE" &&
+                                    document->GetElementById("skin-misssound-status") &&
+                                    document->GetElementById("skin-misssound-status")->GetInnerRML()=="MISS SOUND / NONE",
                                     "audio status survives page rebuild");
                     }
                     if (ui.page==2) {

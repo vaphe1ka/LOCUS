@@ -12,10 +12,11 @@ public:
     HitSoundPlayer(const HitSoundPlayer&)=delete;
     HitSoundPlayer& operator=(const HitSoundPlayer&)=delete;
     ~HitSoundPlayer() { Clear(); }
-    bool Configure(const Skin& skin) {
-        if (source_==skin.hitSound) return !source_ || IsSoundValid(sound_);
+    bool Configure(const Skin& skin,bool miss=false) {
+        const auto& asset=miss?skin.missSound:skin.hitSound;
+        if (source_==asset) return !source_ || IsSoundValid(sound_);
         Clear();
-        source_=skin.hitSound;
+        source_=asset;
         if (!source_) return true;
         if (!IsAudioDeviceReady()) return false;
         auto wave=source_->Decode();

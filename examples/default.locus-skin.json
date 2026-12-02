@@ -93,7 +93,9 @@
   },
   "audio": {
     "hitSoundFormat": "",
-    "hitSoundHex": ""
+    "hitSoundHex": "",
+    "missSoundFormat": "",
+    "missSoundHex": ""
   },
   "backgroundDim": 65
 }

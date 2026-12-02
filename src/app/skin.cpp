@@ -140,7 +140,9 @@ std::string SerializeSkin(const Skin& skin) {
         }},
         {"hud", {{"visible", skin.showHud}, {"hitErrorBar", skin.showHitErrorBar}, {"hitErrorLength", skin.hitErrorLength}}},
         {"audio", {{"hitSoundFormat",skin.hitSound ? HitSoundExtension(skin.hitSound->Format()) : ""},
-                   {"hitSoundHex",skin.hitSound ? EncodeHitSound(skin.hitSound->Bytes()) : std::string{}}}},
+                   {"hitSoundHex",skin.hitSound ? EncodeHitSound(skin.hitSound->Bytes()) : std::string{}},
+                   {"missSoundFormat",skin.missSound ? HitSoundExtension(skin.missSound->Format()) : ""},
+                   {"missSoundHex",skin.missSound ? EncodeHitSound(skin.missSound->Bytes()) : std::string{}}}},
         {"colors", std::move(colors)}
     };
     return object.dump(2) + "\n";
@@ -201,6 +203,19 @@ bool ParseSkin(std::string_view text, Skin& result, std::string& error) {
                     }
                     parsed.hitSound=HitSoundAsset::Create(format,std::move(bytes),error);
                     if (!parsed.hitSound) return false;
+                }
+            }
+            if (version==3 && audio.contains("missSoundHex")) {
+                const auto& encoded=audio.at("missSoundHex").get_ref<const std::string&>();
+                if (!encoded.empty()) {
+                    HitSoundFormat format;
+                    std::string bytes;
+                    if (!ParseHitSoundFormat(audio.value("missSoundFormat",std::string{}),format) ||
+                        !DecodeHitSound(encoded,bytes)) {
+                        error="Invalid embedded miss sound."; return false;
+                    }
+                    parsed.missSound=HitSoundAsset::Create(format,std::move(bytes),error);
+                    if (!parsed.missSound) return false;
                 }
             }
         }

@@ -13,7 +13,7 @@ namespace locus::app {
 // Resource budgets, not a duration restriction. Encoded assets are retained
 // in their original format. The decoded audio is only needed by the player.
 inline constexpr std::size_t kMaxHitSoundBytes=32U*1024U*1024U;
-inline constexpr std::size_t kMaxSkinJsonBytes=2*kMaxHitSoundBytes+65536U;
+inline constexpr std::size_t kMaxSkinJsonBytes=4*kMaxHitSoundBytes+65536U;
 inline constexpr std::uint64_t kMaxHitSoundPcmBytes=256ULL*1024*1024;
 
 enum class HitSoundFormat { Wav, Mp3, Ogg };

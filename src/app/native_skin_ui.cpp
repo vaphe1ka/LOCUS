@@ -101,6 +101,11 @@ void NativeSkinUi::RebuildControls() {
             "<button data-action='hitsound-load'><span class='button-label'>LOAD AUDIO</span></button>"
             "<button data-action='hitsound-preview'><span class='button-label'>PREVIEW</span></button>"
             "<button data-action='hitsound-clear'><span class='button-label'>REMOVE</span></button></div>"
+            "<div id='skin-misssound-status' class='skin-channel-heading'></div>"
+            "<div class='skin-profile-actions'>"
+            "<button data-action='misssound-load'><span class='button-label'>LOAD AUDIO</span></button>"
+            "<button data-action='misssound-preview'><span class='button-label'>PREVIEW</span></button>"
+            "<button data-action='misssound-clear'><span class='button-label'>REMOVE</span></button></div>"
             "<div class='skin-channel-heading'>VOLUME: SETTINGS / AUDIO</div>";
     } else if (ui_->page == 2) {
         html << "<div class='skin-swatches'>";
@@ -139,6 +144,7 @@ void NativeSkinUi::RebuildControls() {
     if (auto* list = document_->GetElementById("skin-controls"))
         list->SetInnerRML(html.str());
     cache_.erase("skin-hitsound-status");
+    cache_.erase("skin-misssound-status");
     sliderRatios_.fill(-1.0f);
     swatchColors_.fill("");
 }
@@ -166,7 +172,8 @@ void NativeSkinUi::Sync() {
     if (auto* nameRow = document_->GetElementById("skin-name-row"))
         nameRow->SetProperty("display",ui_->page==3 ? "flex" : "none");
     syncInput("skin-name", skin_->name);
-    SetText("skin-hitsound-status",skin_->hitSound ? "CUSTOM HITSOUND LOADED" : "NO HITSOUND");
+    SetText("skin-hitsound-status",skin_->hitSound ? "HIT SOUND / LOADED" : "HIT SOUND / NONE");
+    SetText("skin-misssound-status",skin_->missSound ? "MISS SOUND / LOADED" : "MISS SOUND / NONE");
     SetText("skin-dirty", ui_->dirty ? "UNSAVED" : "");
     SetText("skin-notice", ui_->notice);
     const auto& preview=ui_->preview;
@@ -504,6 +511,9 @@ void NativeSkinUi::ProcessEvent(Rml::Event& event) {
     else if (action == "hitsound-load") events_->skinCommand=SkinCommand::LoadHitSound;
     else if (action == "hitsound-preview") events_->skinCommand=SkinCommand::PreviewHitSound;
     else if (action == "hitsound-clear") events_->skinCommand=SkinCommand::ClearHitSound;
+    else if (action == "misssound-load") events_->skinCommand=SkinCommand::LoadMissSound;
+    else if (action == "misssound-preview") events_->skinCommand=SkinCommand::PreviewMissSound;
+    else if (action == "misssound-clear") events_->skinCommand=SkinCommand::ClearMissSound;
     else if (action == "save") events_->skinCommand = SkinCommand::Save;
     else if (action == "saveas") events_->skinCommand = SkinCommand::SaveAs;
     else if (action == "reset") events_->skinCommand = SkinCommand::Reset;

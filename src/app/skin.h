@@ -36,7 +36,7 @@ struct Skin {
     float hitFlashScale = 1.0f;
     bool showHud = true;
     float hitErrorLength = 144.0f; // logical HUD pixels
-    std::shared_ptr<const HitSoundAsset> hitSound; // validated immutable encoded asset
+    std::shared_ptr<const HitSoundAsset> hitSound,missSound; // independent immutable samples
     bool showHitErrorBar = false; // optional, bottom-center timing feedback
 
     Color background{21, 23, 33, 255};

@@ -325,7 +325,9 @@ void SkinProfileActions::Apply(SkinCommand command) {
             ui_.noticeError = false;
             break;
         }
-        case SkinCommand::LoadHitSound: {
+        case SkinCommand::LoadHitSound:
+        case SkinCommand::LoadMissSound: {
+            auto& target=command==SkinCommand::LoadMissSound?draft_.missSound:draft_.hitSound;
             if (!pickers_.chooseHitSound) break;
             const auto picked=pickers_.chooseHitSound();
             if (picked.path.empty()) {
@@ -354,17 +356,21 @@ void SkinProfileActions::Apply(SkinCommand command) {
             if (!asset) {
                 ui_.notice=error; ui_.noticeError=true; break;
             }
-            draft_.hitSound=std::move(asset);
+            target=std::move(asset);
             ui_.dirty=true;
             ui_.notice="HITSOUND IMPORTED / SAVE TO APPLY"; ui_.noticeError=false;
             break;
         }
         case SkinCommand::ClearHitSound:
-            ui_.dirty |= static_cast<bool>(draft_.hitSound);
-            draft_.hitSound.reset();
+        case SkinCommand::ClearMissSound: {
+            auto& target=command==SkinCommand::ClearMissSound?draft_.missSound:draft_.hitSound;
+            ui_.dirty |= static_cast<bool>(target);
+            target.reset();
             ui_.notice="HITSOUND REMOVED / SAVE TO APPLY"; ui_.noticeError=false;
             break;
+        }
         case SkinCommand::PreviewHitSound:
+        case SkinCommand::PreviewMissSound:
         case SkinCommand::None: break;
     }
 }

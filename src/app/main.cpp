@@ -322,10 +322,10 @@ int main(int argc, char** argv) try {
     std::cerr << "LOCUS_STARTUP audio\n";
     if (!audioDevice.Initialize())
         std::cerr << "AUDIO_DEVICE_UNAVAILABLE\n";
-    locus::app::HitSoundPlayer hitSounds, previewHitSounds;
+    locus::app::HitSoundPlayer hitSounds,missSounds,previewHitSounds,previewMissSounds;
     locus::app::EditorMetronomeSound editorMetronome;
     editorMetronome.Initialize();
-    if (!hitSounds.Configure(activeSkin))
+    if (!(hitSounds.Configure(activeSkin) & missSounds.Configure(activeSkin,true)))
         std::cerr << "HITSOUND_LOAD_FAILED\n";
     transport.Initialize(demo); // Borrows AudioDevice; failure does not close it.
     locus::app::SettingsRuntime settingsRuntime{
@@ -482,8 +482,8 @@ int main(int argc, char** argv) try {
             skinPreview.ReleaseOutput(outputNow);
             localSong.ReleaseOutput(outputNow);
             transport.ReleaseOutput(outputNow);
-            previewHitSounds.Clear();
-            hitSounds.Clear();
+            previewHitSounds.Clear(); previewMissSounds.Clear();
+            hitSounds.Clear(); missSounds.Clear();
             editorMetronome.Clear();
             std::cerr<<"AUDIO_OUTPUT_DEVICE_CLOSE_BEGIN\n";
             audioDevice.Shutdown();
@@ -497,7 +497,7 @@ int main(int argc, char** argv) try {
                 const bool menuReady=menuMusic.RestoreOutput(restoredAt);
                 const bool skinReady=skinPreview.RestoreOutput(restoredAt);
                 editorMetronome.Initialize();
-                if (!hitSounds.Configure(activeSkin)) std::cerr<<"HITSOUND_REOPEN_FAILED\n";
+                if (!(hitSounds.Configure(activeSkin) & missSounds.Configure(activeSkin,true))) std::cerr<<"HITSOUND_REOPEN_FAILED\n";
                 restored=localReady && demoReady && menuReady && skinReady;
             }
             audioRecoveryFailed=!restored;
@@ -776,19 +776,26 @@ int main(int argc, char** argv) try {
         settingsRuntime.Apply(menuEvents);
         if (state.screen == Screen::Skin) {
             skinProfiles.Apply(menuEvents.skinCommand);
-            if (menuEvents.skinCommand==locus::app::SkinCommand::PreviewHitSound) {
-                if (draftSkin.hitSound && previewHitSounds.Configure(draftSkin)) {
-                    previewHitSounds.Play(settings.hitSoundVolume);
-                    skinUi.notice="HITSOUND PREVIEW"; skinUi.noticeError=false;
+            using locus::app::SkinCommand;
+            const auto soundCommand=menuEvents.skinCommand;
+            if (soundCommand==SkinCommand::PreviewHitSound || soundCommand==SkinCommand::PreviewMissSound) {
+                const bool miss=soundCommand==SkinCommand::PreviewMissSound;
+                auto& player=miss?previewMissSounds:previewHitSounds;
+                if ((miss?draftSkin.missSound:draftSkin.hitSound) && player.Configure(draftSkin,miss)) {
+                    player.Play(settings.hitSoundVolume);
+                    skinUi.notice=miss?"MISS SOUND PREVIEW":"HIT SOUND PREVIEW";
+                    skinUi.noticeError=false;
                 } else {
-                    skinUi.notice="NO PLAYABLE HITSOUND"; skinUi.noticeError=true;
+                    skinUi.notice="NO PLAYABLE SOUND"; skinUi.noticeError=true;
                 }
             }
-            if (menuEvents.skinCommand==locus::app::SkinCommand::ClearHitSound)
-                previewHitSounds.Clear();
+            if (soundCommand!=SkinCommand::None) {
+                previewHitSounds.Configure(draftSkin);
+                previewMissSounds.Configure(draftSkin,true);
+            }
             // Applied resources are prepared in menus, not on the first hit.
             if (menuEvents.skinCommand!=locus::app::SkinCommand::None &&
-                !hitSounds.Configure(activeSkin)) {
+                !(hitSounds.Configure(activeSkin) & missSounds.Configure(activeSkin,true))) {
                 skinUi.notice="HITSOUND AUDIO UNAVAILABLE";
                 skinUi.noticeError=true;
             }
@@ -1069,8 +1076,8 @@ int main(int argc, char** argv) try {
         }
         if (state.screen != previousScreen) {
             if (previousScreen==Screen::Editor) { editorMetronome.Stop(); editorSession.ResetMetronome(); }
-            if (previousScreen==Screen::Skin) previewHitSounds.Clear();
-            if (previousScreen==Screen::Play) hitSounds.Stop();
+            if (previousScreen==Screen::Skin) {previewHitSounds.Clear();previewMissSounds.Clear();}
+            if (previousScreen==Screen::Play) {hitSounds.Stop();missSounds.Stop();}
             if (state.screen == Screen::Play) {
                 if (!replaySource&&!onlineRun.IsSpectator()) gameSession.ClearReplay();
                 libraryUi.replayNotice.clear();
@@ -1205,7 +1212,7 @@ int main(int argc, char** argv) try {
             }
             if (!audioRecoveryFailed && playActions.HandleControls(input, now)) {
                 presentation.OnSeek();
-                hitSounds.Stop();
+                hitSounds.Stop(); missSounds.Stop();
             }
         }
         if (state.screen == Screen::Listen)
@@ -1219,9 +1226,12 @@ int main(int argc, char** argv) try {
         }
         if (state.screen == Screen::Play) {
             const bool alreadyCompleted = sessionCompleted;
-            if (input.pausePressed || input.restartPressed) hitSounds.Stop();
+            if (input.pausePressed || input.restartPressed) {hitSounds.Stop();missSounds.Stop();}
             const bool hadInputLoss=gameSession.InputIntegrityLost();
+            const int missesBefore=judge.Counts().miss;
             playActions.Update(input, now);
+            const int newMisses=std::clamp(judge.Counts().miss-missesBefore,0,16);
+            for (int i=0;i<newMisses;++i) missSounds.Play(settings.hitSoundVolume);
             if (!hadInputLoss && gameSession.InputIntegrityLost()) {
                 presentation.ShowAdjustment("INPUT OR AUDIO INTERRUPTED / RESULT WILL NOT BE SAVED",now);
                 std::cerr<<"PLAY_INPUT_OVERFLOW\n";
@@ -1454,8 +1464,8 @@ int main(int argc, char** argv) try {
     homeBrand.Unload();
     localSong.Shutdown();
     transport.Shutdown();
-    previewHitSounds.Clear();
-    hitSounds.Clear();
+    previewHitSounds.Clear(); previewMissSounds.Clear();
+    hitSounds.Clear(); missSounds.Clear();
     editorMetronome.Clear();
     audioDevice.Shutdown();
     if (uiFont.owned) {

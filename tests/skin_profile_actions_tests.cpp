@@ -283,6 +283,8 @@ int main() {
                 "valid import fixture");
     { std::ofstream out(soundFile,std::ios::binary); out.write(wav.data(),wav.size()); }
     SkinProfileActions soundActions{active,draft,ui,activeFile,{GoodLoad,Export,PickSound}};
+    soundActions.Apply(SkinCommand::LoadMissSound);
+    ok &= Check(draft.missSound && !draft.hitSound && !active.missSound,"miss import is independent and draft-only");
     soundActions.Apply(SkinCommand::LoadHitSound);
     ok &= Check(ui.dirty && draft.hitSound && !active.hitSound,
                 "hitsound import affects only draft");
@@ -291,7 +293,8 @@ int main() {
     soundActions.Apply(SkinCommand::SaveAs);
     Skin portable;
     ok &= Check(!ui.dirty && LoadSkin(exportFile,portable,error,false) &&
-                portable.hitSound && portable.hitSound->Bytes()==wav,
+                portable.hitSound && portable.hitSound->Bytes()==wav &&
+                 portable.missSound && portable.missSound->Bytes()==wav,
                 "exported profile retains sound after source deletion");
     soundActions.Apply(SkinCommand::LoadHitSound);
     ok &= Check(ui.noticeError && draft.hitSound && draft.hitSound->Bytes()==wav,
@@ -300,7 +303,10 @@ int main() {
     ok &= Check(ui.dirty && !draft.hitSound && active.hitSound,
                 "remove is a draft-only change until Save");
     soundActions.Apply(SkinCommand::Save);
-    ok &= Check(!active.hitSound && !ui.dirty,"save applies sound removal");
+    ok &= Check(!active.hitSound && active.missSound && !ui.dirty,"hit removal preserves miss sound");
+    soundActions.Apply(SkinCommand::ClearMissSound);
+    soundActions.Apply(SkinCommand::Save);
+    ok &= Check(!active.missSound && !ui.dirty,"miss sound can be removed separately");
     fs::remove_all(root, ec);
     if (!ok) return 1;
     std::cout << "SKIN_PROFILE_PASS cancel=1 load=1 saveas=1 reset=1 invalid=1\n";
