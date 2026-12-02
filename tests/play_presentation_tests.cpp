@@ -124,6 +124,77 @@ int main() {
                 Near(again.cameraAnchor.x, player(1.0).x),
                 "leaving and reentering PLAY cannot carry camera state");
 
-    if (ok) std::cout << "PLAY_PRESENTATION_PASS camera=1 outro=1 modal=1 retry=1\n";
+    // A long inter-note gap leaves and re-enters on one straight run.
+    {
+        core::Chart breaks;
+        breaks.bpm = 120.0;
+        breaks.lengthBeats = 64;
+        breaks.turns = {{4,core::Heading::Right},{28,core::Heading::Up},
+                        {30,core::Heading::Left}};
+        core::TurnJudge breakJudge(breaks);
+        app::PlayPresentation p;
+        app::Skin breakSkin;
+        const auto v = [&](double seconds, bool paused = false) {
+            return app::GameplayView{breaks,breakJudge,flash,title,seconds,0.0,
+                paused,false,false,1.0,"PLAYING",true,settings,breakSkin};
+        };
+        p.EnterPlay();
+        auto departure = p.Prepare(v(3.0),true,false,3.0);
+        const auto start = departure.timedRoute->PositionAt(2.0);
+        const auto center = departure.timedRoute->PositionAt(12.0);
+        ok &= Check(Near(departure.cameraAnchor.x,start.x) &&
+                    departure.routePreview->markerVisible &&
+                    departure.routePreview->marker.x>start.x,
+                    "break camera settles at preceding note while marker departs");
+        auto empty = p.Prepare(v(6.0),true,false,6.0);
+        ok &= Check(!empty.routePreview->markerVisible &&
+                    empty.routePreview->spans.empty() &&
+                    empty.routePreview->turnsFarToNear.empty(),
+                    "break has no route, marker or junctions");
+        auto pausedBreak = p.Prepare(v(6.0,true),true,false,25.0);
+        ok &= Check(!pausedBreak.routePreview->markerVisible &&
+                    Near(pausedBreak.cameraAnchor.x,start.x),
+                    "paused transport preserves the invisible phase");
+        auto returning = p.Prepare(v(10.5),true,false,29.5);
+        ok &= Check(returning.routePreview->markerVisible &&
+                    !returning.routePreview->spans.empty() &&
+                    returning.routePreview->marker.x<center.x &&
+                    Near(returning.cameraAnchor.x,center.x),
+                    "marker returns from the opposite side to a stationary camera");
+        auto caught = p.Prepare(v(12.0),true,false,31.0);
+        ok &= Check(Near(caught.cameraAnchor.x,center.x) &&
+                    Near(caught.routePreview->marker.x,center.x),
+                    "camera catches marker two seconds (one measure) before note");
+        auto shortGap = p.Prepare(v(14.5),true,false,33.5);
+        ok &= Check(shortGap.routePreview->markerVisible &&
+                    !shortGap.routePreview->spans.empty(),
+                    "short gap stays in normal gameplay");
+        p.OnSeek();
+        auto sought = p.Prepare(v(6.0),true,false,34.0);
+        ok &= Check(!sought.routePreview->markerVisible &&
+                    sought.routePreview->spans.empty(),
+                    "seeking into a break reconstructs its phase");
+        const core::TempoProjection timing(breaks,0.0);
+        const auto& route = *sought.timedRoute;
+        const auto tooSlow = app::SampleRouteBreak(route,timing,6.0,20.0,1.0,0.8,270.0,24.0);
+        ok &= Check(tooSlow.phase==app::RouteBreakPhase::None,
+                    "insufficient offscreen travel disables break animation");
+        const auto fastLead = app::MeasureLeadStartSeconds(timing,1,14.0,2.1);
+        ok &= Check(fastLead && Near(*fastLead,10.0),
+                    "faster playback rounds real-time lead up to whole measures");
+        core::Chart diagonal=breaks;
+        diagonal.turns.front().direction=core::Heading::UpRight;
+        core::TimedRoute diagonalRoute;
+        ok &= Check(diagonalRoute.Compile(diagonal,0.0),"compile diagonal break");
+        const auto diagonalLeaving=app::SampleRouteBreak(diagonalRoute,timing,4.4,
+            135.0,1.0,0.8,270.0,24.0);
+        const auto diagonalHidden=app::SampleRouteBreak(diagonalRoute,timing,6.0,
+            135.0,1.0,0.8,270.0,24.0);
+        ok &= Check(diagonalLeaving.phase==app::RouteBreakPhase::Departing &&
+                    diagonalHidden.phase==app::RouteBreakPhase::Hidden,
+                    "diagonal break waits until marker clears the square");
+    }
+
+    if (ok) std::cout << "PLAY_PRESENTATION_PASS camera=1 outro=1 modal=1 retry=1 breaks=1\n";
     return ok ? 0 : 1;
 }

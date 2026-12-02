@@ -136,10 +136,10 @@ int main() {
                     Near(before.back().tick,after.back().tick) &&
                     Near(before.back().center.x,after.back().center.x) &&
                     Near(before.back().center.y,after.back().center.y) &&
-                    after.front().halfWidth<before.front().halfWidth &&
+                    Near(after.front().halfWidth,before.front().halfWidth) &&
                     after.front().opacity<before.front().opacity &&
                     Near(after.back().opacity,0.0),
-                    "outro trims a fixed tapered ribbon instead of regrowing it");
+                    "outro keeps the fixed tip and full marker-side width while alpha fades");
         frame.departureProgress=1.0f;
         app::PrepareGameplayRoutePreview(terminalRoute,4.0,800.0f,done,0,1.0,frame);
         ok &= Check(done.spans.empty() && done.turnsFarToNear.empty() &&

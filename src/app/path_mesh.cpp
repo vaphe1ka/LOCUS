@@ -182,7 +182,11 @@ void PrepareScoredPathRibbon(const RoutePreviewFrame& preview,
             const double ahead = preview.FadeAhead(at);
             const float proximity=ScoredPathOpacity(ahead,horizon,skin.fadePower);
             const float opacity=proximity*skin.pathOpacity*ModVisibility(preview,ahead);
-            const float halfWidth=ScoredPathWidthFromOpacity(proximity,skin.pathWidth)*0.5f;
+            // The outro fades the fixed tail without shrinking the stroke
+            // at the moving marker. Ordinary preview taper remains intact.
+            const float widthProximity=ScoredPathOpacity(
+                preview.WidthAhead(at),horizon,skin.fadePower);
+            const float halfWidth=ScoredPathWidthFromOpacity(widthProximity,skin.pathWidth)*0.5f;
             samples.push_back({position, at, halfWidth, opacity});
         }
     }
@@ -207,7 +211,7 @@ PathRibbonCoverageRow MakePathRibbonCoverageRow(
     const PathRibbonRow& row, float layerScale, float pixelsPerDrawUnit) noexcept {
     PathRibbonCoverageRow result{};
     for (auto& point : result.points) point = row.center;
-    if (row.halfWidth <= 0.0f || row.opacity <= 0.0f ||
+    if (row.halfWidth <= 0.0f ||
         !std::isfinite(layerScale) || layerScale <= 0.0f ||
         !std::isfinite(pixelsPerDrawUnit) || pixelsPerDrawUnit <= 0.0f)
         return result;

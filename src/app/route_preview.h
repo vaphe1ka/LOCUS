@@ -14,10 +14,15 @@ namespace locus::app {
 // markers. Owned copies survive any reallocation of a source route.
 struct RoutePreviewFrame {
     bool ready = false;
+    bool markerVisible = true;
+    bool outroTail = false;
     double songSeconds = 0.0;
     double horizonSeconds = 0.0;
     double fadeOriginSeconds = 0.0;
     double FadeAhead(double at) const noexcept { return at-fadeOriginSeconds; }
+    double WidthAhead(double at) const noexcept {
+        return outroTail ? at-songSeconds : FadeAhead(at);
+    }
     int ticksPerBeat = 1;
     double hiddenFadeSeconds = 0.0;
     core::GridPoint marker{};
@@ -32,6 +37,8 @@ inline void PrepareRouteWindow(const core::TimedRoute& route,double songSeconds,
         double fadeOrigin,double horizonSeconds,RoutePreviewFrame& out,
         core::ModFlags mods,double clockRate,core::RouteEndPolicy endPolicy) {
     out.ready = route.Ready() && std::isfinite(songSeconds);
+    out.markerVisible = true;
+    out.outroTail = false;
     out.songSeconds = songSeconds;
     out.fadeOriginSeconds=fadeOrigin;
     out.horizonSeconds = 0.0;
@@ -91,6 +98,7 @@ inline void PrepareGameplayRoutePreview(const core::TimedRoute& route,double son
     const double horizon=OutroTailHorizon(route,outro.frozenSongSeconds,lookaheadMs/1000.0);
     PrepareRouteWindow(route,OutroRouteSeconds(outro,horizon),
         outro.frozenSongSeconds,horizon,out,mods,rate,core::RouteEndPolicy::Extend);
+    out.outroTail = true;
 }
 
 // Hidden fades both the ribbon and the junctions before reaching the player.

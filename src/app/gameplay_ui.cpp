@@ -85,11 +85,11 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
         ribbon?*ribbon:standaloneRibbon);
     locus::app::DrawTimedRouteJunctions(
         preview, canvas, gameplay.skin);
-    const float visibility=gameplay.outro.active
+    const float visibility=!preview.markerVisible ? 0.0f : gameplay.outro.active
         ? (gameplay.outro.departureProgress>=1.0f?0.0f:ScoredPathOpacity(
             preview.FadeAhead(preview.songSeconds),preview.horizonSeconds,gameplay.skin.fadePower))
         : 1.0f;
-    const float markerRadius=gameplay.skin.playerRadius*visibility;
+    const float markerRadius=gameplay.skin.playerRadius;
     if (visibility>0.0f) {
         if (gameplay.skin.playerGlow)
             DrawCircleV(marker,markerRadius*1.65f,WithOpacity(gameplay.skin.player,0.22f*visibility));
@@ -111,8 +111,10 @@ void DrawPlayGrid(Font font,const GameplayView& gameplay,double now,
     DrawGameplayFieldEdges(kGameplayWorldViewport,visible,gameplay.skin.fieldBorder);
     // Composite after the world, background and field edges, but before HUD
     // and pause dialogs. The hole follows the marker, not the lagging camera.
-    if (core::HasMod(gameplay.judge.Mods(),core::PlayMod::Flashlight))
-        DrawFlashlightMask(marker,visible);
+    if (core::HasMod(gameplay.judge.Mods(),core::PlayMod::Flashlight)) {
+        if (preview.markerVisible) DrawFlashlightMask(marker,visible);
+        else DrawRectangleRec(visible,BLACK);
+    }
     const auto layout = LayoutGameplayHud(visible,kGameplayWorldViewport);
     DrawGameplayHud(font,layout,MakeGameplayHudStats(gameplay.judge,gameplay.practiceSpeed,
                                                      gameplay.watchingReplay),

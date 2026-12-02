@@ -3,6 +3,8 @@
 #include "app/gameplay_ui.h"
 #include "core/timed_route.h"
 #include "app/play_outro_transition.h"
+#include "app/play_break_transition.h"
+#include <optional>
 #include <string>
 
 namespace locus::app {
@@ -28,6 +30,7 @@ private:
     core::GridPoint lastCameraAnchor_{}, outroCameraStart_{};
     bool outroCameraCaptured_=false;
     core::TimedRoute route_;
+    std::optional<core::TempoProjection> tempo_;
     RoutePreviewFrame preview_;
     bool routeReady_ = false;
     bool wasPlaying_ = false;

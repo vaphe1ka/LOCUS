@@ -15,38 +15,40 @@ namespace locus::app {
 // transport supports SILENT preroll before audio file timestamp zero.
 inline constexpr double kMinimumFirstNoteLeadSeconds = 1.0;
 
+// Relative to the upcoming note, rather than a global downbeat. The same
+// whole-measure policy is used after a musical break. The projection is
+// caller-owned so an active play never rebuilds tempo metadata per frame.
+inline std::optional<double> MeasureLeadStartSeconds(
+    const core::TempoProjection& tempo, int ticksPerBeat,
+    double noteSeconds, double minimumSeconds) noexcept {
+    if (ticksPerBeat <= 0 || !std::isfinite(noteSeconds) ||
+        !std::isfinite(minimumSeconds) || minimumSeconds <= 0.0)
+        return std::nullopt;
+    constexpr double kBeatsPerMeasure = 4.0;
+    const double noteBeat = tempo.BeatAtSeconds(noteSeconds);
+    const double beforeLead = tempo.BeatAtSeconds(noteSeconds - minimumSeconds);
+    double measures = std::max(1.0, std::ceil(
+        (noteBeat - beforeLead - 1e-9) / kBeatsPerMeasure));
+    for (int guard = 0; guard < 5; ++guard, measures += 1.0) {
+        const double start = tempo.SecondsAtTick(
+            (noteBeat - measures * kBeatsPerMeasure) * ticksPerBeat);
+        if (!std::isfinite(start)) return std::nullopt;
+        // A tempo marker can reserve a fractional beat with no duration.
+        if (start <= noteSeconds - minimumSeconds + 1e-8) return start;
+    }
+    return std::nullopt;
+}
+
 inline std::optional<double> FirstNoteLeadStartSeconds(
     const core::Chart& chart, double offsetSeconds) {
     if (chart.turns.empty() || !std::isfinite(chart.bpm) ||
         chart.bpm <= 0.0 || !std::isfinite(offsetSeconds))
         return std::nullopt;
-
-    constexpr double kBeatsPerMeasure = 4.0;
-    const auto tempo = core::EffectiveTempoMap(chart, offsetSeconds);
-    const double firstNoteMs = static_cast<double>(
-        core::EventTimeMs(chart, chart.turns.front(), offsetSeconds));
-
-    // Whole measures have different real durations when BPM changes.
-    const double firstBeat = core::TempoBeatAtMs(tempo, firstNoteMs);
-    const double beforeLead = core::TempoBeatAtMs(
-        tempo, firstNoteMs - kMinimumFirstNoteLeadSeconds * 1000.0);
-    double measures = std::max(1.0, std::ceil(
-        (firstBeat - beforeLead - 1e-9) / kBeatsPerMeasure));
-    double start = core::TempoMsAtBeat(
-        tempo, firstBeat - measures * kBeatsPerMeasure) / 1000.0;
-    // BPM markers are new local downbeats. Their reserved fractional-beat
-    // indices can make a beat-distance calculation slightly shorter in REAL
-    // time than requested; guarantee the full second on the audio clock.
-    for (int guard = 0; guard < 4 &&
-         std::isfinite(start) &&
-         start > firstNoteMs / 1000.0 - kMinimumFirstNoteLeadSeconds + 1e-8;
-         ++guard) {
-        measures += 1.0;
-        start = core::TempoMsAtBeat(
-            tempo, firstBeat - measures * kBeatsPerMeasure) / 1000.0;
-    }
-    if (!std::isfinite(start)) return std::nullopt;
-    return start;
+    const core::TempoProjection tempo(chart.bpm, offsetSeconds,
+        chart.ticksPerBeat, core::EffectiveTempoMap(chart, offsetSeconds));
+    return MeasureLeadStartSeconds(tempo, chart.ticksPerBeat,
+        core::EventTimeMs(chart, chart.turns.front(), offsetSeconds) / 1000.0,
+        kMinimumFirstNoteLeadSeconds);
 }
 
 // Normal scored starts preserve the existing negative chart-offset preroll.
