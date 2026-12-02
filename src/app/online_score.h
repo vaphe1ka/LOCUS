@@ -74,6 +74,9 @@ struct PublicProfile {
     int performanceVersion=0;
     std::uint64_t rankedRevisions=0;
     std::vector<ProfileScore> items;
+    int rankingVersion=0;
+    double totalPp=0;
+    std::optional<std::uint64_t> rank;
 };
 struct ProfileResult {
     FetchStatus status=FetchStatus::TransportFailed;

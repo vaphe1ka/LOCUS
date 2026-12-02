@@ -527,5 +527,5 @@ publication and set-visibility changes recalculate only owners with affected
 approved scores in the same mutation transaction. The operator rebuild remains
 atomic and uses the same canonical view. Profile best/count uses that same
 positive-PP eligibility. Migration and real-worker tests compare incremental
-and full projections. Profile aggregate/rank/paginated public history and
+and full projections. Profile now includes global PP and rank in one snapshot with top scores; paginated public history and
 physical competition/load acceptance remain pending.

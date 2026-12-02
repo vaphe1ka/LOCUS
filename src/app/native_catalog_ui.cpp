@@ -512,7 +512,9 @@ void NativeCatalogUi::ProfileDetails(bool available){
     }
     text("online-profile-name",profileRows_?profileRows_->displayName+(profileTarget_==owner_?" (YOU)":""):"Player profile");
     text("online-profile-meta",profileRows_?"Joined "+profileRows_->createdAt.substr(0,10)+" / "+
-        std::to_string(profileRows_->rankedRevisions)+" ranked revisions":"");
+        std::to_string(profileRows_->rankedRevisions)+" ranked revisions / "+
+        (profileRows_->rank?"#"+std::to_string(*profileRows_->rank):std::string("UNRANKED"))+
+        " / "+Stars(profileRows_->totalPp)+" PP":"");
     std::string status="Refresh to load profile";
     if(busy)status="Loading player profile...";
     else if(profile_.targetId==profileTarget_){

@@ -233,7 +233,7 @@ std::optional<PublicProfile> ParsePublicProfile(const net::HttpResult& response,
     std::string error;
     if(!core::detail::ValidateJsonStructure(response.body,error))return {};
     const auto j=Json::parse(response.body,nullptr,false);
-    if(!j.is_object()||j.size()!=6)return {};
+    if(!j.is_object()||j.size()!=9)return {};
     PublicProfile profile;
     std::set<std::string> revisions,attempts;
     try{
@@ -246,6 +246,16 @@ std::optional<PublicProfile> ParsePublicProfile(const net::HttpResult& response,
             profile.createdAt.size()<20||profile.createdAt.size()>40||profile.createdAt.back()!='Z')return {};
         for(char c:profile.createdAt)if(!((c>='0'&&c<='9')||c=='-'||c==':'||c=='.'||c=='T'||c=='Z'))return {};
         profile.rankedRevisions=j.at("rankedRevisions").get<std::uint64_t>();
+        if(!Int(j,"rankingVersion",1,profile.rankingVersion)||profile.rankingVersion!=1||
+            !Number(j,"totalPp",0,std::numeric_limits<double>::max(),profile.totalPp))return {};
+        const auto& rank=j.at("rank");
+        if(profile.rankedRevisions==0){
+            if(!rank.is_null()||profile.totalPp!=0)return {};
+        }else{
+            if(!rank.is_number_unsigned())return {};
+            profile.rank=rank.get<std::uint64_t>();
+            if(*profile.rank==0)return {};
+        }
         const auto& items=j.at("items");
         if(!items.is_array()||items.size()!=std::min<std::uint64_t>(profile.rankedRevisions,ProfileTopLimit))return {};
         for(const auto& row:items){
