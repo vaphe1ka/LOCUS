@@ -18,6 +18,7 @@
       <div id="online-difficulty"></div>
       <div id="online-meta" class="meta"></div>
       <div id="online-ranked" class="meta"></div>
+      <button id="online-show-competition" data-action="online-show-competition" class="secondary" disabled="disabled"><span class="button-label">COMPETITION</span></button>
       <button id="online-show-leaderboard" data-action="online-show-leaderboard" class="secondary" disabled="disabled"><span class="button-label">LEADERBOARD</span></button>
       <div id="online-mods">
         <div class="online-mod-heading">
@@ -60,6 +61,7 @@
       <button id="online-show-ranking" data-action="online-show-ranking" class="secondary"><span class="button-label">RANKING</span></button>
       <button id="online-show-profile" data-action="online-show-profile" class="secondary"><span class="button-label">PROFILE</span></button>
       <button id="online-show-history" data-action="online-show-history" class="secondary"><span class="button-label">SCORES</span></button>
+      <button id="online-show-reviews" data-action="online-show-reviews" class="secondary"><span class="button-label">REVIEWS</span></button>
       <button id="online-show-queue" data-action="online-show-queue" class="quiet"><span id="online-queue-tab-label" class="button-label">QUEUE (0)</span></button>
     </div>
     <div id="online-map-panel">
@@ -93,6 +95,28 @@
         <button id="online-leaderboard-next" data-action="online-leaderboard-next" class="quiet"><span class="button-label">NEXT</span></button>
         <button id="online-leaderboard-refresh" data-action="online-leaderboard-refresh" class="quiet"><span class="button-label">REFRESH</span></button>
         <button id="online-leaderboard-cancel" data-action="online-leaderboard-cancel" class="quiet" disabled="disabled"><span class="button-label">CANCEL</span></button>
+      </div>
+    </div>
+    <div id="online-review-panel">
+      <div id="online-review-status" class="meta"></div>
+      <div id="online-review-scroll"><div id="online-review-rows"></div></div>
+      <div id="online-review-selection" class="meta"></div>
+      <input id="online-review-reason" type="text" maxlength="256" placeholder="Reason for decision" />
+      <div class="online-review-actions">
+        <button id="online-review-submit" data-action="online-review-submit" class="secondary"><span class="button-label">SUBMIT</span></button>
+        <button id="online-review-withdraw" data-action="online-review-withdraw" class="quiet"><span class="button-label">WITHDRAW</span></button>
+        <button id="online-review-qualify" data-action="online-review-qualify" class="secondary"><span class="button-label">QUALIFY</span></button>
+        <button id="online-review-rank" data-action="online-review-rank" class="primary"><span class="button-label">RANK</span></button>
+      </div>
+      <div class="online-review-actions">
+        <button id="online-review-love" data-action="online-review-love" class="secondary"><span class="button-label">LOVE</span></button>
+        <button id="online-review-reject" data-action="online-review-reject" class="quiet"><span class="button-label">REJECT</span></button>
+        <button id="online-review-unrank" data-action="online-review-unrank" class="quiet"><span class="button-label">UNRANK</span></button>
+      </div>
+      <div class="online-review-actions">
+        <button id="online-review-refresh" data-action="online-review-refresh" class="quiet"><span class="button-label">REFRESH</span></button>
+        <button id="online-review-next" data-action="online-review-next" class="quiet"><span class="button-label">NEXT</span></button>
+        <button id="online-review-cancel" data-action="online-review-cancel" class="quiet"><span class="button-label">CANCEL</span></button>
       </div>
     </div>
     <div id="online-ranking-panel">

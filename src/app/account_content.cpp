@@ -6,7 +6,7 @@ namespace locus::app::account {
 OnlineBrowserView SessionManager::BrowserSnapshot() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return {view_,content_.catalog,content_.mapFetch,launch_.view,replay_.queueView,
-        content_.history,content_.leaderboard,content_.profile,content_.ranking};
+        content_.history,content_.leaderboard,content_.profile,content_.ranking,content_.review};
 }
 bool SessionManager::Busy(MapFetchPhase phase) noexcept {
     return phase==MapFetchPhase::Queued || phase==MapFetchPhase::Running;
@@ -17,7 +17,7 @@ bool SessionManager::ContentBusyLocked() const noexcept {
         Busy(content_.history.phase) ||
         Busy(content_.leaderboard.phase) ||
         Busy(content_.profile.phase) ||
-        Busy(content_.ranking.phase) ||
+        Busy(content_.ranking.phase) || Busy(content_.review.phase) ||
         Busy(content_.ownerSet.phase) ||
         Busy(content_.publication.phase);
 }
@@ -27,7 +27,7 @@ bool SessionManager::ContentQueuedLocked() const noexcept {
         content_.history.phase==MapFetchPhase::Queued ||
         content_.leaderboard.phase==MapFetchPhase::Queued ||
         content_.profile.phase==MapFetchPhase::Queued ||
-        content_.ranking.phase==MapFetchPhase::Queued ||
+        content_.ranking.phase==MapFetchPhase::Queued || content_.review.phase==MapFetchPhase::Queued ||
         content_.ownerSet.phase==MapFetchPhase::Queued ||
         content_.publication.phase==MapFetchPhase::Queued;
 }
@@ -42,6 +42,7 @@ void SessionManager::CancelContentLocked() noexcept {
     content_.leaderboardCancel.store(true);
     content_.profileCancel.store(true);
     content_.rankingCancel.store(true);
+    content_.reviewCancel.store(true);
     content_.ownerSetCancel.store(true);
     content_.publicationCancel.store(true);
 }
@@ -55,6 +56,8 @@ void SessionManager::ClearContentLocked() {
     content_.leaderboard={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},content_.leaderboard.revision+1};
     content_.profile={MapFetchPhase::Idle,{},{},online::FetchStatus::Success,{},content_.profile.revision+1};
     content_.ranking={MapFetchPhase::Idle,{},online::FetchStatus::Success,{},content_.ranking.revision+1};
+    const auto reviewRevision=content_.review.revision+1;
+    content_.review={};content_.review.revision=reviewRevision;
     const auto ownerSetRevision=content_.ownerSet.revision+1;
     content_.ownerSet={};content_.ownerSet.revision=ownerSetRevision;content_.visibilityBase.reset();
     const auto publicationRevision=content_.publication.revision+1;
@@ -134,7 +137,7 @@ bool SessionManager::BeginCatalogSearch(const online::CatalogQuery& query,
         content_.catalog.playerId==view_.player->id&&!LaunchBusyLocked()&&!replay_.queueAction&&
         !Busy(content_.mapFetch.phase)&&!Busy(content_.history.phase)&&
         !Busy(content_.leaderboard.phase)&&!Busy(content_.profile.phase)&&
-        !Busy(content_.ranking.phase)&&!Busy(content_.ownerSet.phase)&&!Busy(content_.publication.phase);
+        !Busy(content_.ranking.phase)&&!Busy(content_.review.phase)&&!Busy(content_.ownerSet.phase)&&!Busy(content_.publication.phase);
     if(!CanBeginUserOperationLocked()&&!replacing)return false;
     if(!query.detailSet.empty()){
         if(!expectedRevision||*expectedRevision!=content_.catalog.revision||
@@ -252,6 +255,69 @@ bool SessionManager::RefreshPublication(std::uint64_t revision,bool retryUpload)
 }
 PublicationView SessionManager::PublicationSnapshot() const {
     std::lock_guard<std::mutex> lock(mutex_);return content_.publication;
+}
+bool SessionManager::QueueReviewLocked(online::ReviewRequest request){
+    if(!CanBeginUserOperationLocked()||!online::ReviewPath(request))return false;
+    content_.reviewCancel.store(false);
+    content_.review={MapFetchPhase::Queued,view_.player->id,online::FetchStatus::Success,{},
+        content_.review.revision+1,std::move(request),false};
+    wake_.notify_one();return true;
+}
+bool SessionManager::BeginCompetition(std::string_view id,std::uint64_t revision){
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!CanBeginUserOperationLocked()||!content_.catalog.page||content_.catalog.revision!=revision||
+        content_.catalog.playerId!=view_.player->id||
+        std::none_of(content_.catalog.page->items.begin(),content_.catalog.page->items.end(),
+            [id](const auto& row){return row.revisionId==id;}))return false;
+    online::ReviewRequest request;request.revisionId=std::string(id);
+    return QueueReviewLocked(std::move(request));
+}
+bool SessionManager::BeginReviewQueue(std::optional<std::uint64_t> nextRevision){
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!CanBeginUserOperationLocked())return false;
+    online::ReviewRequest request;request.queue=true;
+    const auto& prior=content_.review;
+    if(nextRevision){
+        if(prior.revision!=*nextRevision||prior.playerId!=view_.player->id||!prior.page||
+            !prior.page->queue||prior.page->next.empty())return false;
+        request.after=prior.page->next;
+    }
+    return QueueReviewLocked(std::move(request));
+}
+bool SessionManager::RefreshReview(std::uint64_t revision){
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!CanBeginUserOperationLocked()||content_.review.revision!=revision||
+        content_.review.playerId!=view_.player->id)return false;
+    auto request=content_.review.request;
+    request.decision.reset();return QueueReviewLocked(std::move(request));
+}
+bool SessionManager::BeginReviewDecision(std::uint64_t revision,std::string_view target,
+    std::string_view operation,std::string_view reason){
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto& prior=content_.review;
+    if(!CanBeginUserOperationLocked()||prior.revision!=revision||prior.playerId!=view_.player->id||
+        prior.phase!=MapFetchPhase::Succeeded||!prior.page)return false;
+    const auto found=std::find_if(prior.page->items.begin(),prior.page->items.end(),
+        [target](const auto& row){return row.revisionId==target;});
+    if(found==prior.page->items.end()||
+        !online::CanReview(*found,view_.player->id,prior.page->capabilities,operation))return false;
+    online::ReviewRequest request;request.revisionId=found->revisionId;
+    request.decision=online::ReviewDecision{*found,std::string(operation),std::string(reason)};
+    if(!online::ReviewBody(request))return false;
+    return QueueReviewLocked(std::move(request));
+}
+void SessionManager::CancelReview(){
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!Busy(content_.review.phase))return;
+    content_.reviewCancel.store(true);
+    if(content_.review.phase==MapFetchPhase::Queued){
+        content_.review.phase=MapFetchPhase::Cancelled;content_.review.status=online::FetchStatus::Cancelled;
+        ++content_.review.revision;
+    }
+    wake_.notify_one();
+}
+ReviewView SessionManager::ReviewSnapshot() const{
+    std::lock_guard<std::mutex> lock(mutex_);return content_.review;
 }
 bool SessionManager::BeginRanking(){
     std::lock_guard<std::mutex> lock(mutex_);
@@ -434,6 +500,34 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
             result.status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
         ++content_.ownerSet.revision;
         return;
+    }
+    if(content_.review.phase==MapFetchPhase::Queued){
+        const auto request=content_.review.request;
+        const auto owner=content_.review.playerId;
+        content_.review.phase=MapFetchPhase::Running;++content_.review.revision;
+        const auto generation=content_.review.revision;
+        lock.unlock();
+        online::ReviewResult result;
+        std::shared_ptr<const online::ReviewPage> page;
+        try{
+            result=backend_->FetchReview(session,request,content_.reviewCancel);
+            if(result.status==online::FetchStatus::Success&&result.page&&
+                online::MatchesReviewPage(*result.page,request))
+                page=std::make_shared<const online::ReviewPage>(std::move(*result.page));
+            else if(result.status==online::FetchStatus::Success)result.status=online::FetchStatus::InvalidDescriptor;
+        }catch(...){result.status=online::FetchStatus::TransportFailed;}
+        lock.lock();
+        auto& current=content_.review;
+        if(shutdown_||!desired_||current.phase!=MapFetchPhase::Running||current.playerId!=owner||
+            current.revision!=generation)return;
+        if(content_.reviewCancel.load())result.status=online::FetchStatus::Cancelled;
+        current.status=result.status;current.conflict=result.conflict;
+        if(result.status==online::FetchStatus::Success)current.page=std::move(page);
+        // Never replay an ambiguous write. Refresh is a new GET.
+        current.request.decision.reset();
+        current.phase=result.status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
+            result.status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
+        ++current.revision;return;
     }
     if (content_.ranking.phase==MapFetchPhase::Queued){
         const auto owner=content_.ranking.playerId;

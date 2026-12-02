@@ -121,6 +121,7 @@ void NativeCatalogUi::Attach(Rml::ElementDocument* document) {
     history_={};historyRows_.reset();historyRevision_=~std::uint64_t(0);
     leaderboard_={};leaderboardRows_.reset();leaderboardOpen_=false;leaderboardRevision_=~std::uint64_t(0);
     ranking_={};rankingRows_.reset();rankingOpen_=profileFromRanking_=false;rankingRevision_=~std::uint64_t(0);
+    review_={};reviewRows_.reset();reviewOpen_=false;reviewRevision_=~std::uint64_t(0);reviewSelected_.clear();reviewError_.clear();
     profile_={};profileRows_.reset();profileTarget_.clear();profileOpen_=profileFromBoard_=false;profileRevision_=~std::uint64_t(0);
     sessionRevision_=catalogRevision_=fetchRevision_=launchRevision_=~std::uint64_t(0);
     if(document_) {
@@ -150,10 +151,10 @@ void NativeCatalogUi::Attach(Rml::ElementDocument* document) {
 }
 bool NativeCatalogUi::Sync(const account::SessionView& session,const account::CatalogView& catalog,
                            const account::MapFetchView& fetch,const account::LaunchView& launch,std::string_view playbackError,
-                           const account::ReplayQueueView& queue,const account::HistoryView& history,const account::LeaderboardView& leaderboard,const account::PublicProfileView& profile,const account::RankingView& ranking) {
+                           const account::ReplayQueueView& queue,const account::HistoryView& history,const account::LeaderboardView& leaderboard,const account::PublicProfileView& profile,const account::RankingView& ranking,const account::ReviewView& review) {
     if(!document_) return false;
     if(sessionRevision_==session.revision&&catalogRevision_==catalog.revision&&fetchRevision_==fetch.revision&&
-        launchRevision_==launch.revision&&queueRevision_==queue.revision&&historyRevision_==history.revision&&leaderboardRevision_==leaderboard.revision&&profileRevision_==profile.revision&&rankingRevision_==ranking.revision&&playbackError_==playbackError) return false;
+        launchRevision_==launch.revision&&queueRevision_==queue.revision&&historyRevision_==history.revision&&leaderboardRevision_==leaderboard.revision&&profileRevision_==profile.revision&&rankingRevision_==ranking.revision&&reviewRevision_==review.revision&&playbackError_==playbackError) return false;
     sessionRevision_=session.revision;catalogRevision_=catalog.revision;fetchRevision_=fetch.revision;
     launchRevision_=launch.revision;playbackError_=std::string(playbackError);
     if(queueRevision_!=queue.revision)confirmDiscard_.clear();
@@ -166,8 +167,11 @@ bool NativeCatalogUi::Sync(const account::SessionView& session,const account::Ca
     fetch_=(!owner.empty()&&owner==fetch.playerId)?fetch:account::MapFetchView{};
     launch_=(!owner.empty()&&owner==launch.playerId)?launch:account::LaunchView{};
     auto page=sameOwner?catalog.page:nullptr;
-    if(owner!=owner_){selected_.clear();queueSelected_.clear();confirmDiscard_.clear();queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=profileFromBoard_=rankingOpen_=profileFromRanking_=false;profileTarget_.clear();owner_=owner;ResetSearch();}
+    if(owner!=owner_){selected_.clear();queueSelected_.clear();confirmDiscard_.clear();queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=profileFromBoard_=rankingOpen_=profileFromRanking_=false;profileTarget_.clear();owner_=owner;reviewOpen_=false;reviewSelected_.clear();reviewError_.clear();ResetSearch();
+        if(auto* field=dynamic_cast<Rml::ElementFormControlInput*>(document_->GetElementById("online-review-reason")))field->SetValue("");}
     queue_=(!owner.empty()&&queue.playerId==owner)?queue:account::ReplayQueueView{};
+    reviewRevision_=review.revision;
+    review_=(!owner.empty()&&review.playerId==owner)?review:account::ReviewView{};
     rankingRevision_=ranking.revision;
     ranking_=(!owner.empty()&&ranking.playerId==owner)?ranking:account::RankingView{};
     profileRevision_=profile.revision;
@@ -206,7 +210,7 @@ bool NativeCatalogUi::Sync(const account::SessionView& session,const account::Ca
 }
 std::shared_ptr<const online::CatalogPage> NativeCatalogUi::ThumbnailPage() const noexcept {
     if(!signedIn_||!page_||page_->thumbnailRgb.size()!=online::ThumbnailBytes||
-        queueOpen_||historyOpen_||leaderboardOpen_||profileOpen_||rankingOpen_)return {};
+        queueOpen_||historyOpen_||leaderboardOpen_||profileOpen_||rankingOpen_||reviewOpen_)return {};
     return page_;
 }
 void NativeCatalogUi::Details() {
@@ -223,11 +227,11 @@ void NativeCatalogUi::Details() {
     const bool launchBusy=LaunchActive(launch_.phase);
     using Q=account::QueueCommandStatus;
     const bool manualBusy=queue_.commandStatus==Q::Queued||queue_.commandStatus==Q::Running;
-    if(launchBusy)queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=rankingOpen_=false;
-    const bool historyBusy=Busy(history_.phase)||Busy(leaderboard_.phase)||Busy(profile_.phase)||Busy(ranking_.phase);
-    const bool allowed=signedIn_&&!catalogBusy&&!mapBusy&&!launchBusy&&!manualBusy&&!queueOpen_&&!historyOpen_&&!profileOpen_&&!rankingOpen_&&!historyBusy;
+    if(launchBusy)queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=rankingOpen_=reviewOpen_=false;
+    const bool historyBusy=Busy(history_.phase)||Busy(leaderboard_.phase)||Busy(profile_.phase)||Busy(ranking_.phase)||Busy(review_.phase);
+    const bool allowed=signedIn_&&!catalogBusy&&!mapBusy&&!launchBusy&&!manualBusy&&!queueOpen_&&!historyOpen_&&!profileOpen_&&!rankingOpen_&&!reviewOpen_&&!historyBusy;
     searchEditable_=signedIn_&&!mapBusy&&!launchBusy&&!manualBusy&&!historyBusy&&
-        !queueOpen_&&!historyOpen_&&!leaderboardOpen_&&!profileOpen_&&!rankingOpen_;
+        !queueOpen_&&!historyOpen_&&!leaderboardOpen_&&!profileOpen_&&!rankingOpen_&&!reviewOpen_;
     queueEditable_=signedIn_&&!catalogBusy&&!mapBusy&&!launchBusy&&!manualBusy&&!historyBusy&&!queue_.scanning&&!queue_.submitting;
     disable("online-show-maps",manualBusy||historyBusy);
     disable("online-show-queue",!signedIn_||catalogBusy||mapBusy||launchBusy||manualBusy||historyBusy);
@@ -239,6 +243,9 @@ void NativeCatalogUi::Details() {
     RankingDetails(profileAvailable);
     text("online-queue-tab-label","QUEUE ("+std::to_string(queue_.pending)+")");
     QueueDetails();
+    ReviewDetails(profileAvailable);
+    disable("online-show-competition",!allowed||!row);
+    disable("online-show-reviews",!profileAvailable);
     std::string catalogStatus;
     if(!signedIn_) catalogStatus="Account unavailable or refreshing";
     else if(catalogBusy) catalogStatus="Loading catalog...";
@@ -483,6 +490,52 @@ void NativeCatalogUi::RankingDetails(bool available){
         " / Snapshot "+rankingRows_->refreshedAt.substr(0,10)+" "+rankingRows_->refreshedAt.substr(11,8)+" UTC";
     UpdateRmlText(document_->GetElementById("online-ranking-status"),status);
 }
+void NativeCatalogUi::ReviewDetails(bool available){
+    if(auto* panel=document_->GetElementById("online-review-panel"))panel->SetProperty("display",reviewOpen_?"flex":"none");
+    if(!reviewOpen_)return;
+    if(auto* panel=document_->GetElementById("online-details"))panel->SetProperty("display","none");
+    if(auto* panel=document_->GetElementById("online-map-panel"))panel->SetProperty("display","none");
+    const auto text=[&](const char* id,const std::string& value){UpdateRmlText(document_->GetElementById(id),value);};
+    const auto disable=[&](const std::string& id,bool value){
+        if(auto* e=document_->GetElementById(id)){if(value)e->SetAttribute("disabled",true);else e->RemoveAttribute("disabled");}
+    };
+    const bool busy=Busy(review_.phase);
+    auto page=review_.page;
+    if(reviewRows_!=page){
+        reviewRows_=std::move(page);
+        if(!reviewRows_||std::none_of(reviewRows_->items.begin(),reviewRows_->items.end(),[&](const auto& x){return x.revisionId==reviewSelected_;}))
+            reviewSelected_=reviewRows_&&!reviewRows_->items.empty()?reviewRows_->items.front().revisionId:std::string{};
+        std::string markup;
+        if(reviewRows_)for(const auto& entry:reviewRows_->items){
+            markup+="<button class='online-row' data-action='online-review-select' data-revision='"+EscapeRml(entry.revisionId)+
+                "'><span class='button-label'>"+EscapeRml(core::utf8::Truncate(entry.status+" / "+entry.title+" / "+entry.difficulty,130))+
+                "</span></button>";
+        }
+        if(auto* e=document_->GetElementById("online-review-rows"))e->SetInnerRML(markup);
+        if(auto* e=document_->GetElementById("online-review-scroll"))e->SetScrollTop(0);
+    }
+    const online::ReviewState* selected=nullptr;
+    if(reviewRows_)for(const auto& entry:reviewRows_->items)if(entry.revisionId==reviewSelected_){selected=&entry;break;}
+    if(auto* rows=document_->GetElementById("online-review-rows"))for(int i=0;i<rows->GetNumChildren();++i){
+        auto* e=rows->GetChild(i);e->SetClass("selected",e->GetAttribute<Rml::String>("data-revision","")==reviewSelected_);
+        if(busy)e->SetAttribute("disabled",true);else e->RemoveAttribute("disabled");
+    }
+    text("online-review-selection",selected?selected->title+" / "+selected->difficulty+" / "+selected->status+" / V"+std::to_string(selected->version):"Select a competition");
+    for(const char* action:{"submit","withdraw","qualify","rank","love","reject","unrank"})
+        disable("online-review-"+std::string(action),!available||!selected||!reviewRows_||
+            !online::CanReview(*selected,owner_,reviewRows_->capabilities,action));
+    disable("online-review-refresh",!available||review_.playerId!=owner_);
+    disable("online-review-next",!available||!reviewRows_||!reviewRows_->queue||reviewRows_->next.empty());
+    disable("online-review-cancel",!busy);
+    std::string status="Open a map competition or the review queue";
+    if(busy)status="Checking current review state...";
+    else if(review_.conflict)status="State changed / refresh before deciding";
+    else if(review_.phase==Phase::Failed||review_.phase==Phase::Cancelled)
+        status=std::string(Status(review_.status))+" / refresh; a sent decision may have committed";
+    else if(reviewRows_)status=reviewRows_->queue?(reviewRows_->items.empty()?"No pending reviews":"Current review queue"):"Current competition";
+    if(!reviewError_.empty())status=reviewError_;
+    text("online-review-status",status);
+}
 void NativeCatalogUi::ProfileDetails(bool available){
     const auto disable=[&](const char* id,bool value){
         if(auto* e=document_->GetElementById(id)){
@@ -650,6 +703,43 @@ void NativeCatalogUi::Click(Rml::Element* target) {
     while(target&&!target->HasAttribute("data-action"))target=target->GetParentNode();
     if(!target||target->HasAttribute("disabled")||pending_.action!=CatalogAction::None)return;
     const auto action=target->GetAttribute<Rml::String>("data-action","");
+    if(action=="online-show-competition"||action=="online-show-reviews"){
+        if(action=="online-show-competition"&&selected_.empty())return;
+        reviewOpen_=true;queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=rankingOpen_=false;
+        reviewSelected_.clear();reviewError_.clear();Details();
+        pending_.action=action=="online-show-competition"?CatalogAction::Competition:CatalogAction::ReviewQueue;
+        pending_.revisionId=selected_;pending_.pageRevision=catalog_.revision;return;
+    }
+    if(action=="online-review-refresh"||action=="online-review-next"||action=="online-review-cancel"){
+        if(!reviewOpen_)return;
+        reviewError_.clear();pending_.pageRevision=review_.revision;
+        pending_.action=action=="online-review-refresh"?CatalogAction::ReviewRefresh:
+            action=="online-review-next"?CatalogAction::ReviewNext:CatalogAction::ReviewCancel;return;
+    }
+    if(action=="online-review-select"){
+        const auto id=target->GetAttribute<Rml::String>("data-revision","");
+        if(reviewOpen_&&reviewRows_&&std::any_of(reviewRows_->items.begin(),reviewRows_->items.end(),
+            [&](const auto& row){return row.revisionId==id;})){
+            reviewSelected_=id;reviewError_.clear();Details();
+        }
+        return;
+    }
+    if(action.compare(0,14,"online-review-")==0){
+        if(!reviewOpen_||!reviewRows_)return;
+        const auto operation=action.substr(14);
+        const auto found=std::find_if(reviewRows_->items.begin(),reviewRows_->items.end(),
+            [&](const auto& row){return row.revisionId==reviewSelected_;});
+        auto* field=dynamic_cast<Rml::ElementFormControlInput*>(document_->GetElementById("online-review-reason"));
+        const auto reason=field?field->GetValue():Rml::String{};
+        if(found==reviewRows_->items.end()||!online::CanReview(*found,owner_,reviewRows_->capabilities,operation))return;
+        if(!online::ValidReviewReason(reason)){reviewError_="Enter a reason (1–256 characters, no surrounding whitespace)";Details();return;}
+        reviewError_.clear();
+        pending_.action=CatalogAction::ReviewDecision;pending_.pageRevision=review_.revision;
+        pending_.revisionId=reviewSelected_;pending_.reviewOperation=operation;pending_.reviewReason=reason;
+        if(field)field->SetValue("");return;
+    }
+    if(reviewOpen_&&(action=="online-show-maps"||action=="online-show-queue"||action=="online-show-history"||
+        action=="online-show-ranking"||action=="online-show-profile"))reviewOpen_=false;
     if(action=="online-watch-board-replay"||action=="online-watch-profile-replay"){
         const bool profile=action=="online-watch-profile-replay";
         const auto id=target->GetAttribute<Rml::String>("data-attempt","");

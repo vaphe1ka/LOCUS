@@ -1,6 +1,7 @@
 #pragma once
 #include "app/account_protocol.h"
 #include "app/online_catalog.h"
+#include "app/online_review.h"
 #include "app/online_attempt.h"
 #include "app/replay_submission.h"
 #include "app/online_score.h"
@@ -69,6 +70,9 @@ public:
     virtual online::PublicationResult PublishMap(const Session&,const online::PublicationRequest&,
         const std::filesystem::path&,bool,const std::atomic_bool&) {
         return {online::PublicationStatus::Unavailable,{}};
+    }
+    virtual online::ReviewResult FetchReview(const Session&,const online::ReviewRequest&,const std::atomic_bool&){
+        return {online::FetchStatus::Unavailable,{}};
     }
     virtual online::RankingResult FetchRanking(const Session&,const std::atomic_bool&){
         return {online::FetchStatus::Unavailable,{}};
@@ -142,6 +146,15 @@ struct PublicationView {
     std::uint64_t revision=0;
 };
 
+struct ReviewView {
+    MapFetchPhase phase=MapFetchPhase::Idle;
+    std::string playerId;
+    online::FetchStatus status=online::FetchStatus::Success;
+    std::shared_ptr<const online::ReviewPage> page;
+    std::uint64_t revision=0;
+    online::ReviewRequest request;
+    bool conflict=false;
+};
 struct RankingView {
     MapFetchPhase phase=MapFetchPhase::Idle;
     std::string playerId;
@@ -279,6 +292,7 @@ struct OnlineBrowserView {
     LeaderboardView leaderboard;
     PublicProfileView profile;
     RankingView ranking;
+    ReviewView review;
 };
 struct OnlineDeliveryView {
     ReplaySaveView save;
@@ -324,6 +338,12 @@ public:
     bool BeginSetVisibility(std::uint64_t revision,bool withdraw);
     void CancelOwnerSet();
     OwnerSetView OwnerSetSnapshot() const;
+    bool BeginCompetition(std::string_view revisionId,std::uint64_t catalogRevision);
+    bool BeginReviewQueue(std::optional<std::uint64_t> nextRevision={});
+    bool RefreshReview(std::uint64_t revision);
+    bool BeginReviewDecision(std::uint64_t revision,std::string_view target,std::string_view operation,std::string_view reason);
+    void CancelReview();
+    ReviewView ReviewSnapshot() const;
     bool BeginRanking();
     void CancelRanking();
     RankingView RankingSnapshot() const;
@@ -361,6 +381,7 @@ private:
     static std::chrono::steady_clock::time_point RefreshAt(const Session& session);
     void Run();
     bool QueueMapLocked(std::string_view id);
+    bool QueueReviewLocked(online::ReviewRequest request);
     bool ContentBusyLocked() const noexcept;
     bool ContentQueuedLocked() const noexcept;
     bool CanBeginUserOperationLocked() const;
@@ -407,6 +428,8 @@ private:
         LeaderboardView leaderboard;
         PublicProfileView profile;
         RankingView ranking;
+        ReviewView review;
+        std::atomic_bool reviewCancel{false};
         std::atomic_bool rankingCancel{false};
         std::atomic_bool profileCancel{false};
         std::atomic_bool leaderboardCancel{false};

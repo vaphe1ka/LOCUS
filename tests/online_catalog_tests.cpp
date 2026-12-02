@@ -1,4 +1,5 @@
 #include "app/online_catalog.h"
+#include "app/online_review.h"
 #include <nlohmann/json.hpp>
 #include <cstdlib>
 #include <iostream>
@@ -26,6 +27,33 @@ net::HttpResult Response(const Json& j) {
 }
 }
 int main(){
+    {
+        Json row={{"competitionId",Id(10)},{"revisionId",Id(11)},{"ownerId",Id(12)},{"setId",Id(13)},
+            {"title","Song"},{"difficulty","Hard"},{"status","pending"},{"version",7}};
+        ReviewRequest req;req.revisionId=Id(11);
+        auto roles=ParseReviewCapabilities(Response(Json{{"items",Json::array({"ranking-reviewer","moderator"})}}));
+        Check(roles&&*roles==(ReviewReviewer|ReviewModerator),"live moderation capabilities");
+        Check(!ParseReviewCapabilities(Response(Json{{"items",Json::array({"administrator","administrator"})}})),"duplicate role rejected");
+        auto state=ReadReview(Response(row),req,*roles);
+        Check(state.page&&state.page->items.size()==1,"competition state");
+        const auto& base=state.page->items.front();
+        Check(CanReview(base,Id(12),0,"withdraw")&&!CanReview(base,Id(12),*roles,"qualify"),"owner cannot self-review");
+        Check(CanReview(base,Id(99),ReviewReviewer,"qualify")&&!CanReview(base,Id(99),ReviewModerator,"qualify"),"review capability");
+        req.decision=ReviewDecision{base,"qualify","Independent review"};
+        Check(ReviewBody(req).has_value(),"version-bound review body");
+        row["status"]="qualified";row["version"]=8;
+        Check(ReadReview(Response(row),req,*roles).page.has_value(),"exact transition");
+        row["version"]=9;
+        Check(!ReadReview(Response(row),req,*roles).page,"stale transition response");
+        row["version"]=8;row["revisionId"]=Id(99);
+        Check(!ReadReview(Response(row),req,*roles).page,"foreign review response");
+        Check(ReadReview({net::HttpError::None,409,{},{}},req,*roles).conflict,"conflict requires refresh");
+        ReviewRequest queue;queue.queue=true;queue.after=Id(10);
+        row["competitionId"]=Id(11);row["revisionId"]=Id(11);
+        Check(ReadReview(Response(Json{{"items",Json::array({row})},{"next",nullptr}}),queue,*roles).page.has_value(),"queue page");
+        row["competitionId"]=Id(10);
+        Check(!ReadReview(Response(Json{{"items",Json::array({row})},{"next",nullptr}}),queue,*roles).page,"queue cursor advances");
+    }
     Check(CatalogPath()=="/api/v1/maps/downloadable?limit=50" &&
           CatalogPath(Id(1))=="/api/v1/maps/downloadable?limit=50&after="+Id(1) &&
           !CatalogPath("../invalid"),"path");

@@ -16,6 +16,7 @@ void OnlineScreenController::Leave(account::SessionManager* account) {
     account->CancelLeaderboard();
     account->CancelProfile();
     account->CancelRanking();
+    account->CancelReview();
     account->CancelMapFetch();
     account->CancelOnlineLaunch();
 }
@@ -40,6 +41,12 @@ void OnlineScreenController::Apply(account::SessionManager& session,const Catalo
             if(!session.BeginPublicReplay(command.revisionId,command.pageRevision,command.replayFromProfile))
                 playbackError_="REPLAY NOT AVAILABLE / REFRESH SCORE";
             break;
+        case CatalogAction::Competition: session.BeginCompetition(command.revisionId,command.pageRevision);break;
+        case CatalogAction::ReviewQueue: session.BeginReviewQueue();break;
+        case CatalogAction::ReviewNext: session.BeginReviewQueue(command.pageRevision);break;
+        case CatalogAction::ReviewRefresh: session.RefreshReview(command.pageRevision);break;
+        case CatalogAction::ReviewDecision: session.BeginReviewDecision(command.pageRevision,command.revisionId,command.reviewOperation,command.reviewReason);break;
+        case CatalogAction::ReviewCancel: session.CancelReview();break;
         case CatalogAction::Ranking: session.BeginRanking(); break;
         case CatalogAction::RankingCancel: session.CancelRanking(); break;
         case CatalogAction::Download:

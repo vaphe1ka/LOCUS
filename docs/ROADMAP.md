@@ -581,3 +581,11 @@ metadata-only publication retains the state, removed/withdrawn competitions
 reset and new gameplay starts Unranked. Loved stays non-PP. Direct HTTP rank
 bypass removed; explicit private operator override remains audited. Native UI,
 moderation hold/archival and physical acceptance remain open.
+
+W10.2 native review integration: ONLINE COMPETITION reads exact selected map,
+REVIEWS opens authorized pending/qualified queue, decisions require a human
+reason and a live rendered version; strict bounded role/state/page parsing,
+account-worker cancellation and refresh-only recovery after ambiguous writes.
+Protocol and account-worker tests cover capabilities, stale selection and
+logout. Hold/archival, native audit/account/report operations and physical
+acceptance remain open.

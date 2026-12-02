@@ -157,6 +157,17 @@ public:
     void publicationRecord(const online::PublicationRequest& request,bool upload) {
         c.publicationRequests.push_back(request);c.publicationUploads.push_back(upload);
     }
+    online::ReviewResult FetchReview(const Session& current,const online::ReviewRequest& request,const std::atomic_bool&) override{
+        Check(current.player.id=="player-a","review owner");
+        online::ReviewPage page;page.queue=request.queue;page.capabilities=online::ReviewReviewer;
+        online::ReviewState row;
+        row.competitionId="10000000-0000-0000-0000-000000000001";
+        row.revisionId=request.queue?"10000000-0000-0000-0000-000000000001":request.revisionId;
+        row.ownerId="20000000-0000-0000-0000-000000000001";row.setId="30000000-0000-0000-0000-000000000001";
+        row.title="Song";row.difficulty="Hard";row.status="pending";row.version=1;
+        if(request.decision){row=request.decision->base;row.status="qualified";++row.version;}
+        page.items.push_back(std::move(row));return {online::FetchStatus::Success,std::move(page)};
+    }
     online::RankingResult FetchRanking(const Session& current,const std::atomic_bool&) override {
         Check(current.player.id=="player-a","ranking requesting owner");
         c.rankingEntered=true;
@@ -662,6 +673,23 @@ int main() {
         Check(!signedOut.session.player&&!signedOut.catalog.page&&!signedOut.history.page&&
             browser.catalog.page==first.page,"logout clears aggregate without mutating borrowed snapshots");
         Wait(manager,SessionPhase::SignedOut);
+    }
+    {
+        Control c;SessionManager manager(std::make_unique<Backend>(c));
+        Check(!manager.BeginReviewQueue(),"anonymous review queue");
+        Check(manager.BeginSignIn(),"review sign-in");Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginReviewQueue(),"review queue");
+        Until([&]{return manager.ReviewSnapshot().phase==MapFetchPhase::Succeeded;},"review queue ready");
+        auto page=manager.ReviewSnapshot();
+        auto target=page.page->items.front().revisionId;
+        Check(!manager.BeginReviewDecision(page.revision-1,target,"qualify","Reason"),"stale review selection");
+        Check(!manager.BeginReviewDecision(page.revision,target,"rank","Reason"),"invalid transition");
+        Check(manager.BeginReviewDecision(page.revision,target,"qualify","Reason"),"review decision");
+        Until([&]{return manager.ReviewSnapshot().phase==MapFetchPhase::Succeeded;},"review decision ready");
+        page=manager.ReviewSnapshot();
+        Check(page.page->items.front().status=="qualified"&&!page.request.decision,"successful decision is not retried");
+        manager.SignOut();Wait(manager,SessionPhase::SignedOut);
+        Check(!manager.ReviewSnapshot().page,"logout clears review");
     }
     for(int mode:{0,1,2}){
         Control c;c.blockRanking=mode!=0;

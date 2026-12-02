@@ -788,13 +788,13 @@ CatalogCommand NativeMenuUi::UpdateOnline(FrameInput& input,const account::Onlin
     if(!OnlineAvailable())return {};
     Activate(Page::Online);
     const bool changed=onlinePresenter_.Sync(view.session,view.catalog,view.fetch,view.launch,playbackError,
-        view.queue,view.history,view.leaderboard,view.profile,view.ranking);
+        view.queue,view.history,view.leaderboard,view.profile,view.ranking,view.review);
     PumpInput(true,changed,false);
     auto* focus=context_->GetFocusElement();
     const bool typing=focus&&focus->GetTagName()=="input";
     const bool enter=IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER);
     if(typing){
-        if(enter)onlinePresenter_.Search();
+        if(enter&&focus->GetId()!="online-review-reason")onlinePresenter_.Search();
         if(IsKeyPressed(KEY_ESCAPE))focus->Blur();
     }else if(focus&&focus->GetTagName()=="button"&&!focus->HasAttribute("disabled")&&enter)
         focus->Click();

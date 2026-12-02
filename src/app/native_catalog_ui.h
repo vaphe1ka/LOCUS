@@ -10,7 +10,7 @@ public:
     void Attach(Rml::ElementDocument* document);
     bool Sync(const account::SessionView& session,const account::CatalogView& catalog,
               const account::MapFetchView& fetch,const account::LaunchView& launch={},
-              std::string_view playbackError={},const account::ReplayQueueView& queue={},const account::HistoryView& history={},const account::LeaderboardView& leaderboard={},const account::PublicProfileView& profile={},const account::RankingView& ranking={});
+              std::string_view playbackError={},const account::ReplayQueueView& queue={},const account::HistoryView& history={},const account::LeaderboardView& leaderboard={},const account::PublicProfileView& profile={},const account::RankingView& ranking={},const account::ReviewView& review={});
     void Click(Rml::Element* target);
     CatalogCommand TakeCommand();
     void Search();
@@ -23,6 +23,7 @@ private:
     void LeaderboardDetails(bool allowed,bool ranked);
     void ProfileDetails(bool available);
     void RankingDetails(bool available);
+    void ReviewDetails(bool available);
     bool ClickQueue(Rml::Element* target,std::string_view action);
     void SyncMods(bool editable,bool frozen);
     bool ClickMod(Rml::Element* target,std::string_view action);
@@ -46,6 +47,11 @@ private:
     bool profileOpen_=false,profileFromBoard_=false;
     bool rankingOpen_=false,profileFromRanking_=false;
     account::RankingView ranking_;
+    account::ReviewView review_;
+    std::shared_ptr<const online::ReviewPage> reviewRows_;
+    std::uint64_t reviewRevision_=~std::uint64_t(0);
+    std::string reviewSelected_,reviewError_;
+    bool reviewOpen_=false;
     std::shared_ptr<const online::RankingPage> rankingRows_;
     std::uint64_t rankingRevision_=~std::uint64_t(0);
     std::string profileTarget_;

@@ -101,3 +101,12 @@
 
 #online-download-recovery { display:none; flex-direction:row; gap:6dp; flex-shrink:0; }
 #online-download-recovery button { flex:1; min-width:0; height:34dp; font-size:10dp; padding:0; }
+
+#online-show-competition { width:100%; height:32dp; margin-top:6dp; font-size:12dp; padding:0; }
+#online-review-panel { flex:1; display:none; flex-direction:column; min-height:0; min-width:0; overflow:hidden; }
+#online-review-status,#online-review-selection { padding:8dp 12dp; flex-shrink:0; word-break:break-word; }
+#online-review-scroll { flex:1; min-height:0; overflow-y:auto; padding:0 10dp; }
+#online-review-rows { display:flex; flex-direction:column; gap:5dp; }
+#online-review-reason { margin:6dp 10dp; min-height:32dp; flex-shrink:0; }
+.online-review-actions { display:flex; flex-direction:row; gap:6dp; padding:5dp 10dp; flex-shrink:0; }
+.online-review-actions button { flex:1; min-width:0; height:32dp; font-size:11dp; padding:0; }

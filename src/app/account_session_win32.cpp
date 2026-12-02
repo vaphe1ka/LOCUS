@@ -145,6 +145,29 @@ public:
         return upload?online::SubmitPublication(*api_,current.tokens.access,request,archive,cancel):
             online::PollPublication(*api_,current.tokens.access,request,cancel);
     }
+    online::ReviewResult FetchReview(const Session& current,const online::ReviewRequest& request,
+        const std::atomic_bool& cancel) override {
+        using F=online::FetchStatus;
+        if(cancel.load())return {F::Cancelled,{}};
+        if(!leased_)return {F::Unauthorized,{}};
+        auto path=online::ReviewPath(request);
+        if(!path)return {F::InvalidDescriptor,{}};
+        if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if(!api_)return {F::TransportFailed,{}};
+        const auto capabilities=api_->Get("/api/v1/moderation/capabilities",current.tokens.access,8192,cancel);
+        const auto status=online::ReviewHttpStatus(capabilities);
+        if(status!=F::Success)return {status,{}};
+        auto roles=online::ParseReviewCapabilities(capabilities);
+        if(!roles)return {F::InvalidDescriptor,{}};
+        if(request.queue&&!( *roles & (online::ReviewModerator|online::ReviewReviewer)))return {F::Unauthorized,{}};
+        net::HttpResult response;
+        if(request.decision){
+            auto body=online::ReviewBody(request);
+            if(!body)return {F::InvalidDescriptor,{}};
+            response=api_->PutJson(*path,current.tokens.access,*body,online::ReviewResponseLimit,cancel);
+        }else response=api_->Get(*path,current.tokens.access,online::ReviewResponseLimit,cancel);
+        return online::ReadReview(response,request,*roles);
+    }
     online::RankingResult FetchRanking(const Session&,const std::atomic_bool& cancel) override {
         if(cancel.load())return {online::FetchStatus::Cancelled,{}};
         if(!leased_)return {online::FetchStatus::Unauthorized,{}};
