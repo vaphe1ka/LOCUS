@@ -29,8 +29,12 @@ Concrete regressions live in GitHub Issues; see [engineering status](REFACTORING
 
 ## 2. Online baseline (implemented, not fully accepted)
 
+[Full acceptance procedure](ACCEPTANCE.md) maps Windows/offline and every
+W7–W12 task to a concrete verification and report. It is not a parallel
+roadmap; all milestone checkboxes still require their own evidence.
+
 The private native vertical slice includes Keycloak sign-in, PostgreSQL schema
-31, searchable catalog, immutable package download, server-issued attempts, replay upload
+37, searchable catalog, immutable package download, server-issued attempts, replay upload
 and C++ verification, editor publication, private score history, ranked revision
 leaderboards, public profile and global Ranking V1. Windows/WSL sign-in →
 download → HD play → verified 10.7 PP was confirmed once. It is not proof of
@@ -1178,3 +1182,12 @@ an unlinked account. Receipt stays pending for external delivery and
 reviewed content/evidence/backup disposition. Not automatic complete
 erasure. CI adds actual invited-account retirement and stale-token
 denial tests. No migration or wire change; CI pending.
+
+Acceptance preparation: unified Windows/gameplay and W7–W12 verification
+procedure in ACCEPTANCE.md. At the time of this record, separate-UID
+broker, TLS edge, real game/provider PostgreSQL dump/restore, alert rule
+evaluation, migration and restricted runtime checks have individually
+passed recent CI runs; the new complete candidate has not yet been
+confirmed. Do not equate cancelled or pending CI with a passed release
+gate. Real rootless host, external identities/SMTP, legal/support and
+physical client tests remain acceptance, not claimed evidence.

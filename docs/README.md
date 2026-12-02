@@ -17,8 +17,8 @@ behavior or a format changes. Record incompatible format changes explicitly.
 | Song Sets, manifest v2, packages, taiko conversion, recovery | [Song Sets](SONG_SETS.md) |
 | Local settings v3, skins v2 and version index | [Local data](LOCAL_DATA.md) |
 | Local results v3 and LOCREP04 | [Results](RESULTS.md) |
-| Physical difficulty V5 | [Difficulty](CHART_DIFFICULTY.md) |
-| PP V2, local profile and global ranking V1 | [Performance](PERFORMANCE.md) |
+| Physical difficulty V7 | [Difficulty](CHART_DIFFICULTY.md) |
+| PP V4, local profile and global ranking V1 | [Performance](PERFORMANCE.md) |
 | Online ownership, security boundaries and native flow | [Online architecture](ONLINE_ARCHITECTURE.md) |
 | HTTP request/response definitions | [OpenAPI](../protocol/openapi.yaml) |
 | Backend deployment and operator commands | [Server](../server/README.md) |
@@ -27,6 +27,7 @@ behavior or a format changes. Record incompatible format changes explicitly.
 | Portable worker protocol 1 | [Worker](../workers/README.md) |
 | Product priorities | [Roadmap](ROADMAP.md) |
 | Open engineering defects and CI | [Engineering status](REFACTORING_PLAN.md) |
+| Full first-release acceptance (offline + W7–W12) | [Acceptance](ACCEPTANCE.md) |
 | Real-device and release checks | [Windows acceptance](WINDOWS_ACCEPTANCE.md) |
 | Non-runtime UI design reference | [Nightbloom](../design/ui/v2/README.md), [brand](../design/ui/v1/README.md) |
 
