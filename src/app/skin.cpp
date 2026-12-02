@@ -90,6 +90,7 @@ bool Skin::Valid(std::string& error) const {
     }
     const struct { float value, min, max; const char* label; } fields[] = {
         {lookaheadMs, 50.0f, 10000.0f, "Preview time (ms)"},
+        {backgroundDim, 0.0f, 100.0f, "Background dim"},
         {pathWidth, 0.25f, 40.0f, "Trajectory width"},
         {outlineScale, 1.0f, 8.0f, "Outline scale"},
         {fadePower, 0.1f, 8.0f, "Fade curve"},
@@ -117,8 +118,9 @@ std::string SerializeSkin(const Skin& skin) {
     for (int i = 0; i < kSkinColorCount; ++i)
         colors[kColorKeys[i]] = EncodeColor(SkinColor(skin, i));
     const Json object = {
-        {"version", 2},
+        {"version", 3},
         {"name", skin.name},
+        {"backgroundDim", skin.backgroundDim},
         {"path", {
             {"lookaheadMs", skin.lookaheadMs},
             {"width", skin.pathWidth},
@@ -153,12 +155,14 @@ bool ParseSkin(std::string_view text, Skin& result, std::string& error) {
             error = "Unsupported skin version.";
             return false;
         }
-        if (object.at("version").get<int>() != 2) {
+        const int version=object.at("version").get<int>();
+        if (version != 2 && version != 3) {
             error = "Unsupported skin version.";
             return false;
         }
         Skin parsed;
         parsed.name = object.at("name").get<std::string>();
+        parsed.backgroundDim=version==3 ? object.at("backgroundDim").get<float>() : 65.0f;
         const auto& path = object.at("path");
         parsed.lookaheadMs = path.at("lookaheadMs").get<float>();
         parsed.pathWidth = path.at("width").get<float>();

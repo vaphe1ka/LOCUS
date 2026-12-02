@@ -88,8 +88,6 @@ struct GameSettings {
     float hitSoundVolume = 0.5f;
     float metronomeVolume = 1.0f;
     static void StepAudioVolume(float& gain,int direction) noexcept;
-    int backgroundDim = 65; // PLAY/TEST/replay artwork darkening, percent
-    void StepBackgroundDim(int direction) noexcept;
     bool hitFlash = true;
     bool fullscreen = false;
     bool vsync = true;        // Prevent screen tearing; can be overridden by driver.

@@ -18,6 +18,7 @@ class HitSoundAsset;
 struct Skin {
     std::string name = "Default";
     float lookaheadMs = 800.0f; // original song-time preview, independent of practice rate
+    float backgroundDim = 65.0f; // Gameplay artwork darkening, percent
     float pathWidth = 6.0f;      // pixels near the player
     float outlineScale = 1.8f;
     float fadePower = 1.0f;      // 1 = classic LOCUS falloff
@@ -50,6 +51,9 @@ struct Skin {
     Color fieldBorder{245, 248, 252, 255}; // Thin square gameplay border.
 
     Color hitErrorColor{231,237,243,255};
+    unsigned char BackgroundVeil() const noexcept {
+        return static_cast<unsigned char>(std::lround(std::clamp(backgroundDim,0.0f,100.0f)*255.0/100.0));
+    }
     bool Valid(std::string& error) const;
 };
 

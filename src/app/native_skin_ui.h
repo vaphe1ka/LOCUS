@@ -42,7 +42,7 @@ private:
     bool cancelingText_ = false;
     std::string initialText_;
     std::unordered_map<std::string,std::string> cache_;
-    std::array<float, 8> sliderRatios_{};
+    std::array<float, 9> sliderRatios_{};
     std::array<std::string, kSkinColorCount> swatchColors_{};
 };
 } // namespace locus::app

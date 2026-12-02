@@ -138,7 +138,7 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
     if (background && background->Ready() &&
         (state.screen == Screen::Play || state.screen == Screen::Results ||
          UsesMenuMedia(state.screen) || state.screen == Screen::Editor)) {
-        const unsigned char veil = state.screen == Screen::Play ? static_cast<unsigned char>(std::lround(settings.backgroundDim*255.0/100.0))
+        const unsigned char veil = state.screen == Screen::Play ? gameplay.skin.BackgroundVeil()
             : UsesMenuMedia(state.screen) ? 132
             : state.screen == Screen::Editor ? 202 : 190;
         background->DrawCover(GetScreenWidth(), GetScreenHeight(), veil);

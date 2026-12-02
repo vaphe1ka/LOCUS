@@ -124,8 +124,6 @@ int main() {
     options.volume = 0.4f;
     options.hitSoundVolume=0.35f;
     options.metronomeVolume=0.85f;
-    options.backgroundDim=35;
-    options.StepBackgroundDim(1);
     options.hitFlash = false;
     options.fullscreen = true;
     options.vsync = false;
@@ -141,7 +139,6 @@ int main() {
                 parsed.Key(GameAction::Right) == KEY_D &&
                 parsed.volume > 0.39f && parsed.volume < 0.41f &&
                 parsed.hitSoundVolume==0.35f && parsed.metronomeVolume==0.85f &&
-                parsed.backgroundDim==40 &&
                 !parsed.hitFlash && parsed.fullscreen &&
                 parsed.Shortcut(ShortcutAction::EditorSave).key == KEY_B &&
                 parsed.Shortcut(ShortcutAction::EditorSave).ctrl &&
@@ -176,12 +173,12 @@ int main() {
     // editor-only preference must not reset a user's custom keyboard binds.
     auto existingV3 = nlohmann::json::parse(serialized);
     existingV3.erase("globalOffsetMs");
-    existingV3.erase("backgroundDim");
+    existingV3["backgroundDim"]=35; // Retired global option must not affect settings.
     existingV3.erase("editorPreviewSpeed");
     existingV3.erase("editorPreviewLengthMs");
     GameSettings preserved;
     ok &= Check(ParseGameSettings(existingV3.dump(), preserved, error) &&
-                preserved.globalOffsetMs == 0 && preserved.backgroundDim==65 &&
+                preserved.globalOffsetMs == 0 &&
                 preserved.editorPreviewSpeed == 135.0f &&
                 preserved.editorPreviewLengthMs == 800.0f &&
                 preserved.Shortcut(ShortcutAction::EditorSave).key == KEY_B &&
@@ -193,15 +190,8 @@ int main() {
                 untouched.editorPreviewSpeed == 480.0f,
                 "invalid editor preference cannot partially overwrite settings");
 
-    auto invalidDim=nlohmann::json::parse(serialized);
-    invalidDim["backgroundDim"]=101;
-    GameSettings dim=parsed;
-    ok &= Check(!ParseGameSettings(invalidDim.dump(),dim,error) &&
-                dim.backgroundDim==40,"invalid background dim leaves settings unchanged");
-    dim.backgroundDim=98; dim.StepBackgroundDim(1);
-    ok &= Check(dim.backgroundDim==100,"background dim upper clamp");
-    dim.backgroundDim=2; dim.StepBackgroundDim(-1);
-    ok &= Check(dim.backgroundDim==0,"background dim lower clamp");
+    ok &= Check(!nlohmann::json::parse(serialized).contains("backgroundDim"),
+                "background dim is no longer persisted in settings");
 
     auto invalidOffset = nlohmann::json::parse(serialized);
     invalidOffset["globalOffsetMs"] = 1001;

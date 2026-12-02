@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "name": "Default",
   "path": {
     "lookaheadMs": 800,
@@ -94,5 +94,6 @@
   "audio": {
     "hitSoundFormat": "",
     "hitSoundHex": ""
-  }
+  },
+  "backgroundDim": 65
 }

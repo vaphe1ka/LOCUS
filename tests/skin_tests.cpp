@@ -35,10 +35,21 @@ int main() {
     std::string audioError;
     audioSkin.hitSound=HitSoundAsset::Create(HitSoundFormat::Wav,wav,audioError);
     check(static_cast<bool>(audioSkin.hitSound),"decode PCM without audio device");
+    audioSkin.backgroundDim=37.0f;
     Skin decodedAudio;
     check(ParseSkin(SerializeSkin(audioSkin),decodedAudio,audioError) &&
           decodedAudio.hitSound && decodedAudio.hitSound->Bytes()==wav,
           "self-contained hitsound round trip");
+    check(decodedAudio.backgroundDim==37.0f && decodedAudio.BackgroundVeil()==94,
+          "background dim round trip");
+    auto invalidDim=nlohmann::json::parse(SerializeSkin(audioSkin));
+    invalidDim["backgroundDim"]=101;
+    check(!ParseSkin(invalidDim.dump(),decodedAudio,audioError) && decodedAudio.backgroundDim==37.0f,
+          "invalid dim rejects atomically");
+    auto legacyDim=nlohmann::json::parse(SerializeSkin(audioSkin));
+    legacyDim["version"]=2; legacyDim.erase("backgroundDim");
+    check(ParseSkin(legacyDim.dump(),decodedAudio,audioError) && decodedAudio.backgroundDim==65.0f &&
+          decodedAudio.hitSound,"v2 loads with default dim");
     check(!DecodeHitSound("0z",wav) &&
           !HitSoundAsset::Create(HitSoundFormat::Wav,"RIFF",audioError),"reject malformed audio");
     // A 5-second PCM sample exceeds the previous 2-second policy.
@@ -233,7 +244,7 @@ int main() {
     invalid.baseSpeedPxPerSecond = 2001.0f;
     check(!invalid.Valid(error), "reject invalid base speed");
     // The settings catalog binds labels, toggles and ranges to real fields.
-    check(SkinSettingCount(0) == 8 && SkinSettingCount(1) == 8 &&
+    check(SkinSettingCount(0) == 9 && SkinSettingCount(1) == 8 &&
           SkinSettingCount(2) == 0 &&
           std::string(GetSkinSetting(0, 0)->label) == "PREVIEW TIME (MS)" &&
           std::string(GetSkinSetting(1, 5)->label) == "CAMERA LAG (MS)" &&
