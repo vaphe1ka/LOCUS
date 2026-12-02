@@ -743,3 +743,13 @@ group of exact smaller cells when their metrical accents differ, so a
 shared articulation can express a sparse recurring accent rather than
 all-or-none on each short cell. The existing 1..32/128 and repeated 8-hit
 placement assertions remain unchanged. CI must confirm the fix.
+
+W11.4 read-load fixture: existing 10k catalog is extended by 1,000 synthetic
+players and 100k synthetic verified score rows on 50 visible ranked maps.
+The actual ranking rebuild and six public/authenticated metadata read paths
+are exercised with ten concurrent persistent HTTP connections, 120 measured
+requests per path, warmup outside sampling and bounded response checks.
+CI publishes p50/p95/p99/max and target misses as a JSON artifact with
+runner CPU/memory and dataset metadata. Timings are local CI diagnostics,
+not the declared release-host sign-off; transfer, verification/queue latency,
+alerts and real-host measurements remain open.
