@@ -700,3 +700,12 @@ missing legacy bytes. CI remains pending.
 
 CI scheduling now supersedes older runs of the same workflow and push/PR ref;
 manual dispatches remain independent. Test coverage and path filters are unchanged.
+
+W11.2 orphan lifecycle: explicit dry-run quarantine/sweep with 24h canonical
+age, separate seven-day quarantine grace, bounded 256-file mutation and
+fresh all-history SQL references under exclusive root ownership. Missing
+required objects or length inconsistency blocks mutation; newly referenced
+quarantine is protected. Verified no-replace restore is available. Private
+enqueue-file holds the same lease across bytes and SQL admission. Retained
+job/score policy, aggregate reservations and physical fault acceptance remain
+open. The private object layout now recognizes quarantine filenames.
