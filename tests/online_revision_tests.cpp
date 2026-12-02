@@ -159,6 +159,10 @@ int main() {
         installed.front().representative.publicationId==r.publicationId&&
         installed.front().knownRevisionIds==std::vector<std::string>{r.revisionId},
         "installed publication inventory",error);
+    const auto cached=FindCachedRevision(*scoped,r.revisionId);
+    Check(cached&&cached->publicationId==r.publicationId&&
+        !FindCachedRevision(*scoped,r.difficultyId)&&!FindCachedRevision(*scoped,"../evil"),
+        "exact cached receipt probe");
     Check(installed.front().title=="Online"&&installed.front().difficulties.size()==2&&
         installed.front().difficulties[0].revisionId==r.revisionId&&
         installed.front().difficulties[1].title=="Other"&&

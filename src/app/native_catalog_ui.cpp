@@ -191,7 +191,7 @@ bool NativeCatalogUi::Sync(const account::SessionView& session,const account::Ca
             const auto caption=core::utf8::Truncate(e.title+" / "+e.artist+" / "+e.difficulty+
                 (e.mapper.empty()?"":" / "+e.mapper),100);
             markup+="<button class='online-row' data-action='online-select' data-revision='"+
-                EscapeRml(e.revisionId)+"'><span class='button-label'>"+EscapeRml(Stars(e.stars)+" ★  "+caption)+
+                EscapeRml(e.revisionId)+"'><span class='button-label'>"+EscapeRml(Stars(e.stars)+" ★  "+(e.cached?"[LOCAL] ":"")+caption)+
                 "</span></button>";
         }
         if(auto* rows=document_->GetElementById("online-rows")) rows->SetInnerRML(markup);
@@ -286,6 +286,7 @@ void NativeCatalogUi::Details() {
     else if(row&&row->revisionId==fetch_.revisionId&&fetch_.phase==Phase::Succeeded)status="Installed — verified archive";
     else if(row&&row->revisionId==fetch_.revisionId&&(fetch_.phase==Phase::Failed||fetch_.phase==Phase::Cancelled))status=Status(fetch_.status);
     else if(row&&!supported)status="Unsupported difficulty version";
+    else if(row&&row->cached)status="Cached locally / integrity checked before play";
     if(!playbackError_.empty())status=playbackError_;
     switch(launch_.phase){
     case LP::QueuedPrepare:case LP::Preparing:status="Preparing verified revision...";break;

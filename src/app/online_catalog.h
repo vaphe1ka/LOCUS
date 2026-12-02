@@ -24,6 +24,7 @@ struct CatalogEntry {
     std::uint64_t audioDurationMs=0;
     bool ranked=false;
     std::string mapper,ownerId,ownerName;
+    bool cached=false; // local presence only, never a server response field
 };
 struct CatalogPage {
     std::vector<CatalogEntry> items;
@@ -35,6 +36,11 @@ struct CatalogPage {
 };
 std::optional<std::string> CatalogPath(std::string_view after={},const CatalogQuery& query={});
 std::optional<CatalogPage> ParseCatalog(const net::HttpResult& response,std::string_view after={},const CatalogQuery& query={});
+// Match immutable local receipts against the exact visible server page.
+// No catalog-wide disk scan; a set detail binds all siblings to one archive.
+void AnnotateCachedCatalog(const std::filesystem::path& root,CatalogPage& page);
+// Update an already visible page after successful (not discarded) download.
+bool MarkCatalogDownloaded(CatalogPage& page,std::string_view revisionId);
 std::optional<std::string> ThumbnailPath(const CatalogPage& page);
 bool ReadThumbnail(CatalogPage& page,net::HttpResult response);
 struct CatalogResult {

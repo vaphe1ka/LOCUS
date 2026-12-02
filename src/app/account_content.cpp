@@ -554,6 +554,14 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
             map={MapFetchPhase::Idle,{},owner,online::FetchStatus::Success,map.revision+1};
             return;
         }
+        if(!discard&&status==online::FetchStatus::Success&&content_.catalog.page&&
+            content_.catalog.playerId==owner){
+            auto updated=std::make_shared<online::CatalogPage>(*content_.catalog.page);
+            if(online::MarkCatalogDownloaded(*updated,id)){
+                content_.catalog.page=std::move(updated);
+                ++content_.catalog.revision;
+            }
+        }
         content_.mapFetch.status=status;
         content_.mapFetch.phase=status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
             status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;

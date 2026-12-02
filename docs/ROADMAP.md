@@ -469,7 +469,10 @@ from verified archives on the worker. Server revision IDs are attached only
 from actual matching receipts; unknown IDs stay empty. An offline-only worker
 preparation lease now selects any authored difficulty from a verified archive
 without network or a sibling server ID; tests cover cancellation, unknown IDs,
-withdrawn server access and corrupted archives. Integration with ordinary
+withdrawn server access and corrupted archives. ONLINE catalog now marks cached
+revisions on worker-side receipt/size checks, including all current siblings
+in set detail, and updates the visible page after a completed download.
+This is a presence indicator only, not integrity or authorization. Integration with ordinary
 offline/online PLAY are still pending. Full CI is blocked by the independent
 Taiko conversion regression; physical acceptance remains pending.
 Use the private stand and Windows acceptance guides as execution procedures,

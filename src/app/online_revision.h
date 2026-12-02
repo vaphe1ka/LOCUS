@@ -115,6 +115,11 @@ PrepareResult PrepareRevision(RevisionSource& source,const std::filesystem::path
 bool ValidatePlaybackDuration(const PreparedRevision& prepared,double actualSeconds,
                               std::string& error);
 
+// Cheap worker-only cache presence probe. Does not hash, unpack or
+// authorize anything. The full archive is always reverified before play.
+std::optional<Revision> FindCachedRevision(const std::filesystem::path& root,
+    std::string_view revisionId);
+
 // Lightweight installed archive inventory. Each entry describes a complete
 // immutable publication, not just the difficulty used to download it.
 // No network or authorization; callers must reauthorize online play.

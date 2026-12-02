@@ -1,6 +1,7 @@
 #include "app/online_catalog.h"
 #include "core/strict_json.h"
 #include "core/utf8.h"
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <set>
@@ -142,6 +143,30 @@ std::optional<CatalogPage> ParseCatalog(const net::HttpResult& response,std::str
         }
         return result;
     } catch (const Json::exception&) { return {}; }
+}
+bool MarkCatalogDownloaded(CatalogPage& page,std::string_view revisionId) {
+    auto selected=std::find_if(page.items.begin(),page.items.end(),
+        [&](const auto& row){return row.revisionId==revisionId;});
+    if(selected==page.items.end())return false;
+    bool changed=false;
+    for(auto& row:page.items){
+        if(!row.cached&&(row.revisionId==revisionId||
+            (!page.publicationId.empty()&&row.setId==selected->setId))){
+            row.cached=true;changed=true;
+        }
+    }
+    return changed;
+}
+void AnnotateCachedCatalog(const std::filesystem::path& root,CatalogPage& page) {
+    for(auto& row:page.items)row.cached=false;
+    for(const auto& row:page.items){
+        const auto saved=FindCachedRevision(root,row.revisionId);
+        if(!saved||saved->setId!=row.setId||saved->difficultyId!=row.difficultyId||
+            (!page.publicationId.empty()&&(saved->publicationId!=page.publicationId||
+                saved->archive.bytes!=page.archiveBytes)))continue;
+        MarkCatalogDownloaded(page,row.revisionId);
+        if(!page.publicationId.empty())break;
+    }
 }
 std::optional<std::string> ThumbnailPath(const CatalogPage& page) {
     if(page.items.empty()||!PackagePath(page.items.front().setId)||!PackagePath(page.publicationId)||

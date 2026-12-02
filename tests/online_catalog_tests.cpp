@@ -80,6 +80,15 @@ int main(){
     auto complete=ParseCatalog(Response(detail),{},set);
     Check(complete&&complete->items[0].setId==set.detailSet&&complete->tags.size()==2&&
         complete->publicationId==Id(999)&&complete->archiveBytes==100,"complete set detail");
+    Check(!complete->items[0].cached,"server catalog cannot claim local installation");
+    auto sibling=complete->items[0];
+    sibling.revisionId=Id(52);
+    complete->items.push_back(sibling);
+    Check(!MarkCatalogDownloaded(*complete,Id(99999))&&
+        MarkCatalogDownloaded(*complete,Id(51))&&complete->items[0].cached&&complete->items[1].cached&&
+        !MarkCatalogDownloaded(*complete,Id(51)),"one complete archive marks current set siblings");
+    Check(MarkCatalogDownloaded(*parsed,Id(1))&&parsed->items[0].cached&&!parsed->items[1].cached,
+        "search results mark exact revision only");
     std::string rgb(ThumbnailBytes,'\0');
     detail["thumbnailSha256"]=HashContentBytes(rgb);
     auto withThumb=ParseCatalog(Response(detail),{},set);

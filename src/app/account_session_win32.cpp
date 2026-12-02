@@ -178,6 +178,8 @@ public:
         const auto limit=query.detailSet.empty()?online::CatalogResponseLimit:online::SetDetailResponseLimit;
         auto result=online::ReadCatalog(api_->Get(*path,current.tokens.access,limit,cancel),after,query);
         if(result.page&&!cancel.load()){
+            if(const auto root=online::StoreForOrigin(directory_,config_.apiOrigin))
+                online::AnnotateCachedCatalog(*root,*result.page);
             if(const auto thumb=online::ThumbnailPath(*result.page))
                 online::ReadThumbnail(*result.page,api_->Get(*thumb,current.tokens.access,online::ThumbnailBytes,cancel));
         }

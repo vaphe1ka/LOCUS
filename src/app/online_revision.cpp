@@ -556,6 +556,16 @@ PrepareResult PrepareRevision(RevisionSource& source,const fs::path& root,std::s
     if (result.status!=FetchStatus::Success) result.lease.reset();
     return result;
 }
+std::optional<Revision> FindCachedRevision(const fs::path& root,std::string_view id) {
+    std::string error;
+    if(!Uuid(id)||!Store(root,false,error))return {};
+    const auto saved=ReadReceipt(root/"revisions"/(std::string(id)+".json"),id);
+    if(!saved)return {};
+    const auto archive=ArchivePath(root,*saved);
+    std::error_code ec;
+    if(!Plain(archive,fs::file_type::regular)||fs::file_size(archive,ec)!=saved->archive.bytes||ec)return {};
+    return saved;
+}
 bool ListInstalledPublications(const fs::path& root,
     std::vector<InstalledPublication>& publications,std::string& error) {
     if (!Store(root,false,error)) return false;
