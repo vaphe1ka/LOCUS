@@ -16,10 +16,24 @@
       <button id="home-settings" class="home-action" data-action="home-settings"><span class="button-label">SETTINGS</span></button>
     </div>
   </div>
+  <div id="home-privacy-panel">
+    <div id="home-privacy-heading">ACCOUNT DATA</div>
+    <div class="privacy-copy">Request a copy of your data or request account deletion. The operator reviews each request; no data is deleted immediately.</div>
+    <div id="home-privacy-status"></div>
+    <div id="home-privacy-export-state"></div>
+    <button id="home-privacy-export" data-action="privacy-export" class="secondary">REQUEST DATA EXPORT</button>
+    <div id="home-privacy-deletion-state"></div>
+    <button id="home-privacy-delete" data-action="privacy-delete" class="secondary">REQUEST ACCOUNT DELETION</button>
+    <div class="privacy-actions">
+      <button id="home-privacy-refresh" data-action="privacy-refresh" class="quiet">REFRESH STATUS</button>
+      <button id="home-privacy-back" data-action="privacy-back" class="quiet">BACK</button>
+    </div>
+  </div>
   <button id="home-profile" class="quiet" data-action="home-profile"><span id="home-profile-label" class="button-label">LOCAL PROFILE</span></button>
   <div id="home-account-panel">
     <button id="home-account" class="quiet" data-action="home-account"><span class="button-label">SIGN IN</span></button>
     <div id="home-account-status">OFFLINE</div>
+    <button id="home-privacy" data-action="home-privacy" class="quiet">ACCOUNT DATA</button>
     <button id="home-online" data-action="home-online" class="secondary"><span class="button-label">ONLINE MAPS</span></button>
   </div>
   <div id="home-notice"></div>

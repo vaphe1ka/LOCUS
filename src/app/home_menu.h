@@ -9,6 +9,9 @@ namespace locus::app {
 struct HomeMenuUi {
     PlayerProfileView profile;
     account::HomeView account;
+    account::PrivacyView privacy;
+    std::string privacyOwner;
+    bool privacyEnabled=false;
 };
 
 } // namespace locus::app

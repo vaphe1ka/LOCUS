@@ -860,3 +860,11 @@ profiles. Tests cover cross-account isolation and concurrent confirmation.
 Actual exports, erasure decisions, secure delivery and provider recovery
 remain operator responsibilities. The prior invitation test now checks a
 still-linked subject rather than the deliberately unlinked alpha fixture.
+
+W12.1 native account-data panel now displays the two private receipt states,
+explicitly requests export/deletion and refreshes after ambiguous errors
+without automatic write replay. All requests use the existing single
+account worker, captured owner/generation and cancellation on logout.
+No network call on the frame thread. Inactive signed-subject API access
+exists, but the current native suspended-account view cannot retain a
+normal session; an independent support/identity path remains required.

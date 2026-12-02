@@ -19,7 +19,7 @@ bool SessionManager::ContentBusyLocked() const noexcept {
         Busy(content_.profile.phase) ||
         Busy(content_.ranking.phase) || Busy(content_.review.phase) ||
         Busy(content_.ownerSet.phase) ||
-        Busy(content_.publication.phase);
+        Busy(content_.publication.phase) || Busy(content_.privacy.phase);
 }
 bool SessionManager::ContentQueuedLocked() const noexcept {
     return content_.mapFetch.phase==MapFetchPhase::Queued ||
@@ -29,7 +29,7 @@ bool SessionManager::ContentQueuedLocked() const noexcept {
         content_.profile.phase==MapFetchPhase::Queued ||
         content_.ranking.phase==MapFetchPhase::Queued || content_.review.phase==MapFetchPhase::Queued ||
         content_.ownerSet.phase==MapFetchPhase::Queued ||
-        content_.publication.phase==MapFetchPhase::Queued;
+        content_.publication.phase==MapFetchPhase::Queued || content_.privacy.phase==MapFetchPhase::Queued;
 }
 bool SessionManager::CanBeginUserOperationLocked() const {
     return !shutdown_ && desired_ && view_.phase==SessionPhase::SignedIn &&
@@ -45,6 +45,7 @@ void SessionManager::CancelContentLocked() noexcept {
     content_.reviewCancel.store(true);
     content_.ownerSetCancel.store(true);
     content_.publicationCancel.store(true);
+    content_.privacyCancel.store(true);
 }
 
 void SessionManager::ClearContentLocked() {
@@ -63,6 +64,31 @@ void SessionManager::ClearContentLocked() {
     const auto publicationRevision=content_.publication.revision+1;
     content_.publication={};content_.publication.revision=publicationRevision;content_.publicationArchive.clear();
     content_.publicationRetry=false;
+    const auto privacyRevision=content_.privacy.revision+1;
+    content_.privacy={};content_.privacy.revision=privacyRevision;
+    content_.privacyAction=PrivacyAction::None;content_.privacyExpected=0;
+}
+PrivacyView SessionManager::PrivacySnapshot() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return content_.privacy;
+}
+bool SessionManager::BeginPrivacy(PrivacyAction action,std::string_view owner,std::uint64_t revision) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto& view=content_.privacy;
+    if(!PrivacyPath(action)||!CanBeginUserOperationLocked()||view_.player->id!=owner||view.revision!=revision)return false;
+    int expected=0;
+    if(action!=PrivacyAction::Refresh){
+        if(view.phase!=MapFetchPhase::Succeeded||view.playerId!=owner||!view.page)return false;
+        const auto& receipt=action==PrivacyAction::Export?view.page->exportRequest:view.page->deletionRequest;
+        if(receipt&&receipt->state==PrivacyState::Pending)return false;
+        expected=receipt?receipt->version:0;
+        if(!PrivacyBody(action,expected))return false;
+    }
+    content_.privacyCancel.store(false);
+    content_.privacyAction=action;content_.privacyExpected=expected;
+    view.phase=MapFetchPhase::Queued;view.playerId=std::string(owner);++view.revision;
+    wake_.notify_one();
+    return true;
 }
 bool SessionManager::BeginMapFetch(std::string_view id) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -511,6 +537,38 @@ bool SessionManager::BeginCatalogMapFetch(std::string_view id,std::uint64_t revi
 // Returns with the same account mutex held, even for discarded responses.
 void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,const Session& session) {
     if (std::chrono::steady_clock::now() >= RefreshAt(session)) return;
+    if(content_.privacy.phase==MapFetchPhase::Queued){
+        auto& current=content_.privacy;
+        const auto owner=current.playerId;
+        const auto action=content_.privacyAction;
+        const auto expected=content_.privacyExpected;
+        current.phase=MapFetchPhase::Running;++current.revision;
+        const auto generation=current.revision;
+        lock.unlock();
+        PrivacyResult result;
+        try{result=backend_->Privacy(session,action,expected,content_.privacyCancel);}catch(...){}
+        lock.lock();
+        if(shutdown_||!desired_||current.phase!=MapFetchPhase::Running||
+            current.revision!=generation||current.playerId!=owner)return;
+        if(content_.privacyCancel.load())result.status=online::FetchStatus::Cancelled;
+        if(result.status==online::FetchStatus::Success){
+            bool valid=result.page.has_value();
+            if(valid&&action!=PrivacyAction::Refresh){
+                const auto& receipt=action==PrivacyAction::Export?result.page->exportRequest:result.page->deletionRequest;
+                valid=receipt&&receipt->version==expected+1&&receipt->state==PrivacyState::Pending;
+            }
+            if(!valid)result.status=online::FetchStatus::InvalidDescriptor;
+        }
+        current.status=result.status;
+        // Never repeat an ambiguous write. Only a fresh GET can re-enable
+        // new confirmations after a failure or server-side conflict.
+        if(result.status==online::FetchStatus::Success)current.page=std::move(result.page);
+        else current.page.reset();
+        current.phase=result.status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
+            result.status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
+        content_.privacyAction=PrivacyAction::None;++current.revision;
+        return;
+    }
     if (content_.publication.phase==MapFetchPhase::Queued){
         const auto request=content_.publication.request;
         const auto owner=content_.publication.playerId;

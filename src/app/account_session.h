@@ -14,6 +14,10 @@
 namespace locus::app::account {
 // This interface is used only by the session owner thread. Transport adapters
 // may return a new session but must never publish a profile themselves.
+struct PrivacyResult {
+    online::FetchStatus status=online::FetchStatus::TransportFailed;
+    std::optional<PrivacyPage> page;
+};
 class SessionBackend {
 public:
     virtual ~SessionBackend() = default;
@@ -26,6 +30,9 @@ public:
     virtual void Close() noexcept {}
     virtual SignInResult Refresh(const Session& current, const std::atomic_bool& cancel) = 0;
     virtual bool Revoke(const Session& current, const std::atomic_bool& cancel) = 0;
+    virtual PrivacyResult Privacy(const Session&,PrivacyAction,int,const std::atomic_bool&) {
+        return {online::FetchStatus::Unavailable,{}};
+    }
     virtual online::PrepareResult PrepareMap(const Session&,std::string_view,const std::atomic_bool&) {
         return {online::FetchStatus::Unavailable,{}};
     }
@@ -108,6 +115,13 @@ struct SessionView {
 };
 
 enum class MapFetchPhase { Idle, Queued, Running, Succeeded, Failed, Cancelled };
+struct PrivacyView {
+    MapFetchPhase phase=MapFetchPhase::Idle;
+    std::string playerId;
+    online::FetchStatus status=online::FetchStatus::Success;
+    std::optional<PrivacyPage> page;
+    std::uint64_t revision=0;
+};
 struct MapFetchView {
     MapFetchPhase phase = MapFetchPhase::Idle;
     std::string revisionId;
@@ -314,6 +328,8 @@ public:
     bool BeginRestore();
     void SignOut();
     SessionView Snapshot() const;
+    bool BeginPrivacy(PrivacyAction action,std::string_view expectedOwner,std::uint64_t expectedRevision);
+    PrivacyView PrivacySnapshot() const;
     OnlineBrowserView BrowserSnapshot() const;
     OnlineDeliveryView DeliverySnapshot() const;
     bool BeginMapFetch(std::string_view revisionId);
@@ -441,6 +457,10 @@ private:
         bool visibilityWithdraw=false;
         std::atomic_bool ownerSetCancel{false};
         PublicationView publication;
+        PrivacyView privacy;
+        PrivacyAction privacyAction=PrivacyAction::None;
+        int privacyExpected=0;
+        std::atomic_bool privacyCancel{false};
         std::filesystem::path publicationArchive;
         bool publicationRetry=false;
         std::atomic_bool publicationCancel{false};

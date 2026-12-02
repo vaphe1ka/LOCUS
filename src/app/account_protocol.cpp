@@ -214,4 +214,39 @@ std::optional<std::string> ParseSuspension(const net::HttpResult& response) {
     if(!reason||!core::utf8::ValidName(*reason,256,1024))return {};
     return *reason;
 }
+std::optional<PrivacyPage> ParsePrivacy(const net::HttpResult& response) {
+    const auto json=Object(response,PlayerLimit);
+    if(!json||json->size()!=2||!json->contains("export")||!json->contains("deletion"))return {};
+    PrivacyPage page;
+    auto read=[](const Json& value,std::optional<PrivacyReceipt>& receipt){
+        if(value.is_null())return true;
+        if(!value.is_object()||value.size()!=3)return false;
+        const auto id=String(value,"id"),state=String(value,"state");
+        auto version=value.find("version");
+        if(!id||!ValidId(*id)||!state||version==value.end()||!version->is_number_unsigned()||
+            *version<1||*version>2147483646)return false;
+        PrivacyState parsed;
+        if(*state=="pending")parsed=PrivacyState::Pending;
+        else if(*state=="fulfilled")parsed=PrivacyState::Fulfilled;
+        else if(*state=="declined")parsed=PrivacyState::Declined;
+        else return false;
+        receipt=PrivacyReceipt{*id,version->get<int>(),parsed};return true;
+    };
+    if(!read(json->at("export"),page.exportRequest)||!read(json->at("deletion"),page.deletionRequest)||
+        (page.exportRequest&&page.deletionRequest&&page.exportRequest->id==page.deletionRequest->id))return {};
+    return page;
+}
+std::optional<std::string> PrivacyPath(PrivacyAction action) {
+    switch(action){
+    case PrivacyAction::Refresh:return "/api/v1/account/privacy";
+    case PrivacyAction::Export:return "/api/v1/account/privacy/export";
+    case PrivacyAction::Deletion:return "/api/v1/account/privacy/deletion";
+    default:return {};
+    }
+}
+std::optional<std::string> PrivacyBody(PrivacyAction action,int expectedVersion) {
+    if((action!=PrivacyAction::Export&&action!=PrivacyAction::Deletion)||
+        expectedVersion<0||expectedVersion>=2147483646)return {};
+    return Json{{"expectedVersion",expectedVersion},{"confirm",true}}.dump();
+}
 } // namespace locus::app::account

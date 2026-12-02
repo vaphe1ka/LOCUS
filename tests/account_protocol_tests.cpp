@@ -78,5 +78,16 @@ int main() {
     Check(!account::ParseSuspension(Json(R"({"active":true,"version":2,"reason":null})")),"active account not suspended");
     Check(!account::ParseSuspension(Json(R"({"active":false,"version":-1,"reason":"Review"})")),"invalid epoch");
     Check(!account::ParseSuspension(Json(R"({"active":false,"version":2,"reason":"bad\nreason"})")),"control in reason");
+    const std::string privacy=R"({"export":{"id":"aaaaaaaa-0000-0000-0000-000000000001","version":1,"state":"pending"},"deletion":null})";
+    auto page=account::ParsePrivacy(Json(privacy));
+    Check(page&&page->exportRequest&&page->exportRequest->version==1&&!page->deletionRequest,"privacy receipt");
+    Check(bool(account::ParsePrivacy(Json(R"({"export":null,"deletion":null})"))),"empty privacy page");
+    Check(!account::ParsePrivacy(Json(Replace(privacy,"pending","deleted"))),"invalid privacy state");
+    Check(!account::ParsePrivacy(Json(Replace(privacy,"\"version\":1","\"version\":-1"))),"invalid privacy version");
+    Check(!account::ParsePrivacy(Json(Replace(privacy,"\"deletion\":null","\"owner\":null"))),"invalid privacy shape");
+    Check(account::PrivacyPath(account::PrivacyAction::Deletion)=="/api/v1/account/privacy/deletion","privacy path");
+    Check(account::PrivacyBody(account::PrivacyAction::Export,0)==R"({"confirm":true,"expectedVersion":0})","explicit privacy confirmation");
+    Check(!account::PrivacyBody(account::PrivacyAction::Refresh,0)&&
+        !account::PrivacyBody(account::PrivacyAction::Deletion,-1),"invalid privacy confirmation");
     return 0;
 }

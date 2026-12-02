@@ -530,6 +530,9 @@ int main(int argc, char** argv) try {
                 homeUi.account = locus::app::account::Present(onlineSession);
                 onlineRevision = onlineSession.revision;
             }
+            homeUi.privacyOwner=onlineSession.player?onlineSession.player->id:std::string{};
+            homeUi.privacyEnabled=onlineSession.phase==locus::app::account::SessionPhase::SignedIn;
+            homeUi.privacy=onlineAccount->PrivacySnapshot();
         }
         if(onlineLibraryDirty&&(state.screen==Screen::Home||state.screen==Screen::SongSelect)){
             using Phase=locus::app::account::MapFetchPhase;
@@ -728,6 +731,8 @@ int main(int argc, char** argv) try {
                 onlineAccount->BeginSignIn();
             else if (menuEvents.accountAction == locus::app::account::Action::SignOut)
                 onlineAccount->SignOut();
+            else if(menuEvents.privacyAction!=locus::app::account::PrivacyAction::None)
+                onlineAccount->BeginPrivacy(menuEvents.privacyAction,menuEvents.privacyOwner,menuEvents.privacyRevision);
         }
         if (!onlineRun && (state.screen == Screen::SongSelect || state.screen == Screen::Results) &&
             menuEvents.viewResultIndex >= 0 &&

@@ -46,6 +46,22 @@ std::optional<Player> ParsePlayer(const net::HttpResult& response);
 // Engaged (including empty reason) only for a valid suspended-account reply.
 std::optional<std::string> ParseSuspension(const net::HttpResult& response);
 
+// Private receipt contract; neither tokens nor exported personal data are
+// part of this bounded snapshot.
+enum class PrivacyAction { None, Refresh, Export, Deletion };
+enum class PrivacyState { Pending, Fulfilled, Declined };
+struct PrivacyReceipt {
+    std::string id;
+    int version=0;
+    PrivacyState state=PrivacyState::Pending;
+};
+struct PrivacyPage {
+    std::optional<PrivacyReceipt> exportRequest,deletionRequest;
+};
+std::optional<PrivacyPage> ParsePrivacy(const net::HttpResult& response);
+std::optional<std::string> PrivacyPath(PrivacyAction action);
+std::optional<std::string> PrivacyBody(PrivacyAction action,int expectedVersion);
+
 enum class SignInStatus { Success, InvalidConfiguration, DiscoveryFailed, BrowserFailed,
     Denied, Cancelled, TimedOut, ExchangeFailed, PlayerRejected, TransportFailed,
     NoSavedSession, CredentialStorageFailed, SessionBusy, Suspended, InviteConflict };

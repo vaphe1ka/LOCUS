@@ -187,6 +187,29 @@ public:
         }else response=api_->Get(*path,current.tokens.access,online::ReviewResponseLimit,cancel);
         return online::ReadReview(response,request,*roles);
     }
+    PrivacyResult Privacy(const Session& session,PrivacyAction action,int expected,const std::atomic_bool& cancel) override {
+        using F=online::FetchStatus;
+        if(cancel.load())return {F::Cancelled,{}};
+        if(!leased_)return {F::Unauthorized,{}};
+        const auto path=PrivacyPath(action);
+        if(!path)return {F::InvalidDescriptor,{}};
+        if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if(!api_)return {F::TransportFailed,{}};
+        net::HttpResult response;
+        if(action==PrivacyAction::Refresh)response=api_->Get(*path,session.tokens.access,PlayerLimit,cancel);
+        else {
+            const auto body=PrivacyBody(action,expected);
+            if(!body)return {F::InvalidDescriptor,{}};
+            response=api_->PutJson(*path,session.tokens.access,*body,PlayerLimit,cancel);
+        }
+        if(response.error==net::HttpError::Cancelled)return {F::Cancelled,{}};
+        if(response.error!=net::HttpError::None)return {F::TransportFailed,{}};
+        if(response.status==401||response.status==403)return {F::Unauthorized,{}};
+        if(response.status==429)return {F::RateLimited,{}};
+        if(response.status!=200)return {F::Unavailable,{}};
+        auto page=ParsePrivacy(response);
+        return page?PrivacyResult{F::Success,std::move(page)}:PrivacyResult{F::InvalidDescriptor,{}};
+    }
     online::RankingResult FetchRanking(const Session&,const std::atomic_bool& cancel) override {
         if(cancel.load())return {online::FetchStatus::Cancelled,{}};
         if(!leased_)return {online::FetchStatus::Unauthorized,{}};

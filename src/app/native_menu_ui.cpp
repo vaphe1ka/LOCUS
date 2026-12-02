@@ -435,6 +435,11 @@ void NativeMenuUi::ProcessEvent(Rml::Event& event) {
         else if (action == "home-profile") pendingHomeAction_=HomeAction::Profile;
         else if (action == "home-account") pendingHomeAction_=HomeAction::Account;
         else if (action == "home-online") pendingHomeAction_=HomeAction::Online;
+        else if (action == "home-privacy") pendingHomeAction_=HomeAction::Privacy;
+        else if (action == "privacy-back") pendingHomeAction_=HomeAction::PrivacyBack;
+        else if (action == "privacy-refresh") pendingHomeAction_=HomeAction::PrivacyRefresh;
+        else if (action == "privacy-export") pendingHomeAction_=HomeAction::PrivacyExport;
+        else if (action == "privacy-delete") pendingHomeAction_=HomeAction::PrivacyDeletion;
         return;
     }
     if (visiblePage_ == Page::Online) {
@@ -710,6 +715,43 @@ void NativeMenuUi::UpdateSettings(GameSettings& settings, SettingsUi& ui,
     settingsPresenter_.EndFrame();
 }
 
+void NativeMenuUi::SyncPrivacy(const HomeMenuUi& home) {
+    if(!privacyOpenOwner_.empty()&&privacyOpenOwner_!=home.privacyOwner)privacyOpenOwner_.clear();
+    const bool open=!privacyOpenOwner_.empty();
+    auto element=[this](const char* id){return homeDocument_->GetElementById(id);};
+    element("home-privacy")->SetProperty("display",!open&&home.privacyEnabled?"inline-block":"none");
+    element("home-main")->SetProperty("display",open?"none":"flex");
+    element("home-privacy-panel")->SetProperty("display",open?"flex":"none");
+    if(!open){lastPrivacyRevision_=~std::uint64_t(0);return;}
+    const auto& view=home.privacy;
+    if(lastPrivacyRevision_==view.revision&&lastPrivacyEnabled_==home.privacyEnabled)return;
+    lastPrivacyRevision_=view.revision;lastPrivacyEnabled_=home.privacyEnabled;
+    using P=account::MapFetchPhase;using S=account::PrivacyState;using F=online::FetchStatus;
+    const bool busy=view.phase==P::Queued||view.phase==P::Running;
+    const bool ready=view.phase==P::Succeeded&&view.playerId==home.privacyOwner&&view.page.has_value();
+    auto enable=[&](const char* id,bool value){
+        auto* button=element(id);if(value)button->RemoveAttribute("disabled");else button->SetAttribute("disabled",true);
+    };
+    auto receiptText=[](const std::optional<account::PrivacyReceipt>& receipt){
+        if(!receipt)return std::string("NO REQUEST");
+        const auto state=receipt->state==S::Pending?"PENDING":receipt->state==S::Fulfilled?"FULFILLED":"DECLINED";
+        return std::string(state)+" / "+receipt->id;
+    };
+    UpdateRmlText(element("home-privacy-export-state"),ready?"EXPORT: "+receiptText(view.page->exportRequest):"EXPORT: STATUS UNKNOWN");
+    UpdateRmlText(element("home-privacy-deletion-state"),ready?"DELETION: "+receiptText(view.page->deletionRequest):"DELETION: STATUS UNKNOWN");
+    auto available=[](const std::optional<account::PrivacyReceipt>& receipt){
+        return !receipt||(receipt->state!=S::Pending&&receipt->version<2147483646);
+    };
+    enable("home-privacy-export",home.privacyEnabled&&ready&&available(view.page->exportRequest));
+    enable("home-privacy-delete",home.privacyEnabled&&ready&&available(view.page->deletionRequest));
+    enable("home-privacy-refresh",home.privacyEnabled&&!busy);
+    std::string status=busy?"CHECKING SERVER":ready?"RESOLVED REQUESTS CAN BE RENEWED AFTER 24 HOURS":
+        view.phase==P::Failed?(view.status==F::RateLimited?"REQUEST LIMITED / REFRESH LATER":"STATUS UNCONFIRMED / REFRESH BEFORE RETRY"):
+        "REFRESH STATUS TO CONTINUE";
+    if(!home.privacyEnabled)status="WAIT FOR ACCOUNT SESSION";
+    UpdateRmlText(element("home-privacy-status"),status);
+}
+
 void NativeMenuUi::UpdateHome(FrameInput& input, const std::string& status,
                               const HomeMenuUi& home, MenuEvents& events, bool canBrowseOnline) {
     if (!HomeAvailable()) return;
@@ -735,7 +777,8 @@ void NativeMenuUi::UpdateHome(FrameInput& input, const std::string& status,
             UpdateRmlText(label, accountView.status);
         lastAccountView_ = accountView;
     }
-    const bool onlineVisible=canBrowseOnline&&OnlineAvailable();
+    SyncPrivacy(home);
+    const bool onlineVisible=canBrowseOnline&&OnlineAvailable()&&privacyOpenOwner_.empty();
     if(onlineVisible!=lastOnlineVisible_) {
         if(auto* button=homeDocument_->GetElementById("home-online"))
             button->SetProperty("display",onlineVisible?"inline-block":"none");
@@ -760,7 +803,25 @@ void NativeMenuUi::UpdateHome(FrameInput& input, const std::string& status,
     if (auto* focused = context_->GetFocusElement();
         focused && focused->GetTagName() == "button")
         SuppressGlobalMenuShortcuts(input);
+    if(!privacyOpenOwner_.empty()){
+        const bool back=input.backPressed||pendingHomeAction_==HomeAction::PrivacyBack;
+        SuppressGlobalMenuShortcuts(input);
+        if(back){privacyOpenOwner_.clear();pendingHomeAction_=HomeAction::None;SyncPrivacy(home);}
+    }
+    auto privacy=[&](account::PrivacyAction action){
+        if(!home.privacyEnabled||home.privacyOwner.empty())return;
+        events.privacyAction=action;events.privacyOwner=home.privacyOwner;events.privacyRevision=home.privacy.revision;
+    };
     switch (pendingHomeAction_) {
+        case HomeAction::Privacy:
+            if(home.privacyEnabled&&!home.privacyOwner.empty()){
+                privacyOpenOwner_=home.privacyOwner;SyncPrivacy(home);privacy(account::PrivacyAction::Refresh);
+            }
+            break;
+        case HomeAction::PrivacyBack:privacyOpenOwner_.clear();SyncPrivacy(home);break;
+        case HomeAction::PrivacyRefresh:if(!privacyOpenOwner_.empty())privacy(account::PrivacyAction::Refresh);break;
+        case HomeAction::PrivacyExport:if(!privacyOpenOwner_.empty())privacy(account::PrivacyAction::Export);break;
+        case HomeAction::PrivacyDeletion:if(!privacyOpenOwner_.empty())privacy(account::PrivacyAction::Deletion);break;
         case HomeAction::Play: input.requestedScreen = Screen::SongSelect; break;
         case HomeAction::Editor: input.requestedScreen = Screen::Editor; break;
         case HomeAction::Skins: input.requestedScreen = Screen::Skin; break;
