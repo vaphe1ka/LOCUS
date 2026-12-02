@@ -556,3 +556,11 @@ now carries either a real issued attempt or a spectator payload, never both.
 Replay launch bypasses issuance entirely; capture rejects spectator leases.
 The shared GameSession replay mode displays the original server result and
 never persists/submits a new score. Physical two-player acceptance remains open.
+
+W9.4 schema 25: immutable PP/stars recalculation generations for supported
+current judgement/difficulty/performance versions; operator start/run-one/status/
+activate/discard. The isolated production verifier replays retained immutable
+assets and rejects changed grades/combo; incomplete generations cannot activate.
+Atomic pointer + canonical ranking rebuild, rollback to original or sealed
+generation, and live moderation retained across switches. A new formula/worker
+version, mixed-version deployment and real-player calibration remain open.
