@@ -1073,3 +1073,12 @@ for the bound Unix socket with explicit owner/group/type validation,
 record fixed startup phase/error class on failure, and move full two-UID
 transport checks immediately after backend build (authenticated test still
 checks the real HTTP upload and archive path). CI confirmation pending.
+
+W11.5 immutable map identity boundary: HTTP has read-only access to
+publication archives, file inventory and stable difficulty identities.
+Revision writes are restricted to visibility/current/rank projection
+fields; scheduler creates revisions but cannot rewrite gameplay or audio
+identity. HTTP changes only set visibility; scheduler updates publication
+metadata but cannot directly hide/restore sets. No service DELETE on
+these tables; operator-only destructive maintenance. Column ACL
+escalation and direct SQL denials are tested. CI pending.
