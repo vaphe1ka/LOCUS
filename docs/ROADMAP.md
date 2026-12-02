@@ -1066,3 +1066,10 @@ server version. CI exercises pg_dump and pg_restore to a new disposable
 database, compares migration checksums, rejects a live client and
 checks the actual backend startup marker with restored object contents.
 Fresh production host/provider restore is still separate acceptance.
+
+W11.5 broker startup regression: backend 46970390474 passed worker smoke
+and failed broker readiness in the authenticated suite. Use native chmod
+for the bound Unix socket with explicit owner/group/type validation,
+record fixed startup phase/error class on failure, and move full two-UID
+transport checks immediately after backend build (authenticated test still
+checks the real HTTP upload and archive path). CI confirmation pending.
