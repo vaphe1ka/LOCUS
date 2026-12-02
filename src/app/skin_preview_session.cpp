@@ -26,23 +26,25 @@ void SkinPreviewSession::ObserveSelection(const LibraryChart* selected) {
 
 void SkinPreviewSession::RememberLaunch(const LibraryChart* selected,const core::Chart& chart,
         bool custom,double offset,const LocalMusic& audio,const std::wstring& path,
-        const std::string& title) {
+        const std::string& title,const std::filesystem::path& background) {
     launchSelection_=SelectionKey(selected);
     // Encoded bytes are immutable and shared, including downloaded maps
     // whose extracted file may disappear after leaving the online attempt.
-    lastLaunch_=Launch{chart,custom,offset,custom?audio.EncodedSource():nullptr,path,title};
+    lastLaunch_=Launch{chart,custom,offset,custom?audio.EncodedSource():nullptr,path,title,background};
 }
 
 LibraryPlaybackContext SkinPreviewSession::Context() {
     return {song_,loadedPath_,chart_,title_,playback_,judge_,session_,custom_};
 }
 
-void SkinPreviewSession::Open(const LibraryChart* selected,SkinPreviewUi& ui,double now) {
+void SkinPreviewSession::Open(const LibraryChart* selected,SkinPreviewUi& ui,double now,
+                              const std::filesystem::path& background) {
     Close(ui);
     open_=true;
     ++revision_;
     ui.status="PREPARING AUTOPLAY";
     if (selected) requested_=*selected;
+    background_=background;
     useLastLaunch_=lastLaunch_ && SelectionKey(selected)==launchSelection_;
     startPending_=true;
     gain_.Silent();
@@ -58,6 +60,7 @@ void SkinPreviewSession::BeginOpen(SkinPreviewUi& ui,double now) {
             chart_=launch.chart;
             title_=launch.title;
             loadedPath_=launch.path;
+            background_=launch.background;
             custom_=true;
             playback_.Configure(chart_.bpm,launch.offset,chart_.tempoMap,chart_.ticksPerBeat);
             judge_.SetOffsetSeconds(launch.offset);
@@ -77,6 +80,7 @@ void SkinPreviewSession::StartDemo(SkinPreviewUi& ui,double now,const std::strin
     custom_=false;
     chart_=demoChart_;
     title_="BUILT-IN DEMO";
+    background_.clear();
     judge_.SetOffsetSeconds(0.0);
     if (!demo_.Ready() && !demo_.Initialize(chart_)) {
         ui.status="AUDIO UNAVAILABLE";
@@ -145,7 +149,10 @@ unsigned SkinPreviewSession::Update(SkinPreviewUi& ui,const Skin& skin,
     demo_.SetVolume(volume);
     if (pending_ && deviceReady && !outputBlocked_) {
         const auto state=loader_.Poll(requested_?&*requested_:nullptr,revision_,Context(),now,error_);
-        if (state==AsyncLibraryPlay::State::Activated) Activate(ui,now);
+        if (state==AsyncLibraryPlay::State::Activated) {
+            if (requested_ && requested_->installed) background_=loader_.OfflineBackground();
+            Activate(ui,now);
+        }
         else if (state==AsyncLibraryPlay::State::Failed) StartDemo(ui,now,error_);
     }
     if (!ready_) return 0;
@@ -206,6 +213,7 @@ void SkinPreviewSession::Close(SkinPreviewUi& ui) {
     song_.Shutdown();
     demo_.Shutdown();
     loadedPath_.clear();
+    background_.clear();
     open_=startPending_=useLastLaunch_=pending_=ready_=custom_=userPaused_=wasDragging_=false;
     view_.reset();
     autoPrefix_.clear();

@@ -72,16 +72,17 @@ bool ImageAssetTexture::SyncPreview(std::shared_ptr<const Image> pixels,std::str
 }
 void ImageAssetTexture::DrawCover(int targetWidth, int targetHeight,
                                    unsigned char darkenOpacity) const {
-    if (!Ready() || targetWidth <= 0 || targetHeight <= 0) return;
-    const auto crop = ComputeImageCoverCrop(
-        static_cast<float>(texture_.width), static_cast<float>(texture_.height),
-        static_cast<float>(targetWidth), static_cast<float>(targetHeight));
-    DrawTexturePro(texture_, {crop.x, crop.y, crop.width, crop.height},
-                   {0.0f, 0.0f, static_cast<float>(targetWidth),
-                    static_cast<float>(targetHeight)},
-                   {0.0f, 0.0f}, 0.0f, WHITE);
-    DrawRectangle(0, 0, targetWidth, targetHeight,
-                  Color{0, 0, 0, darkenOpacity});
+    DrawCover({0.0f,0.0f,static_cast<float>(targetWidth),static_cast<float>(targetHeight)},
+              darkenOpacity);
+}
+
+void ImageAssetTexture::DrawCover(Rectangle target,unsigned char darkenOpacity) const {
+    if (!Ready() || target.width<=0 || target.height<=0) return;
+    const auto crop=ComputeImageCoverCrop(static_cast<float>(texture_.width),
+        static_cast<float>(texture_.height),target.width,target.height);
+    DrawTexturePro(texture_,{crop.x,crop.y,crop.width,crop.height},target,
+                   {0.0f,0.0f},0.0f,WHITE);
+    DrawRectangleRec(target,Color{0,0,0,darkenOpacity});
 }
 
 void ImageAssetTexture::Shutdown() {

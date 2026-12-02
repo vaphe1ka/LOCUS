@@ -2,6 +2,7 @@
 #include "app/gameplay_hud.h"
 #include "app/skin_menu_layout.h"
 #include "app/skin_preview_session.h"
+#include "app/image_asset_texture.h"
 #include "app/skin_hue_geometry.h"
 #include "app/route_renderer.h"
 #include "app/visual_style.h"
@@ -69,21 +70,27 @@ void DrawColorPickerWheel(const Skin& skin, const SkinUi& ui) {
 } // namespace
 
 void DrawNativeSkinPreview(Font font,const Skin& skin,Rectangle bounds,
-    const SkinPreviewSession& session,PathRibbonWorkspace& ribbon,double now) {
+    const SkinPreviewSession& session,PathRibbonWorkspace& ribbon,double now,
+    const ImageAssetTexture* background) {
     if (bounds.width<50.0f || bounds.height<50.0f) return;
-    DrawRectangleRec(bounds,skin.background);
+    const auto frame=FitWindowPreview(bounds,GetScreenWidth(),GetScreenHeight());
+    if (frame.width<=0 || frame.height<=0) return;
+    DrawRectangleRec(bounds,Color{13,16,24,255});
+    DrawRectangleRec(frame,skin.background);
+    if (background && background->Ready())
+        background->DrawCover(frame,skin.BackgroundVeil());
     const auto* view=session.View();
     if (!view || !view->timedRoute || !view->routePreview) return;
     // Render a real 540-unit field inside the panel, not a rescaled
     // approximation. Outline AA, bridge clearances, speed and HUD now
     // have exactly the same logical dimensions as the actual game.
-    const float scale=std::min(bounds.width,bounds.height)/kVirtualHeight;
+    const float scale=std::min(frame.width,frame.height)/kVirtualHeight;
     const ViewportTransform viewport{scale,
-        bounds.x+(bounds.width-kVirtualWidth*scale)*0.5f,
-        bounds.y+(bounds.height-kVirtualHeight*scale)*0.5f};
+        frame.x+(frame.width-kVirtualWidth*scale)*0.5f,
+        frame.y+(frame.height-kVirtualHeight*scale)*0.5f};
     BeginMode2D(viewport.Camera());
     const auto hud=session.Hud();
-    DrawPlayGridInViewport(font,*view,now,viewport,viewport.ToVirtualBounds(bounds),&ribbon,&hud);
+    DrawPlayGridInViewport(font,*view,now,viewport,viewport.ToVirtualBounds(frame),&ribbon,&hud);
     EndMode2D();
 }
 

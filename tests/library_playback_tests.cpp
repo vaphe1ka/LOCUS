@@ -203,12 +203,13 @@ int main() {
             app::Skin skin;
             app::GameSettings settings;
             preview.RememberLaunch(&difficulty,selected.route,true,selected.offsetSeconds,
-                original,audio.wstring(),selected.title);
+                original,audio.wstring(),selected.title,root/"background.png");
             preview.Open(&difficulty,ui,10.0);
             preview.Update(ui,skin,settings,10.0,false,true);
             ok &= Check(ui.available && preview.View() &&
                 preview.View()->timedRoute && preview.View()->routePreview &&
-                preview.View()->title==selected.title && std::abs(ui.duration-3.0)<1e-8,
+                preview.View()->title==selected.title && preview.Background()==root/"background.png" &&
+                std::abs(ui.duration-3.0)<1e-8,
                 "SKINS autoplays the selected real chart using the shared presentation");
             ui.toggleRequested=true;
             preview.Update(ui,skin,settings,10.1,false,true);

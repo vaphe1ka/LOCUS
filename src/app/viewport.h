@@ -11,6 +11,15 @@ namespace locus::app {
 inline constexpr int kVirtualWidth = 960;
 inline constexpr int kVirtualHeight = 540;
 
+// Fit a miniature of the actual window into a panel without changing
+// its aspect ratio. The gameplay camera will use the fitted dimensions.
+inline Rectangle FitWindowPreview(Rectangle panel,int windowWidth,int windowHeight) noexcept {
+    if (panel.width<=0 || panel.height<=0 || windowWidth<=0 || windowHeight<=0) return {};
+    const float scale=std::min(panel.width/windowWidth,panel.height/windowHeight);
+    const float width=windowWidth*scale,height=windowHeight*scale;
+    return {panel.x+(panel.width-width)*0.5f,panel.y+(panel.height-height)*0.5f,width,height};
+}
+
 // Native UI uses density-independent units and the full client area.
 // The old 960x540 transform is retained only for legacy drawing and modal
 // hitboxes; gameplay keeps its own square coordinate system.

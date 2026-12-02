@@ -850,7 +850,9 @@ int main(int argc, char** argv) try {
             skinUi.saved = activeSkin;
             skinUi.dirty = false;
             skinProfiles.RefreshProfiles();
-            skinPreview.Open(libraryUi.Selected(library),skinUi.preview,MonotonicSeconds());
+            const auto* selectedSong=locus::app::SelectedMenuSong(library,libraryUi,false);
+            skinPreview.Open(libraryUi.Selected(library),skinUi.preview,MonotonicSeconds(),
+                selectedSong?selectedSong->backgroundImage:std::filesystem::path{});
         }
         if (previousScreen == Screen::Skin && state.screen != Screen::Skin) {
             skinPreview.Close(skinUi.preview);
@@ -1118,8 +1120,6 @@ int main(int argc, char** argv) try {
             locus::app::ApplySessionTransition(
                 transitions, previousScreen, state.screen, loadedNewChart, now);
             if (state.screen == Screen::Play && previousScreen != Screen::Results) {
-                skinPreview.RememberLaunch(libraryUi.Selected(library),activeChart,customChart,
-                    customChart?chartPlayback.OffsetSeconds():0.0,localSong,loadedAudioPath,chartTitle);
                 // Freeze document and artwork identity at launch. Another
                 // library selection later must not change the scored song.
                 playedChartPath.clear();
@@ -1162,6 +1162,8 @@ int main(int argc, char** argv) try {
                         playedSongTitle = song.title;
                     }
                 }
+                skinPreview.RememberLaunch(libraryUi.Selected(library),activeChart,customChart,
+                    customChart?chartPlayback.OffsetSeconds():0.0,localSong,loadedAudioPath,chartTitle,playedBackgroundPath);
             }
             if (state.screen == Screen::Editor) {
                 const auto action = locus::app::ChooseEditorEntry(
@@ -1398,6 +1400,8 @@ int main(int argc, char** argv) try {
             }
         } else if (state.screen == Screen::Editor) {
             artPath = editorSetView.backgroundPath;
+        } else if (state.screen == Screen::Skin) {
+            artPath=skinPreview.Background();
         } else if (state.screen == Screen::Results) {
             // Saved results must show THEIR song's artwork, even if the
             // current scored transport is the built-in demo or another song.

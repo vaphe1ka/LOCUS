@@ -19,8 +19,10 @@ public:
     void ObserveSelection(const LibraryChart* selected);
     void RememberLaunch(const LibraryChart* selected,const core::Chart& chart,
         bool custom,double offset,const LocalMusic& audio,const std::wstring& path,
-        const std::string& title);
-    void Open(const LibraryChart* selected,SkinPreviewUi& ui,double now);
+        const std::string& title,const std::filesystem::path& background={});
+    void Open(const LibraryChart* selected,SkinPreviewUi& ui,double now,
+              const std::filesystem::path& background={});
+    const std::filesystem::path& Background() const noexcept { return background_; }
     void Close(SkinPreviewUi& ui);
     // Also called outside SKINS to retire a cancelled background load.
     unsigned Update(SkinPreviewUi& ui,const Skin& skin,const GameSettings& settings,
@@ -39,6 +41,7 @@ private:
         std::shared_ptr<const EncodedMusicSource> audio;
         std::wstring path;
         std::string title;
+        std::filesystem::path background;
     };
     static std::string SelectionKey(const LibraryChart* selected);
     LibraryPlaybackContext Context();
@@ -59,6 +62,7 @@ private:
     std::optional<Launch> lastLaunch_;
     std::string launchSelection_,title_,error_;
     std::wstring loadedPath_;
+    std::filesystem::path background_;
     std::uint64_t revision_=0;
     bool open_=false,startPending_=false,useLastLaunch_=false;
     bool pending_=false,ready_=false,custom_=false;

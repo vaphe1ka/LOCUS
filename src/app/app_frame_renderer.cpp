@@ -250,7 +250,7 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
         nativeMenu.Render();
         if (state.screen == Screen::Skin && skinUi.pendingDeleteProfile.empty()) {
             DrawNativeSkinPreview(font,draftSkin,nativeMenu.SkinPreviewBounds(),
-                skinPreview,ribbon,now);
+                skinPreview,ribbon,now,background);
             if (skinUi.page == 2)
                 DrawNativeSkinColorWheel(draftSkin, skinUi,
                     nativeMenu.SkinColorWheelBounds(),

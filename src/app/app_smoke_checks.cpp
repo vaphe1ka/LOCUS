@@ -40,6 +40,13 @@ bool CheckPresentationLayout() {
              {1280, 800}, {800, 600}, {600, 800}}) {
         // In landscape the square's side equals the height of the actual
         // window; portrait windows cannot contain a height-wide square.
+        const auto miniature=FitWindowPreview({12,18,500,310},size.first,size.second);
+        if (miniature.width<=0 || miniature.height<=0 ||
+            std::abs(miniature.width/miniature.height-
+                static_cast<float>(size.first)/size.second)>0.0001f ||
+            miniature.x<11.999f || miniature.y<17.999f ||
+            miniature.x+miniature.width>512.001f || miniature.y+miniature.height>328.001f)
+            return false;
         const float scale = GameplayViewportScale(size.first, size.second);
         const float side = kGameplayWorldViewport.width * scale;
         const float expected = static_cast<float>(

@@ -24,6 +24,7 @@ public:
     bool SyncPreview(std::shared_ptr<const Image> pixels,std::string& error);
     void DrawCover(int targetWidth, int targetHeight,
                    unsigned char darkenOpacity) const;
+    void DrawCover(Rectangle target,unsigned char darkenOpacity) const;
     void Shutdown();
     // Pending is independent of GPU readiness; useful for loading views/tests.
     bool Pending() const noexcept { return pending_; }

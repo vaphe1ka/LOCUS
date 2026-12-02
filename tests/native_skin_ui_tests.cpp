@@ -189,6 +189,10 @@ bool TestNativeSkinTextEditing() {
                 context->Update();
                 const float x=preview->GetAbsoluteLeft(),y=preview->GetAbsoluteTop();
                 const auto width=preview->GetOffsetWidth(),height=preview->GetOffsetHeight();
+                auto* controls=document->GetElementById("skin-controls");
+                ok &= Check(controls && controls->GetParentNode() &&
+                    width>controls->GetParentNode()->GetOffsetWidth(),
+                    "preview receives more horizontal room than skin settings");
                 for (auto* tab : {path,player,colors,profiles,audio}) {
                     tab->Click();
                     presenter.Sync();

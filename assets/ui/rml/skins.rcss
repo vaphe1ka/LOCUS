@@ -13,12 +13,12 @@
   background-color:#585281; border-color:#b5a4f3; color:#f4efff; }
 .skins-columns { flex:1; min-height:0; min-width:0; display:flex;
   flex-direction:row; gap:12dp; padding:0 14dp 8dp; }
-.skins-left { flex:1; min-width:0; overflow-y:auto; padding:12dp; }
-.skins-right { flex:1; min-width:0; gap:8dp; padding:12dp; }
+.skins-left { flex:0 0 36%; min-width:0; overflow-y:auto; padding:9dp; }
+.skins-right { flex:1; min-width:0; gap:6dp; padding:9dp; }
 #skin-controls { flex-shrink:0; }
 #skin-controls { display:block; width:100%; }
 .skin-setting-row { display:flex; flex-direction:row; width:100%; min-width:0;
-  min-height:49dp; align-items:center; padding:4dp 1dp; gap:9dp;
+  min-height:43dp; align-items:center; padding:3dp 1dp; gap:5dp;
   border-bottom:1dp #414962; }
 .skin-setting-name { display:block; flex:1; min-width:0; font-size:12dp;
   color:#d6ddf3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -34,7 +34,7 @@
   border-radius:7dp; background-color:#e1e9fb; pointer-events:none; }
 .skin-slider:hover .skin-slider-knob { border-color:#c3b7fc;
   background-color:#ffffff; }
-.skin-number { flex:0 0 73dp; width:73dp; background-color:#1b263c;
+.skin-number { flex:0 0 62dp; width:62dp; background-color:#1b263c;
   border-color:#647096; border-radius:6dp; font-size:12dp;
   text-align:center; }
 .skin-number:focus { border-color:#a2d8ee; }
@@ -69,6 +69,7 @@
 @media (max-width:730dp) {
   .skins-columns { padding:0 7dp 5dp; gap:7dp; }
   .skins-left, .skins-right { padding:7dp; }
+  .skins-left { flex-basis:44%; }
   .skin-setting-name { font-size:11dp; }
   .skin-number { width:53dp; flex-basis:53dp; }
   .skin-slider { flex-basis:25%; width:25%; }
