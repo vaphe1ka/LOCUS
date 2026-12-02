@@ -1150,3 +1150,13 @@ major, uses transactional pg_restore and validates restored counts.
 Production separated backup verifies the typed provider snapshot.
 Real PostgreSQL fixture preserves a stable user ID; actual Keycloak
 credentials/signing-key continuity on a fresh host remains acceptance.
+
+W12.1 production token policy: explicit 120-second maximum issued JWT
+lifetime and verified-email boolean claim required for gameplay and
+invite redemption in the systemd API profile. Production realm maps
+the flag only; privacy/status retain signed-subject access. CI tests
+overlong/future/missing token timestamps and missing/false/string
+verification flags. Existing dev realm behavior unchanged. Provider
+refresh revocation is bounded by the short access token window, not
+instant individual-session JWT invalidation. Actual provider recovery
+and production claim acceptance still required.
