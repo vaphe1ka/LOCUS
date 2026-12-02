@@ -1028,3 +1028,9 @@ drain. Native sd_notify readiness after actual startup/reconciliation and
 four-minute API/broker graceful shutdown budget. CI checks unit contracts
 and actual readiness notification on a local socket. Real host/rootless
 deployment and offline separated backup remain open.
+
+W11.4 monitoring delivery: atomic private textfile publication, bounded
+sample validation, preservation of previous sample after failure, separate
+collector group and optional 30-second systemd timer. Regression covers
+invalid/truncated output and writable target directories. Host collector
+and alert routing still require acceptance.
