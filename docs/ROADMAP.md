@@ -1041,3 +1041,12 @@ unconditional song_sets upsert rather than conditional map_publications
 writes; require an actual pending PostgreSQL RowExclusiveLock before
 sending SIGTERM. This tests deterministic drain without sleeping through
 an already completed transaction. CI pending.
+
+W11.5 score integrity boundary: API may only change verified score approval
+flags, scheduler may insert/read original verified output but cannot rewrite
+or delete it. Score recalculation generations/values/active pointer are
+operator-only for both service roles. Visibility/removal audit history is
+append-only. Publication snapshot removal can append its required moderation
+audit under the scheduler login without reading prior audit rows. Actual
+publication updates and replay verification in HTTP CI now use the worker
+role rather than a combined fixture login. Schema unchanged; CI pending.
