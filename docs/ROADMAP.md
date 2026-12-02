@@ -602,3 +602,9 @@ reporter appeal. Immutable evidence references are captured by the server.
 Reviewer-only verified score evidence and pending score queue expose a replay
 reuse indicator, not a cheating verdict. Case resolution is separate from
 punitive actions. Native reports/evidence UI and richer risk assessment remain open.
+
+W10.4 server slice (schema 30): moderator account suspend/reinstate, independent
+account version, user-visible own status, atomic ranking correction and audited
+capability removal. A monotonic account epoch binds attempts/publication jobs;
+pre-suspension queued or running work cannot commit after reinstatement. Native
+account moderation and invited third-account acceptance remain open.
