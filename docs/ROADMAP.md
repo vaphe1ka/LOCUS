@@ -926,3 +926,11 @@ for API and scheduler. CI tests real PostgreSQL rejection and runs
 the backend suite under the restricted role. Runtime game-table DML
 remains broad; this is not yet a per-service row/column privilege or
 OS/storage isolation boundary.
+
+W11.1/W11.3 supervisor shutdown: SIGTERM follows the existing drain policy
+rather than default process termination. Readiness follows reconciliation;
+no further operation after the current bounded work, including during
+retry backoff. Real publication fixture fences the first commit with the
+ranking lock, signals the running supervisor, verifies successful drain,
+queued second receipt and clean workspace, then checks idle SIGTERM.
+Forced kill remains a separate recoverable fault path.
