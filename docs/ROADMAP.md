@@ -1099,3 +1099,11 @@ after a concurrent revocation. Trusted identity unlink remains an
 offline or explicitly parent-locked operation. Worker cannot read
 private reports. Effective ACL escalation and denial tests added.
 CI confirmation pending; no schema or wire change.
+
+W11.3 / W11.5 CI evidence: 46972789018 passed separate-UID broker
+transport, restart, flock, readiness notification and injected TCP
+configuration checks. It then failed the real PostgreSQL backup step.
+Require matching pg_dump/pg_restore server major; CI uses the PostgreSQL
+17 service image for both client programs and performs migration, backup
+and database privilege checks before the expensive native worker build.
+New integration result pending.
