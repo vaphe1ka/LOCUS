@@ -727,3 +727,13 @@ logical dump transactionally and audit live object references. The restored
 identity/API/scheduler remain stopped until explicit operator startup.
 Portable backup tests cover relocation, wrong checkout and existing-root
 refusal. Actual fresh-host restore and RPO/RTO evidence remain open.
+
+W11.2 capacity admission: a private empty allocation-directory inode gates
+all cross-process filesystem allocations. A real Linux fallocate reservation
+precedes streaming and a second free-space check preserves the configured
+reserve for cooperating writers. The kernel enforces the dedicated volume
+limit; unrelated volume writers are unsupported. Existing digest uploads
+still hash incoming and stored bytes without allocating a duplicate.
+Storage tests exercise forced low capacity, invalid reserve, allocation
+exclusion and deduplication. No per-request full-store inventory is added.
+Private object layout includes the allocation gate; server tools must match.
