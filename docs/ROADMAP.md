@@ -1134,3 +1134,10 @@ verification and atomic no-overwrite immutable staging; fixtures reject
 tampering, unsafe paths/links and unexpected configuration. Activation,
 worker-image pinning, migration and rollback remain controlled operator
 operations. Actual packaged CI and host acceptance pending.
+
+W11.4 alert evaluation: versioned Prometheus rules for collector failure,
+missing/stale/future snapshot, fresh operational threshold violations and
+textfile read/parse errors. Actual promtool rule evaluation covers healthy,
+missing, down, stale and breached hosts, including absence of all targets.
+Private receiver selection and real notification/recovery delivery are
+acceptance tasks; CI result pending.
