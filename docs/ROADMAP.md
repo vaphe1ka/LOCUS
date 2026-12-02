@@ -530,3 +530,11 @@ positive-PP eligibility. Migration and real-worker tests compare incremental
 and full projections. Profile now includes global PP and rank in one snapshot with top scores; public history mode lists visible board-approved current-formula attempts with a bounded
 cursor, separate from ranked bests. Native profile exposes BEST/HISTORY/NEXT.
 Physical competition/load acceptance remains pending.
+
+W9.3 first slice: signed-in score detail and replay delivery by public attempt ID
+use one live eligibility lookup (board approval, verified attempt, active owner,
+visible deliverable immutable package and current rules). Replay length and digest
+are bound to the exact score; object bytes are verified before streaming, with
+visibility rechecked before headers and shared download slots. Real HTTP tests
+cover cross-account access, revoked/private results, authentication and Range
+rejection. Native replay preparation/playback and physical acceptance remain open.
