@@ -1,6 +1,6 @@
 # LOCUS
 
-**Original game and source code by [VadimAlekseyevich](https://github.com/VadimAlekseyevich/LOCUS).**
+**Original game and source code by [vaphe1ka](https://github.com/vaphe1ka/LOCUS).**
 
 A Windows rhythm game with a built-in chart editor. Read the moving route and press directional notes in time with your song, including repeated notes on straight sections. Missed notes change your grade, never the authored route.
 
@@ -23,7 +23,7 @@ For faster parallel compilation, optionally run `set LOCUS_BUILD_GENERATOR=Ninja
 
 A local log folder is created under `.locus-runs/` (Git-ignored). Logs are not uploaded. CI runs the same production CMake build and tests on Windows.
 
-A portable Windows build is available as the **`locus-windows-x64`** [GitHub Actions artifact](https://github.com/VadimAlekseyevich/LOCUS/actions): download the contained `LOCUS-windows-x64.zip`, extract all files and run `Start LOCUS.bat` (or `locus.exe`). The launcher records startup output and the exit code in a temporary log and prints its path on failure. The complete `assets/ui` directory and `examples` ship beside the executable; CI diagnostics are a separate artifact. For the same portable layout locally, use `build_and_run.bat package` or run `cmake --install build-a07/foundation --config Release --prefix build-a07/foundation/portable` after building (replace `foundation` with `ninja` for the Ninja build). Required resources are declared in [`cmake/ui_assets_manifest.cmake`](cmake/ui_assets_manifest.cmake).
+A portable Windows build is available as the **`locus-windows-x64`** [GitHub Actions artifact](https://github.com/vaphe1ka/LOCUS/actions): download the contained `LOCUS-windows-x64.zip`, extract all files and run `Start LOCUS.bat` (or `locus.exe`). The launcher records startup output and the exit code in a temporary log and prints its path on failure. The complete `assets/ui` directory and `examples` ship beside the executable; CI diagnostics are a separate artifact. For the same portable layout locally, use `build_and_run.bat package` or run `cmake --install build-a07/foundation --config Release --prefix build-a07/foundation/portable` after building (replace `foundation` with `ninja` for the Ninja build). Required resources are declared in [`cmake/ui_assets_manifest.cmake`](cmake/ui_assets_manifest.cmake).
 
 ### Portable core development (Linux, Windows)
 
@@ -122,9 +122,9 @@ Backward compatibility before the first release is not guaranteed. Back up local
 
 LOCUS's original game and source code are **source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE)**. You may study, modify, build and share LOCUS for noncommercial purposes, but **you may not sell or commercially use the game, its code or modified builds without separate written permission**. This is *not* an OSI-approved open-source license because commercial software use is restricted.
 
-**Original authorship must be preserved.** When distributing a copy or fork of LOCUS, include the license and the `Required Notice:` from [LICENSE](LICENSE), identifying **VadimAlekseyevich as the original LOCUS creator**. Do not present your fork as the original work of someone else.
+**Original authorship must be preserved.** When distributing a copy or fork of LOCUS, include the license and the `Required Notice:` from [LICENSE](LICENSE), identifying **vaphe1ka as the original LOCUS creator**. Do not present your fork as the original work of someone else.
 
-There is a specific exception for community creators: **monetized videos, streams and original user-authored chart files are allowed**, including ads, sponsors, donations and paid chart downloads. These activities must credit **"LOCUS — original game by VadimAlekseyevich"** and link to this repository in a video/stream description, credits, or chart listing/README. See the [Community Content Permission](COMMUNITY_CONTENT_PERMISSION.md) for exact terms, including restrictions on selling or bundling the game itself.
+There is a specific exception for community creators: **monetized videos, streams and original user-authored chart files are allowed**, including ads, sponsors, donations and paid chart downloads. These activities must credit **"LOCUS — original game by vaphe1ka"** and link to this repository in a video/stream description, credits, or chart listing/README. See the [Community Content Permission](COMMUNITY_CONTENT_PERMISSION.md) for exact terms, including restrictions on selling or bundling the game itself.
 
 Your chart and media rights remain yours; any music, artwork or other third-party material still requires permission from its rights holder. External dependencies retain their own licenses.
 
@@ -142,7 +142,7 @@ The offline game remains usable without a server. Online attempts and scores are
 
 ### Separate rights and responsibilities
 
-- **LOCUS software:** The game's source code and original assets are governed by [LICENSE](LICENSE), including the required credit to **VadimAlekseyevich** and the restriction on commercial software use. This license is **not** a license to any artist's music.
+- **LOCUS software:** The game's source code and original assets are governed by [LICENSE](LICENSE), including the required credit to **vaphe1ka** and the restriction on commercial software use. This license is **not** a license to any artist's music.
 - **Community uploads:** Users will be the ones choosing, creating and submitting chart packs. Packs may contain authored chart data, audio recordings, music compositions, artwork and other files; each can have different rights holders. **The uploader must own the relevant rights or hold permissions/legal grounds for the actual storage, public distribution and use of everything uploaded**, including a full recording. Naming an artist or giving credit is not a substitute for permission. Uploading a commercial recording without permission can still infringe copyright even when LOCUS is free.
 - **Chart authorship:** Mappers retain their rights in independently authored charts. The separate [Community Content Permission](COMMUNITY_CONTENT_PERMISSION.md) permits monetization of original charts and gameplay media **with LOCUS author credit**, but cannot authorize redistribution of someone else's music or artwork. Selling a chart does not automatically permit selling its bundled MP3.
 - **Hosting permission:** The future online upload terms must explicitly grant the LOCUS service the limited permissions required to store, process, display and distribute submitted packs, without assigning ownership of users' original creations to LOCUS. These terms must not pretend to sublicense music rights the uploader does not have.

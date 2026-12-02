@@ -1,7 +1,7 @@
 # LOCUS — Community Content Permission
 
-Original creator and copyright holder for LOCUS: **VadimAlekseyevich**.
-Official project: https://github.com/VadimAlekseyevich/LOCUS
+Original creator and copyright holder for LOCUS: **vaphe1ka**.
+Official project: https://github.com/vaphe1ka/LOCUS
 
 This is an **additional copyright permission** from the LOCUS author for certain creator activities. It is offered alongside the PolyForm Noncommercial License 1.0.0 in [LICENSE](LICENSE), not instead of it. This permission applies **only to material and rights owned or controlled by the LOCUS author**.
 
@@ -18,8 +18,8 @@ Permission for these creator activities does not turn the whole game or its sour
 
 Whenever you publish material under this additional permission, identify the original game and its author using the following credit (or an equivalent wording that clearly preserves both):
 
-**LOCUS — original game by VadimAlekseyevich**  
-**https://github.com/VadimAlekseyevich/LOCUS**
+**LOCUS — original game by vaphe1ka**  
+**https://github.com/vaphe1ka/LOCUS**
 
 * For monetized videos and recordings, put the credit and project link in the video description or visible credits.
 * For monetized livestreams, put the credit and project link in the stream description, channel information, or visible on-stream credits accessible to the audience.

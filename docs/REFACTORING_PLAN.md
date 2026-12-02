@@ -1,23 +1,23 @@
 # LOCUS — Engineering status
 
 The broad T01–T16 refactor audit is retired. Its original criteria and
-implementation history remain available in [Git history](https://github.com/VadimAlekseyevich/LOCUS/blob/7aee1f32/docs/REFACTORING_PLAN.md).
+implementation history remain available in [Git history](https://github.com/vaphe1ka/LOCUS/blob/7aee1f32/docs/REFACTORING_PLAN.md).
 Do not reopen the audit as a perpetual refactoring project.
 
 The last two scoped implementation tasks are complete:
 
 - Saved COMPARE references are prepared on bounded generation-checked
-  workers ([c94505d](https://github.com/VadimAlekseyevich/LOCUS/commit/c94505d)).
+  workers ([c94505d](https://github.com/vaphe1ka/LOCUS/commit/c94505d)).
 - Returning to a dirty editor workspace restores audio on the cancellable
   open worker without discarding drafts, cursor or history
-  ([fc16d1a](https://github.com/VadimAlekseyevich/LOCUS/commit/fc16d1a)).
+  ([fc16d1a](https://github.com/vaphe1ka/LOCUS/commit/fc16d1a)).
 
-[Issue #3](https://github.com/VadimAlekseyevich/LOCUS/issues/3) records the
+[Issue #3](https://github.com/vaphe1ka/LOCUS/issues/3) records the
 closure of the refactor program. All three CI workflows passed on
-[d3a33f5](https://github.com/VadimAlekseyevich/LOCUS/commit/d3a33f5):
-[Windows (73/73)](https://github.com/VadimAlekseyevich/LOCUS/actions/runs/46754146367),
-[portable core](https://github.com/VadimAlekseyevich/LOCUS/actions/runs/46754146276),
-[private backend](https://github.com/VadimAlekseyevich/LOCUS/actions/runs/46754148493).
+[d3a33f5](https://github.com/vaphe1ka/LOCUS/commit/d3a33f5):
+[Windows (73/73)](https://github.com/vaphe1ka/LOCUS/actions/runs/46754146367),
+[portable core](https://github.com/vaphe1ka/LOCUS/actions/runs/46754146276),
+[private backend](https://github.com/vaphe1ka/LOCUS/actions/runs/46754148493).
 
 The final Windows regression came from persistent catalog summary reuse:
 cached generic path spelling could replace the enumerated native chart path

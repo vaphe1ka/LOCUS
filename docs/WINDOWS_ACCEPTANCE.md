@@ -90,7 +90,7 @@ scan, 100/1000/8193+ карт, p95 поиска, peak RSS, CPU/GPU и p50/p95/p9
 
 ## E. Публичный ZIP
 
-Скачать `locus-windows-x64` из успешного [Windows CI](https://github.com/VadimAlekseyevich/LOCUS/actions).
+Скачать `locus-windows-x64` из успешного [Windows CI](https://github.com/vaphe1ka/LOCUS/actions).
 Распаковать в Unicode-путь на чистой Windows без Visual Studio/CMake
 (подойдёт VM), запустить `Start LOCUS.bat`. Проверить HOME, PLAY, EDIT,
 SETTINGS, SKINS, RESULTS; сохранение/перезапуск, импорт/экспорт, Trash,
