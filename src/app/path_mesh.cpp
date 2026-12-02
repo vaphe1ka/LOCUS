@@ -36,14 +36,28 @@ double Cross(Direction a,Direction b) {
     return a.x*b.y-a.y*b.x;
 }
 
-// A bridge is an alpha cut in the farther traversal, shared by the
-// existing outline and foreground. No background paint or route offset.
+// Share the existing visible-window broad phase for bridges and local
+// collinear separation. The lane budget is in draw units, not chart units.
+double LaneSpacing(RouteCanvas canvas,const Skin& skin,int ticksPerBeat) {
+    return std::min(0.75*skin.pathWidth*std::max(1.0f,skin.outlineScale),
+                    0.075*canvas.step*std::max(1,ticksPerBeat));
+}
+
+double SmoothUnit(double value) {
+    const double t=std::clamp(value,0.0,1.0);
+    return t*t*(3.0-2.0*t);
+}
+
+// A bridge is an alpha cut in the farther traversal. Collinear intervals
+// instead produce render-only lane envelopes anchored to real endpoints.
 void PrepareBridgeGaps(const RoutePreviewFrame& preview,RouteCanvas canvas,
                        const Skin& skin,PathRibbonWorkspace& workspace) {
     auto& bounds=workspace.crossingBounds;
     auto& gaps=workspace.bridgeGaps;
     const auto& spans=preview.spans;
-    if (spans.size()<3 || skin.pathOpacity<=0.0f) return;
+    if (spans.size()<2 || skin.pathOpacity<=0.0f) return;
+    auto& lanes=workspace.overlapLanes;
+    const double spacing=LaneSpacing(canvas,skin,preview.ticksPerBeat);
     bounds.reserve(spans.size());
     for (std::size_t i=0;i<spans.size();++i) {
         const auto& s=spans[i];
@@ -80,7 +94,6 @@ void PrepareBridgeGaps(const RoutePreviewFrame& preview,RouteCanvas canvas,
                 continue;
             const auto overIndex=std::min(a.index,b.index);
             const auto underIndex=std::max(a.index,b.index);
-            if (underIndex-overIndex<2) continue;
             const auto& over=spans[overIndex];
             const auto& under=spans[underIndex];
             const Direction r{over.to.x-over.from.x,over.to.y-over.from.y};
@@ -88,7 +101,34 @@ void PrepareBridgeGaps(const RoutePreviewFrame& preview,RouteCanvas canvas,
             const double rLen=std::hypot(r.x,r.y),sLen=std::hypot(s.x,s.y);
             if (rLen<=1e-10 || sLen<=1e-10) continue;
             const double det=Cross(r,s),sine=std::abs(det)/(rLen*sLen);
-            if (sine<1e-6) continue; // Collinear overlap is not a bridge.
+            if (sine<1e-6) {
+                if (preview.outroTail || spacing<=0.0) continue;
+                // Parallel but displaced lines are not retraces. The
+                // tolerance only absorbs accumulated floating point error.
+                const Direction delta{over.from.x-under.from.x,over.from.y-under.from.y};
+                if (std::abs(Cross(delta,s))/sLen>1e-6 ||
+                    std::abs(Cross({over.to.x-under.from.x,over.to.y-under.from.y},s))/sLen>1e-6)
+                    continue;
+                const double a=Dot(delta,s)/(sLen*sLen);
+                const double b=a+Dot(r,s)/(sLen*sLen);
+                const double lo=std::max(0.0,std::min(a,b));
+                const double hi=std::min(1.0,std::max(a,b));
+                const double duration=under.toSeconds-under.fromSeconds;
+                if (hi-lo<=1e-9 || duration<=0.0 ||
+                    over.toSeconds<=over.fromSeconds) continue;
+                const auto earlierAt=[&](double v) {
+                    return over.fromSeconds+(over.toSeconds-over.fromSeconds)*
+                        std::clamp((v-a)/(b-a),0.0,1.0);
+                };
+                // Long, gentle transitions keep short overlaps almost
+                // unshifted, without a hard length threshold or a pop as
+                // the live playhead clips the earlier interval.
+                const double feather=8.0*spacing/(sLen*canvas.step)*duration;
+                lanes.push_back({underIndex,under.fromSeconds+duration*lo,
+                    under.fromSeconds+duration*hi,feather,earlierAt(lo),earlierAt(hi)});
+                continue;
+            }
+            if (underIndex-overIndex<2) continue;
             const Direction d{under.from.x-over.from.x,under.from.y-over.from.y};
             const double u=Cross(d,s)/det,v=Cross(d,r)/det;
             if (u<=0.0 || u>=1.0 || v<=0.0 || v>=1.0) continue;
@@ -115,6 +155,9 @@ void PrepareBridgeGaps(const RoutePreviewFrame& preview,RouteCanvas canvas,
             gaps.push_back({underIndex,underTime,inner,outer,strength});
         }
     }
+    std::sort(lanes.begin(),lanes.end(),[](const auto& a,const auto& b){
+        return a.span<b.span || (a.span==b.span && a.begin<b.begin);
+    });
     std::sort(gaps.begin(),gaps.end(),[](const auto& a,const auto& b){
         return a.span<b.span || (a.span==b.span && a.center<b.center);
     });
@@ -257,6 +300,7 @@ void PrepareScoredPathRibbon(const RoutePreviewFrame& preview,
     workspace.rows.clear();
     workspace.crossingBounds.clear();
     workspace.bridgeGaps.clear();
+    workspace.overlapLanes.clear();
     workspace.sampleTimes.clear();
     if (!preview.ready || !std::isfinite(canvas.step) ||
         canvas.step <= 0.0f || !std::isfinite(preview.horizonSeconds) ||
@@ -267,7 +311,9 @@ void PrepareScoredPathRibbon(const RoutePreviewFrame& preview,
     samples.reserve(spans.size()*2+33);
     PrepareBridgeGaps(preview,canvas,skin,workspace);
     const auto& gaps=workspace.bridgeGaps;
-    std::size_t gapEnd=0;
+    const auto& lanes=workspace.overlapLanes;
+    const double spacing=LaneSpacing(canvas,skin,preview.ticksPerBeat);
+    std::size_t gapEnd=0,laneEnd=0;
     for (std::size_t index=0;index<spans.size();++index) {
         const auto& span=spans[index];
         const double duration=span.toSeconds-span.fromSeconds;
@@ -276,10 +322,18 @@ void PrepareScoredPathRibbon(const RoutePreviewFrame& preview,
             std::ceil(duration*kScoredPathSlices/horizon)));
         const auto gapBegin=gapEnd;
         while (gapEnd<gaps.size() && gaps[gapEnd].span==index) ++gapEnd;
+        const auto laneBegin=laneEnd;
+        while (laneEnd<lanes.size() && lanes[laneEnd].span==index) ++laneEnd;
+        Direction axis=UnitDirection(span.from,span.to);
+        // Canonical side, independent of heading: a U-turn must not
+        // change which side a retrace occupies.
+        if (axis.x < -1e-8 || (std::abs(axis.x)<=1e-8 && axis.y<0.0))
+            axis={-axis.x,-axis.y};
+        const Direction normal=Normal(axis);
         const auto sampleAt=[&](double at) {
             const double fraction=std::clamp((at-span.fromSeconds)/duration,0.0,1.0);
             if (!samples.empty() && at-samples.back().tick<=1e-10) return;
-            const core::GridPoint position{
+            core::GridPoint position{
                 span.from.x + (span.to.x - span.from.x) * fraction,
                 span.from.y + (span.to.y - span.from.y) * fraction};
             const double ahead = preview.FadeAhead(at);
@@ -287,15 +341,37 @@ void PrepareScoredPathRibbon(const RoutePreviewFrame& preview,
             float bridge=1.0f;
             for (auto k=gapBegin;k<gapEnd;++k)
                 bridge=std::min(bridge,BridgeVisibility(gaps[k],at));
-            const float opacity=proximity*skin.pathOpacity*ModVisibility(preview,ahead)*bridge;
+            double depth=0.0;
+            for (auto k=laneBegin;k<laneEnd && depth<3.0;++k) {
+                const auto& lane=lanes[k];
+                if (at<=lane.begin || at>=lane.end) continue;
+                const double envelope=SmoothUnit(std::min(at-lane.begin,lane.end-at)/lane.feather);
+                const double f=(at-lane.begin)/(lane.end-lane.begin);
+                const double earlier=lane.earlierBegin+(lane.earlierEnd-lane.earlierBegin)*f;
+                const double earlierAhead=preview.FadeAhead(earlier);
+                const double visibility=ScoredPathOpacity(earlierAhead,horizon,skin.fadePower)*
+                    skin.pathOpacity*ModVisibility(preview,earlierAhead);
+                depth+=envelope*SmoothUnit(visibility*2.0);
+            }
+            // One canonical centerline plus two secondary target lanes.
+            // Further coincident traversals fade into the outer lane,
+            // rather than adding unbounded width or brightness.
+            const double shift=spacing*std::min(2.0,depth)/canvas.step;
+            position.x+=normal.x*shift;
+            position.y+=normal.y*shift;
+            const float secondary=static_cast<float>(SmoothUnit(depth));
+            const float excess=static_cast<float>(SmoothUnit(depth-2.0));
+            const float opacity=proximity*skin.pathOpacity*ModVisibility(preview,ahead)*bridge*
+                (1.0f-0.18f*secondary)*(1.0f-excess);
             // The outro fades the fixed tail without shrinking the stroke
             // at the moving marker. Ordinary preview taper remains intact.
             const float widthProximity=preview.outroTail ? ScoredPathOpacity(
                 preview.WidthAhead(at),horizon,skin.fadePower) : proximity;
-            const float halfWidth=ScoredPathWidthFromOpacity(widthProximity,skin.pathWidth)*0.5f;
+            const float halfWidth=ScoredPathWidthFromOpacity(widthProximity,skin.pathWidth)*0.5f*
+                (1.0f-0.25f*secondary);
             samples.push_back({position, at, halfWidth, opacity});
         };
-        if (gapBegin==gapEnd) {
+        if (gapBegin==gapEnd && laneBegin==laneEnd) {
             for (int part=0;part<=slices;++part)
                 sampleAt(span.fromSeconds+duration*static_cast<double>(part)/slices);
         } else {
@@ -310,6 +386,19 @@ void PrepareScoredPathRibbon(const RoutePreviewFrame& preview,
                 for (const double t:{g.center-g.outer,g.center-g.inner,g.center,
                                     g.center+g.inner,g.center+g.outer})
                     times.push_back(std::clamp(t,span.fromSeconds,span.toSeconds));
+            }
+            // Sample both overlap shoulders and their midpoint even
+            // when the ordinary time-based tessellation is very sparse.
+            for (auto k=laneBegin;k<laneEnd;++k) {
+                const auto& lane=lanes[k];
+                const double shoulder=std::min(lane.feather,(lane.end-lane.begin)*0.5);
+                times.push_back(lane.begin);
+                times.push_back(lane.end);
+                for (int part=1;part<=4;++part) {
+                    const double d=shoulder*part/4.0;
+                    times.push_back(lane.begin+d);
+                    times.push_back(lane.end-d);
+                }
             }
             std::sort(times.begin(),times.end());
             for (const auto at:times) sampleAt(at);

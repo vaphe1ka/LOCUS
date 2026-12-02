@@ -38,6 +38,12 @@ struct PathRibbonWorkspace {
         double center,inner,outer;
         float strength;
     };
+    struct OverlapLane {
+        std::size_t span;
+        double begin,end,feather;
+        double earlierBegin,earlierEnd;
+    };
+    std::vector<OverlapLane> overlapLanes;
     std::vector<CrossingBounds> crossingBounds;
     std::vector<BridgeGap> bridgeGaps;
     std::vector<double> sampleTimes;

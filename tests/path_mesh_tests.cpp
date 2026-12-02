@@ -510,9 +510,51 @@ int main() {
             {2,3,{-5,0},{5,0},core::Heading::Right}
         };
         app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
-        ok &= Check(bridge.bridgeGaps.empty(),"collinear returns retain ordinary ribbon");
+        ok &= Check(bridge.bridgeGaps.empty() && bridge.overlapLanes.size()==3,
+                    "collinear returns share broad phase without bridge cuts");
+        const float baseline=canvas.Position({0,0}).y;
+        bool first=false,second=false,third=false,anchored=true;
+        for (const auto& row:bridge.rows) {
+            if (Near(row.tick,0.5)) first=Near(row.center.y,baseline);
+            if (Near(row.tick,1.5)) second=row.center.y>baseline+2.0f;
+            if (Near(row.tick,2.5)) third=row.center.y>baseline+5.0f &&
+                row.center.y<=baseline+6.001f;
+            if (Near(row.tick,1.0) || Near(row.tick,2.0))
+                anchored &= Near(row.center.y,baseline);
+        }
+        ok &= Check(first && second && third && anchored,
+                    "retraces use bounded canonical lanes and exact junctions");
+        cross.spans.push_back({3,4,{5,0},{-5,0},core::Heading::Left});
+        cross.horizonSeconds=20.0;
+        app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
+        bool capped=false;
+        for (const auto& row:bridge.rows) {
+            if (Near(row.tick,3.5))
+                capped=Near(row.center.y,baseline+6.0) && Near(row.opacity,0.0);
+        }
+        ok &= Check(capped,"fourth full retrace cannot add a fourth lane");
+        // Partial overlap: the later line returns to its exact position
+        // at the overlap boundary and at its authored endpoint.
+        cross.spans={
+            {0,1,{-5,0},{5,0},core::Heading::Right},
+            {1,2,{5,0},{-8,0},core::Heading::Left}
+        };
+        app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
+        bool boundary=false,interior=false,end=false;
+        for (const auto& row:bridge.rows) {
+            if (Near(row.tick,1.0+10.0/13.0)) boundary=Near(row.center.y,baseline);
+            if (Near(row.tick,1.0+5.0/13.0)) interior=row.center.y>baseline+2.0f;
+            if (Near(row.tick,2.0)) end=Near(row.center.y,baseline);
+        }
+        ok &= Check(boundary && interior && end,
+                    "only the shared portion of a partial retrace separates");
+        cross.hiddenFadeSeconds=20.0;
+        app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
+        bool hiddenAnchored=true;
+        for (const auto& row:bridge.rows) hiddenAnchored &= Near(row.center.y,baseline);
+        ok &= Check(hiddenAnchored,"invisible earlier route does not displace later route");
         app::PrepareScoredPathRibbon({},canvas,defaults,bridge);
-        ok &= Check(bridge.bridgeGaps.empty() && bridge.crossingBounds.empty(),
+        ok &= Check(bridge.bridgeGaps.empty() && bridge.crossingBounds.empty() && bridge.overlapLanes.empty(),
                     "empty preview clears bridge state");
     }
 
