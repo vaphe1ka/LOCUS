@@ -27,6 +27,7 @@ struct Tokens {
 struct Player {
     std::string id;
     std::string displayName;
+    bool readOnly=false;
 };
 
 constexpr std::size_t DiscoveryLimit = 64 * 1024;
@@ -76,7 +77,7 @@ std::optional<std::string> PrivacyBody(PrivacyAction action,int expectedVersion)
 
 enum class SignInStatus { Success, InvalidConfiguration, DiscoveryFailed, BrowserFailed,
     Denied, Cancelled, TimedOut, ExchangeFailed, PlayerRejected, TransportFailed,
-    NoSavedSession, CredentialStorageFailed, SessionBusy, Suspended, InviteConflict };
+    NoSavedSession, CredentialStorageFailed, SessionBusy, Suspended, InviteConflict, Maintenance };
 struct Session {
     Player player;
     Tokens tokens;

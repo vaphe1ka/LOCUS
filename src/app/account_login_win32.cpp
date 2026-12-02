@@ -82,6 +82,8 @@ SignInResult SignInWithBrowser(const Config& config, const std::atomic_bool& can
                 R"({"acceptInvite":true})",PlayerLimit,cancel);
             player=ParsePlayer(joined);
             if(!player&&!cancel.load()){
+                if(joined.error==net::HttpError::None&&joined.status==503)
+                    return {SignInStatus::Maintenance,std::move(pending)};
                 if(joined.error==net::HttpError::None&&joined.status==409)
                     return {SignInStatus::InviteConflict,std::move(pending)};
                 if(joined.error!=net::HttpError::None||joined.status==429||joined.status>=500)

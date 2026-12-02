@@ -20,7 +20,8 @@ inline HomeView Present(const SessionView& view) {
     switch (view.phase) {
     case P::Restoring: return {true, Action::SignOut, "CANCEL", "RESTORING ACCOUNT"};
     case P::SigningIn: return {true, Action::SignOut, "CANCEL", "SIGN IN VIA BROWSER"};
-    case P::SignedIn: return {true, Action::SignOut, "SIGN OUT", view.player ? view.player->displayName : "ONLINE"};
+    case P::SignedIn: return {true, Action::SignOut, "SIGN OUT",
+        view.player ? (view.player->readOnly?"MAINTENANCE / "+view.player->displayName:view.player->displayName) : "ONLINE"};
     case P::Refreshing: return {true, Action::SignOut, "SIGN OUT", "REFRESHING SESSION"};
     case P::SigningOut: return {true, Action::None, "SIGNING OUT", "CLEARING SESSION"};
     case P::SignedOut: return {true, Action::SignIn, "SIGN IN",
@@ -37,6 +38,7 @@ inline HomeView Present(const SessionView& view) {
         switch (view.error) {
         case E::SessionBusy: return {true, Action::SignIn, "SIGN IN", "ACCOUNT IN ANOTHER INSTANCE"};
         case E::PlayerRejected: return {true, Action::SignIn, "SIGN IN", "ACCOUNT NOT AUTHORIZED / INVITE REQUIRED"};
+        case E::Maintenance: return {true, Action::SignIn, "SIGN IN", "SERVER MAINTENANCE / TRY LATER"};
         case E::InviteConflict: return {true, Action::SignIn, "SIGN IN", "INVITED NAME UNAVAILABLE / CONTACT OPERATOR"};
         case E::Denied: return {true, Action::SignIn, "SIGN IN", "SIGN IN DENIED"};
         case E::TimedOut: return {true, Action::SignIn, "SIGN IN", "SIGN IN TIMED OUT"};

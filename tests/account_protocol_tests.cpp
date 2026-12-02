@@ -89,6 +89,9 @@ int main() {
     }) Check(!account::ParseTokens(Json(bad)), "invalid token response accepted");
     const std::string profile = R"({"id":"aaaaaaaa-0000-0000-0000-000000000001","displayName":"Test_Player","createdAt":"2026-01-01T00:00:00Z"})";
     Check(bool(account::ParsePlayer(Json(profile))), "server profile");
+    auto maintenance=account::ParsePlayer(Json(Replace(profile,"\"displayName\":","\"serviceMode\":\"read-only\",\"displayName\":")));
+    Check(maintenance&&maintenance->readOnly,"read-only account notice");
+    Check(!account::ParsePlayer(Json(Replace(profile,"\"displayName\":","\"serviceMode\":\"unexpected\",\"displayName\":"))),"invalid service mode");
     auto denied = Json(profile); denied.status = 403;
     Check(!account::ParsePlayer(denied), "403 accepted");
     Check(!account::ParsePlayer(Json(Replace(profile, "Test_Player", "Bad Name"))), "invalid handle");

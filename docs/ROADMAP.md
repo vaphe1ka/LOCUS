@@ -892,3 +892,11 @@ to environment. Ordinary developer builds still start offline unless the
 explicit development environment is set. No public defaults, certificate
 bypass, endpoint discovery from maps or embedded credentials. Portable
 tests cover absent/partial/unsafe pairs and release precedence.
+
+W12.3 read-only maintenance: explicit API startup mode rejects all
+mutating API methods before authorization/body processing, returns 503
+with bounded Retry-After, preserves reads and advertises a no-store
+public service state. Native /me notices maintenance after sign-in or
+refresh; paused invitation redemption has a distinct UI error. Integration
+tests cover future routes and known mutations. This is not a migration
+lock; workers and operator commands must still be drained/stopped.

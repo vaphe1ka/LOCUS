@@ -223,7 +223,13 @@ std::optional<Player> ParsePlayer(const net::HttpResult& response) {
     if (!id || !ValidId(*id) || !name || !SafeValue(*name, 3, 24)) return {};
     // Mirror the operator handle policy, not the local authoring identity.
     for (char c : *name) if (c == '-' || c == '.' || c == '~') return {};
-    return Player{*id, *name};
+    bool readOnly=false;
+    if(json->contains("serviceMode")){
+        const auto mode=String(*json,"serviceMode");
+        if(!mode||(*mode!="online"&&*mode!="read-only"))return {};
+        readOnly=*mode=="read-only";
+    }
+    return Player{*id,*name,readOnly};
 }
 std::optional<std::string> ParseSuspension(const net::HttpResult& response) {
     const auto json=Object(response,PlayerLimit);
