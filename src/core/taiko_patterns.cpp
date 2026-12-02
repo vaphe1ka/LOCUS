@@ -847,29 +847,73 @@ bool ResolveMotifArticulation(const TaikoBeatmap& map,const std::vector<Phrase>&
                 return a.second!=b.second ? a.second>b.second : a.first<b.first;
             });
         candidates.resize(count);
-        if (std::none_of(candidates.begin(),candidates.end(),[&](const auto& candidate) {
-                return candidate.first==fallback;
-            })) candidates.emplace_back(fallback,0);
+        const auto offer=[&](Shape candidate) {
+            if (std::none_of(candidates.begin(),candidates.end(),[&](const auto& item) {
+                    return item.first==candidate;
+                })) candidates.emplace_back(std::move(candidate),0);
+        };
+        offer(fallback);
+        // A previous shared articulation is a valid candidate when the
+        // final orientations are auditioned. Local winners alone may miss
+        // a musically useful chord, especially on repeated dense phrases.
+        if (!motif.articulation.empty()) {
+            auto prior=motif.articulation;
+            applyInheritance(prior);
+            offer(std::move(prior));
+        }
+        // Add both sides of the strongest common accent as proposals, not
+        // a prescribed chord quota. All occurrences must support it and the
+        // same physical/musical objective may still choose the single tap.
+        std::size_t accentPosition=base.size();
+        double evidence=0;
+        for (std::size_t j=0;j<base.size();++j) {
+            if (fixed[j]) continue;
+            double sum=0;
+            bool eligible=true;
+            for (const auto& occurrence:group.occurrences) {
+                const auto& phrase=phrases[occurrence.index];
+                eligible &= taiko::AllowsDiagonal(phrase.weights,phrase.accent[j]);
+                sum+=phrase.accent[j];
+            }
+            if (eligible && sum>evidence) {evidence=sum;accentPosition=j;}
+        }
+        if (accentPosition<base.size()) {
+            for (int direction:{-1,1}) {
+                auto chord=fallback;
+                chord[accentPosition]=RotateHeading(base[accentPosition],direction);
+                offer(std::move(chord));
+            }
+        }
         Shape selected;
         std::pair<std::uint64_t,double> best{std::numeric_limits<std::uint64_t>::max(),
             std::numeric_limits<double>::infinity()};
         for (const auto& candidate:candidates) {
             std::uint64_t violations=0;
             double cost=0;
-            for (const auto& occurrence:group.occurrences) {
+            Hands hands;
+            for (std::size_t k=0;k<group.occurrences.size();++k) {
                 if (TaikoCancelled(cancelled)) return false;
-                auto hands=occurrence.entering;
+                const auto& occurrence=group.occurrences[k];
+                // Consecutive repetitions are one physical passage, not
+                // independent auditions with the OLD chord history reset
+                // at each boundary. Carry the candidate's actual hands.
+                if (!k || group.occurrences[k-1].index+1!=occurrence.index)
+                    hands=occurrence.entering;
                 const auto before=hands.patterns.violations;
                 const auto& phrase=phrases[occurrence.index];
                 for (std::size_t j=0;j<candidate.first.size();++j)
                     cost+=NoteCost(Transform(candidate.first[j],occurrence.symmetry),
                         phrase,j,map.notes,hands,style);
-                // Include the following hit so a locally comfortable
-                // articulation cannot hide an expensive exit transition.
-                if (occurrence.index+1<plan.size())
-                    cost+=NoteCost(plan[occurrence.index+1].played.front(),
-                        phrases[occurrence.index+1],0,map.notes,hands,style);
-                cost+=.42*hands.Imbalance();
+                const bool continues=k+1<group.occurrences.size() &&
+                    group.occurrences[k+1].index==occurrence.index+1;
+                // The next occurrence is scored in full on the next step.
+                // Only an actual exit receives one lookahead/balance term.
+                if (!continues) {
+                    if (occurrence.index+1<plan.size())
+                        cost+=NoteCost(plan[occurrence.index+1].played.front(),
+                            phrases[occurrence.index+1],0,map.notes,hands,style);
+                    cost+=.42*hands.Imbalance();
+                }
                 violations+=hands.patterns.violations-before;
             }
             const auto rank=std::make_pair(violations,cost);
@@ -1071,14 +1115,15 @@ void OptimizePlan(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
     }
 }
 
-// Refine only independent phrases after orientation. Repeated motifs and
-// related variations keep their complete articulation; local hand history
-// may change orientation but cannot rewrite their recognizable gesture.
+// Refine the chart-wide articulation after orientation. Shared motifs
+// may supply independent PROPOSALS, but must be reconciled before any
+// route is emitted. A proposal is never the final repeated gesture.
 void RefineAccents(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
-                   std::vector<PlannedPhrase>& plan,const std::atomic<bool>* cancelled) {
+                   std::vector<PlannedPhrase>& plan,const std::atomic<bool>* cancelled,
+                   bool sharedProposals=false) {
     bool accented=false;
     for (std::size_t i=0;i<phrases.size() && !accented;++i) {
-        if (plan[i].lockedArticulation) continue;
+        if (plan[i].lockedArticulation && !sharedProposals) continue;
         const auto& p=phrases[i];
         accented=std::any_of(p.accent.begin(),p.accent.end(),[&](double a){return taiko::AllowsDiagonal(p.weights,a);});
     }
@@ -1095,7 +1140,7 @@ void RefineAccents(const TaikoBeatmap& map,const std::vector<Phrase>& phrases,
         const auto& p=phrases[i];
         for (std::size_t j=0;j<p.tokens.size();++j) {
             const auto note=p.begin+j;
-            const bool locked=plan[i].lockedArticulation;
+            const bool locked=plan[i].lockedArticulation && !sharedProposals;
             const auto base=locked ? plan[i].played[j] : plan[i].skeleton[j];
             original.cost+=NoteCost(plan[i].played[j],p,j,map.notes,original.hands,TaikoStyle::Musical);
             const int forms=!locked && taiko::AllowsDiagonal(p.weights,p.accent[j]) ? 3 : 1;
@@ -1336,7 +1381,14 @@ bool GenerateTaikoPatterns(const TaikoBeatmap& map,const TaikoOptions& options,
     if (options.variation==TaikoVariation::Transform)
         OptimizePlan(map,phrases,options.style,plan,cancelled);
     if (TaikoCancelled(cancelled)) return false;
-    if (options.style==TaikoStyle::Musical) RefineAccents(map,phrases,plan,cancelled);
+    if (options.style==TaikoStyle::Musical) {
+        // The global orientation search changes the incoming/exit context.
+        // Re-audition metrical accents in that context, then reconcile
+        // every occurrence before publishing the final directions.
+        RefineAccents(map,phrases,plan,cancelled,true);
+        if (TaikoCancelled(cancelled) || !ResolveMotifArticulation(map,phrases,options.style,plan,cancelled))
+            return false;
+    }
     if (TaikoCancelled(cancelled) || !EnforcePatternBans(map,phrases,options.style,plan,cancelled)) return false;
     if (TaikoCancelled(cancelled)) return false;
 

@@ -651,3 +651,8 @@ is not treated as proof of a completed upload. `queues run` checks every 30s
 between job cycles; `queues reconcile-ingress` is an explicit pass. Manual
 abort commands also require exclusive ownership. Stale partial object files
 are retained pending reference-aware storage lifecycle work (W11.2).
+
+Taiko regression diagnosis at 95cf5c3: portable CI measured 0/128 inferred
+metrical chords after shared motif articulation. Keep the 1..32 regression
+assertion. Re-audition shared proposals after orientation, preserve one canonical
+shape per motif and carry actual candidate histories across adjacent repetitions.

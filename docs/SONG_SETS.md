@@ -423,3 +423,10 @@ Editor New Difficulty and Save As preserve the opened Song Set identity. Disk pu
 Managed metadata, preview, artwork and tempo writers acquire library root then Song Set locks, matching chart creation/import/delete. Trash validates the opened manifest and every indexed chart fingerprint/membership under those locks, so a stale catalog cannot delete a newer chart or an externally modified set. Whole-folder deletion releases the inner lock before the Windows move while retaining the root lock. Restore remains no-clobber.
 
 Duplicate, Trash and Restore expose disk-only operations separately from catalog refresh. A successful disk move is distinguishable from a failed subsequent scan; compatibility wrappers report committed-but-unindexed operations explicitly. The root lock no longer covers the catalog refresh after these transactions. Duplicate retains the exact source Song Set identity/timing and returns a generation receipt.
+
+Shared Taiko articulation is re-auditioned after chart-wide orientation.
+Independent accent proposals are reconciled into one complete motif before
+emission; contiguous repetitions carry the candidate's actual finger/coordination
+history rather than reusing the old state at each boundary. The strongest common
+accent supplies both possible chord-side candidates to the existing objective,
+without requiring any fixed number of diagonal hits.

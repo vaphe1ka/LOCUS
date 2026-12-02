@@ -113,6 +113,10 @@ void Playability() {
     Check(inferredChords>0 && inferredChords<=layout.size()/4);
     for (std::size_t i=0;i<layout.size();++i)
         if (IsDiagonal(layout[i])) Check(i%4==0);
+    // Repeated 8-hit musical cells keep their complete chord placement,
+    // including the first occurrence, rather than independently decorating.
+    for (std::size_t i=8;i<layout.size();++i)
+        Check(IsDiagonal(layout[i])==IsDiagonal(layout[i%8]));
     TaikoOptions disabled;
     disabled.style=TaikoStyle::Flow;
     Check(chords(Convert(sustained,disabled))==0);
