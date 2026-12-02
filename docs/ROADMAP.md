@@ -608,3 +608,9 @@ account version, user-visible own status, atomic ranking correction and audited
 capability removal. A monotonic account epoch binds attempts/publication jobs;
 pre-suspension queued or running work cannot commit after reinstatement. Native
 account moderation and invited third-account acceptance remain open.
+
+Native moderation: typed held-set, suspended-account, report and verified-score
+queues use the existing cancelable account worker and render bounded evidence.
+Map hold/account decisions, case resolution and score publish/approve/revoke
+bind to rendered versions/state; score PUT acknowledgement is followed by a
+single read, never automatic write retry. Native report submission still open.

@@ -62,6 +62,10 @@ bool CanReview(const ReviewState& s,std::string_view actor,unsigned roles,std::s
     return !owner&&bool(roles&ReviewReviewer);
 }
 std::optional<std::string> ReviewPath(const ReviewRequest& q){
+    if(q.moderation){
+        if(q.queue||q.decision||!q.revisionId.empty()||!q.after.empty())return {};
+        return ModerationPath(*q.moderation);
+    }
     if(q.queue){
         if(q.decision||!q.revisionId.empty()||(!q.after.empty()&&!PackagePath(q.after)))return {};
         auto path=std::string("/api/v1/moderation/reviews?limit=")+std::to_string(ReviewPageLimit);
@@ -72,7 +76,9 @@ std::optional<std::string> ReviewPath(const ReviewRequest& q){
     return "/api/v1/revisions/"+q.revisionId+"/competition";
 }
 std::optional<std::string> ReviewBody(const ReviewRequest& q){
-    if(!ReviewPath(q)||!q.decision)return {};
+    if(!ReviewPath(q))return {};
+    if(q.moderation)return ModerationBody(*q.moderation);
+    if(!q.decision)return {};
     const auto& d=*q.decision;
     if(!ValidState(d.base)||d.base.revisionId!=q.revisionId||d.base.version==MaxVersion||
         !ReviewTransition(d.base.status,d.operation)||!ValidReviewReason(d.reason))return {};
@@ -101,7 +107,10 @@ std::optional<unsigned> ParseReviewCapabilities(const net::HttpResult& response)
     }catch(const Json::exception&){return {};}
 }
 bool MatchesReviewPage(const ReviewPage& page,const ReviewRequest& q){
-    if(!ReviewPath(q)||page.queue!=q.queue||(page.capabilities&~AllCapabilities))return false;
+    if(!ReviewPath(q)||(page.capabilities&~AllCapabilities))return false;
+    if(q.moderation)return page.moderation&&page.items.empty()&&page.queue==q.moderation->queue&&
+        page.next==page.moderation->next&&MatchesModerationPage(*page.moderation,*q.moderation,page.capabilities);
+    if(page.moderation||page.queue!=q.queue)return false;
     if(q.queue){
         if(!(page.capabilities&(ReviewModerator|ReviewReviewer))||page.items.size()>ReviewPageLimit)return false;
         std::set<std::string> revisions;
@@ -126,6 +135,12 @@ ReviewResult ReadReview(const net::HttpResult& response,const ReviewRequest& q,u
     using F=FetchStatus;
     auto status=ReviewHttpStatus(response);
     if(status!=F::Success)return {status,{},response.error==net::HttpError::None&&response.status==409};
+    if(q.moderation){
+        auto value=ParseModeration(response,*q.moderation,roles);
+        if(!value)return {F::InvalidDescriptor,{}};
+        ReviewPage page;page.queue=q.moderation->queue;page.capabilities=roles;page.next=value->next;page.moderation=std::move(value);
+        return {F::Success,std::move(page)};
+    }
     auto j=Body(response,ReviewResponseLimit);if(!j)return {F::InvalidDescriptor,{}};
     try{
         ReviewPage page;page.queue=q.queue;page.capabilities=roles;

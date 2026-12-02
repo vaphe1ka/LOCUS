@@ -28,6 +28,33 @@ net::HttpResult Response(const Json& j) {
 }
 int main(){
     {
+        ReviewRequest req;req.moderation=ModerationRequest{ModerationKind::Set,false,Id(1),{},{}};
+        Json held={{"setId",Id(1)},{"publicationId",Id(2)},{"ownerId",Id(3)},{"title","Song"},
+            {"visibility","held"},{"heldFrom","published"},{"visibilityVersion",5}};
+        auto parsed=ReadReview(Response(held),req,ReviewModerator);
+        Check(parsed.page&&parsed.page->moderation,"held set state");
+        const auto base=parsed.page->moderation->items.front();
+        Check(!CanModerate(base,Id(3),ReviewModerator,"release")&&CanModerate(base,Id(4),ReviewModerator,"release"),"hold owner cannot release");
+        req.moderation->decision=ModerationDecision{base,"release","Review complete"};
+        Check(ReviewBody(req).has_value(),"version-bound hold release");
+        held["visibility"]="published";held["heldFrom"]=nullptr;held["visibilityVersion"]=6;
+        Check(ReadReview(Response(held),req,ReviewModerator).page.has_value(),"hold exact response");
+        held["publicationId"]=Id(6);
+        Check(!ReadReview(Response(held),req,ReviewModerator).page,"wrong publication rejected");
+        req={};req.moderation=ModerationRequest{ModerationKind::Account,true,{},{},{}};
+        Json account={{"playerId",Id(9)},{"displayName","Beta"},{"active",false},{"version",3},{"reason","Review"}};
+        auto list=Response(Json{{"items",Json::array({account})},{"next",nullptr}});
+        Check(ReadReview(list,req,ReviewAdministrator).page.has_value(),"suspended queue");
+        Check(!ReadReview(list,req,ReviewReviewer).page,"wrong queue capability");
+        req={};req.moderation=ModerationRequest{ModerationKind::Report,false,Id(5),{},{}};
+        Json report={{"id",Id(5)},{"reporterId",Id(6)},{"requestId",Id(7)},{"target","player"},{"targetId",Id(9)},
+            {"reason","Review"},{"evidence",Json{{"playerId",Id(9)}}},{"state","open"},{"version",0},
+            {"appealed",false},{"createdAt","2026-01-01T00:00:00Z"},{"changedAt","2026-01-01T00:00:00Z"}};
+        auto cases=ReadReview(Response(report),req,ReviewModerator);
+        Check(cases.page&&CanModerate(cases.page->moderation->items.front(),Id(1),ReviewModerator,"resolve"),"independent case review");
+        Check(!CanModerate(cases.page->moderation->items.front(),Id(9),ReviewModerator,"resolve"),"subject cannot decide case");
+    }
+    {
         Json row={{"competitionId",Id(10)},{"revisionId",Id(11)},{"ownerId",Id(12)},{"setId",Id(13)},
             {"title","Song"},{"difficulty","Hard"},{"status","pending"},{"version",7}};
         ReviewRequest req;req.revisionId=Id(11);

@@ -18,6 +18,7 @@
       <div id="online-difficulty"></div>
       <div id="online-meta" class="meta"></div>
       <div id="online-ranked" class="meta"></div>
+      <button id="online-show-hold" data-action="online-show-hold" class="quiet" disabled="disabled"><span class="button-label">MODERATE SET</span></button>
       <button id="online-show-competition" data-action="online-show-competition" class="secondary" disabled="disabled"><span class="button-label">COMPETITION</span></button>
       <button id="online-show-leaderboard" data-action="online-show-leaderboard" class="secondary" disabled="disabled"><span class="button-label">LEADERBOARD</span></button>
       <div id="online-mods">
@@ -98,6 +99,12 @@
       </div>
     </div>
     <div id="online-review-panel">
+      <div class="online-review-actions">
+        <button id="online-open-held" data-action="online-open-held" class="quiet"><span class="button-label">HELD SETS</span></button>
+        <button id="online-open-suspended" data-action="online-open-suspended" class="quiet"><span class="button-label">SUSPENDED</span></button>
+        <button id="online-open-cases" data-action="online-open-cases" class="quiet"><span class="button-label">CASES</span></button>
+        <button id="online-open-score-review" data-action="online-open-score-review" class="quiet"><span class="button-label">SCORE REVIEW</span></button>
+      </div>
       <div id="online-review-status" class="meta"></div>
       <div id="online-review-scroll"><div id="online-review-rows"></div></div>
       <div id="online-review-selection" class="meta"></div>
@@ -112,6 +119,19 @@
         <button id="online-review-love" data-action="online-review-love" class="secondary"><span class="button-label">LOVE</span></button>
         <button id="online-review-reject" data-action="online-review-reject" class="quiet"><span class="button-label">REJECT</span></button>
         <button id="online-review-unrank" data-action="online-review-unrank" class="quiet"><span class="button-label">UNRANK</span></button>
+      </div>
+      <div class="online-review-actions">
+        <button id="online-review-hold" data-action="online-review-hold" class="quiet"><span class="button-label">HOLD</span></button>
+        <button id="online-review-release" data-action="online-review-release" class="quiet"><span class="button-label">RELEASE</span></button>
+        <button id="online-review-suspend" data-action="online-review-suspend" class="quiet"><span class="button-label">SUSPEND</span></button>
+        <button id="online-review-reinstate" data-action="online-review-reinstate" class="quiet"><span class="button-label">REINSTATE</span></button>
+      </div>
+      <div class="online-review-actions">
+        <button id="online-review-resolve" data-action="online-review-resolve" class="secondary"><span class="button-label">RESOLVE</span></button>
+        <button id="online-review-dismiss" data-action="online-review-dismiss" class="quiet"><span class="button-label">DISMISS</span></button>
+        <button id="online-review-publish" data-action="online-review-publish" class="secondary"><span class="button-label">PUBLISH</span></button>
+        <button id="online-review-approve" data-action="online-review-approve" class="primary"><span class="button-label">APPROVE</span></button>
+        <button id="online-review-revoke" data-action="online-review-revoke" class="quiet"><span class="button-label">REVOKE</span></button>
       </div>
       <div class="online-review-actions">
         <button id="online-review-refresh" data-action="online-review-refresh" class="quiet"><span class="button-label">REFRESH</span></button>
@@ -134,6 +154,7 @@
       <div id="online-profile-scroll"><div id="online-profile-rows"></div></div>
       <div id="online-profile-actions">
         <button id="online-profile-back" data-action="online-profile-back" class="secondary"><span id="online-profile-back-label" class="button-label">LEADERBOARD</span></button>
+        <button id="online-profile-moderate" data-action="online-profile-moderate" class="quiet"><span class="button-label">MODERATE</span></button>
         <button id="online-profile-best" data-action="online-profile-best" class="quiet"><span class="button-label">BEST</span></button>
         <button id="online-profile-history" data-action="online-profile-history" class="quiet"><span class="button-label">HISTORY</span></button>
         <button id="online-profile-next" data-action="online-profile-next" class="quiet"><span class="button-label">NEXT</span></button>

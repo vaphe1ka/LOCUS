@@ -272,6 +272,26 @@ bool SessionManager::BeginCompetition(std::string_view id,std::uint64_t revision
     online::ReviewRequest request;request.revisionId=std::string(id);
     return QueueReviewLocked(std::move(request));
 }
+bool SessionManager::BeginModeration(online::ModerationKind kind,std::string_view target,std::uint64_t sourceRevision){
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!CanBeginUserOperationLocked())return false;
+    if(!target.empty()){
+        // Direct selections must belong to the exact rendered catalog/profile.
+        // Queues and their decisions carry their own immutable page identity.
+        if(kind==online::ModerationKind::Set){
+            if(!content_.catalog.page||content_.catalog.revision!=sourceRevision||
+                content_.catalog.playerId!=view_.player->id||
+                std::none_of(content_.catalog.page->items.begin(),content_.catalog.page->items.end(),
+                    [target](const auto& row){return row.setId==target;}))return false;
+        }else if(kind==online::ModerationKind::Account){
+            if(!content_.profile.profile||content_.profile.revision!=sourceRevision||
+                content_.profile.playerId!=view_.player->id||content_.profile.profile->id!=target)return false;
+        }else return false;
+    }
+    online::ReviewRequest request;
+    request.moderation=online::ModerationRequest{kind,target.empty(),std::string(target),{},{}};
+    return QueueReviewLocked(std::move(request));
+}
 bool SessionManager::BeginReviewQueue(std::optional<std::uint64_t> nextRevision){
     std::lock_guard<std::mutex> lock(mutex_);
     if(!CanBeginUserOperationLocked())return false;
@@ -280,7 +300,10 @@ bool SessionManager::BeginReviewQueue(std::optional<std::uint64_t> nextRevision)
     if(nextRevision){
         if(prior.revision!=*nextRevision||prior.playerId!=view_.player->id||!prior.page||
             !prior.page->queue||prior.page->next.empty())return false;
-        request.after=prior.page->next;
+        if(prior.request.moderation){
+            request={};request.moderation=prior.request.moderation;
+            request.moderation->decision.reset();request.moderation->after=prior.page->next;
+        }else request.after=prior.page->next;
     }
     return QueueReviewLocked(std::move(request));
 }
@@ -289,7 +312,8 @@ bool SessionManager::RefreshReview(std::uint64_t revision){
     if(!CanBeginUserOperationLocked()||content_.review.revision!=revision||
         content_.review.playerId!=view_.player->id)return false;
     auto request=content_.review.request;
-    request.decision.reset();return QueueReviewLocked(std::move(request));
+    request.decision.reset();if(request.moderation)request.moderation->decision.reset();
+    return QueueReviewLocked(std::move(request));
 }
 bool SessionManager::BeginReviewDecision(std::uint64_t revision,std::string_view target,
     std::string_view operation,std::string_view reason){
@@ -297,6 +321,17 @@ bool SessionManager::BeginReviewDecision(std::uint64_t revision,std::string_view
     const auto& prior=content_.review;
     if(!CanBeginUserOperationLocked()||prior.revision!=revision||prior.playerId!=view_.player->id||
         prior.phase!=MapFetchPhase::Succeeded||!prior.page)return false;
+    if(prior.page->moderation){
+        const auto& page=*prior.page->moderation;
+        const auto found=std::find_if(page.items.begin(),page.items.end(),
+            [target](const auto& row){return online::ModerationId(row)==target;});
+        if(found==page.items.end()||!online::CanModerate(*found,view_.player->id,prior.page->capabilities,operation))return false;
+        online::ReviewRequest request;
+        request.moderation=online::ModerationRequest{page.kind,false,std::string(target),{},
+            online::ModerationDecision{*found,std::string(operation),std::string(reason)}};
+        if(!online::ReviewBody(request))return false;
+        return QueueReviewLocked(std::move(request));
+    }
     const auto found=std::find_if(prior.page->items.begin(),prior.page->items.end(),
         [target](const auto& row){return row.revisionId==target;});
     if(found==prior.page->items.end()||
@@ -525,6 +560,7 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
         if(result.status==online::FetchStatus::Success)current.page=std::move(page);
         // Never replay an ambiguous write. Refresh is a new GET.
         current.request.decision.reset();
+        if(current.request.moderation)current.request.moderation->decision.reset();
         current.phase=result.status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
             result.status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
         ++current.revision;return;

@@ -1,5 +1,6 @@
 #pragma once
 #include "app/online_revision.h"
+#include "app/online_moderation.h"
 
 namespace locus::app::online {
 inline constexpr std::size_t ReviewPageLimit=50,ReviewResponseLimit=256*1024;
@@ -16,12 +17,14 @@ struct ReviewRequest {
     std::string revisionId,after;
     bool queue=false;
     std::optional<ReviewDecision> decision;
+    std::optional<ModerationRequest> moderation;
 };
 struct ReviewPage {
     bool queue=false;
     unsigned capabilities=0;
     std::vector<ReviewState> items;
     std::string next;
+    std::optional<ModerationPage> moderation;
 };
 struct ReviewResult {
     FetchStatus status=FetchStatus::TransportFailed;

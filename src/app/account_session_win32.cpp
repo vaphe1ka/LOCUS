@@ -160,11 +160,23 @@ public:
         auto roles=online::ParseReviewCapabilities(capabilities);
         if(!roles)return {F::InvalidDescriptor,{}};
         if(request.queue&&!( *roles & (online::ReviewModerator|online::ReviewReviewer)))return {F::Unauthorized,{}};
+        if(request.moderation&&!online::CanReadModeration(request.moderation->kind,*roles))return {F::Unauthorized,{}};
         net::HttpResult response;
-        if(request.decision){
+        if(request.decision||(request.moderation&&request.moderation->decision)){
             auto body=online::ReviewBody(request);
             if(!body)return {F::InvalidDescriptor,{}};
-            response=api_->PutJson(*path,current.tokens.access,*body,online::ReviewResponseLimit,cancel);
+            auto writePath=path;
+            if(request.moderation&&request.moderation->kind==online::ModerationKind::Score)
+                writePath=online::ModerationScoreDecisionPath(*request.moderation);
+            if(!writePath)return {F::InvalidDescriptor,{}};
+            response=api_->PutJson(*writePath,current.tokens.access,*body,online::ReviewResponseLimit,cancel);
+            // Score decisions return an acknowledgement, not evidence. Fetch
+            // the authoritative detail once; never automatically resend a PUT.
+            if(request.moderation&&request.moderation->kind==online::ModerationKind::Score&&
+                online::ReviewHttpStatus(response)==F::Success){
+                if(!online::ValidateScoreDecisionAck(response,*request.moderation))return {F::InvalidDescriptor,{}};
+                response=api_->Get(*path,current.tokens.access,online::ReviewResponseLimit,cancel);
+            }
         }else response=api_->Get(*path,current.tokens.access,online::ReviewResponseLimit,cancel);
         return online::ReadReview(response,request,*roles);
     }

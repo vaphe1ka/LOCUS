@@ -340,6 +340,7 @@ public:
     OwnerSetView OwnerSetSnapshot() const;
     bool BeginCompetition(std::string_view revisionId,std::uint64_t catalogRevision);
     bool BeginReviewQueue(std::optional<std::uint64_t> nextRevision={});
+    bool BeginModeration(online::ModerationKind kind,std::string_view target={},std::uint64_t sourceRevision=0);
     bool RefreshReview(std::uint64_t revision);
     bool BeginReviewDecision(std::uint64_t revision,std::string_view target,std::string_view operation,std::string_view reason);
     void CancelReview();

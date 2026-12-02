@@ -46,6 +46,7 @@ void OnlineScreenController::Apply(account::SessionManager& session,const Catalo
         case CatalogAction::ReviewNext: session.BeginReviewQueue(command.pageRevision);break;
         case CatalogAction::ReviewRefresh: session.RefreshReview(command.pageRevision);break;
         case CatalogAction::ReviewDecision: session.BeginReviewDecision(command.pageRevision,command.revisionId,command.reviewOperation,command.reviewReason);break;
+        case CatalogAction::Moderation: session.BeginModeration(command.moderationKind,command.revisionId,command.pageRevision);break;
         case CatalogAction::ReviewCancel: session.CancelReview();break;
         case CatalogAction::Ranking: session.BeginRanking(); break;
         case CatalogAction::RankingCancel: session.CancelRanking(); break;

@@ -245,6 +245,7 @@ void NativeCatalogUi::Details() {
     QueueDetails();
     ReviewDetails(profileAvailable);
     disable("online-show-competition",!allowed||!row);
+    disable("online-show-hold",!allowed||!row);
     disable("online-show-reviews",!profileAvailable);
     std::string catalogStatus;
     if(!signedIn_) catalogStatus="Account unavailable or refreshing";
@@ -503,13 +504,21 @@ void NativeCatalogUi::ReviewDetails(bool available){
     auto page=review_.page;
     if(reviewRows_!=page){
         reviewRows_=std::move(page);
-        if(!reviewRows_||std::none_of(reviewRows_->items.begin(),reviewRows_->items.end(),[&](const auto& x){return x.revisionId==reviewSelected_;}))
+        if(reviewRows_&&reviewRows_->moderation){
+            const auto& rows=reviewRows_->moderation->items;
+            if(std::none_of(rows.begin(),rows.end(),[&](const auto& x){return online::ModerationId(x)==reviewSelected_;}))
+                reviewSelected_=rows.empty()?std::string{}:online::ModerationId(rows.front());
+        }else if(!reviewRows_||std::none_of(reviewRows_->items.begin(),reviewRows_->items.end(),[&](const auto& x){return x.revisionId==reviewSelected_;}))
             reviewSelected_=reviewRows_&&!reviewRows_->items.empty()?reviewRows_->items.front().revisionId:std::string{};
         std::string markup;
         if(reviewRows_)for(const auto& entry:reviewRows_->items){
             markup+="<button class='online-row' data-action='online-review-select' data-revision='"+EscapeRml(entry.revisionId)+
                 "'><span class='button-label'>"+EscapeRml(core::utf8::Truncate(entry.status+" / "+entry.title+" / "+entry.difficulty,130))+
                 "</span></button>";
+        }
+        if(reviewRows_&&reviewRows_->moderation)for(const auto& entry:reviewRows_->moderation->items){
+            markup+="<button class='online-row' data-action='online-review-select' data-revision='"+EscapeRml(online::ModerationId(entry))+
+                "'><span class='button-label'>"+EscapeRml(core::utf8::Truncate(online::ModerationLabel(entry),130))+"</span></button>";
         }
         if(auto* e=document_->GetElementById("online-review-rows"))e->SetInnerRML(markup);
         if(auto* e=document_->GetElementById("online-review-scroll"))e->SetScrollTop(0);
@@ -520,7 +529,16 @@ void NativeCatalogUi::ReviewDetails(bool available){
         auto* e=rows->GetChild(i);e->SetClass("selected",e->GetAttribute<Rml::String>("data-revision","")==reviewSelected_);
         if(busy)e->SetAttribute("disabled",true);else e->RemoveAttribute("disabled");
     }
-    text("online-review-selection",selected?selected->title+" / "+selected->difficulty+" / "+selected->status+" / V"+std::to_string(selected->version):"Select a competition");
+    const online::ModerationEntry* mod=nullptr;
+    if(reviewRows_&&reviewRows_->moderation)for(const auto& entry:reviewRows_->moderation->items)
+        if(online::ModerationId(entry)==reviewSelected_){mod=&entry;break;}
+    text("online-review-selection",mod?online::ModerationDetails(*mod):
+        selected?selected->title+" / "+selected->difficulty+" / "+selected->status+" / V"+std::to_string(selected->version):"Select an entry");
+    for(const char* action:{"hold","release","suspend","reinstate","resolve","dismiss","publish","approve","revoke"})
+        disable("online-review-"+std::string(action),!available||!mod||!reviewRows_||
+            !online::CanModerate(*mod,owner_,reviewRows_->capabilities,action));
+    for(const char* id:{"online-open-held","online-open-suspended","online-open-cases","online-open-score-review"})
+        disable(id,!available);
     for(const char* action:{"submit","withdraw","qualify","rank","love","reject","unrank"})
         disable("online-review-"+std::string(action),!available||!selected||!reviewRows_||
             !online::CanReview(*selected,owner_,reviewRows_->capabilities,action));
@@ -532,7 +550,9 @@ void NativeCatalogUi::ReviewDetails(bool available){
     else if(review_.conflict)status="State changed / refresh before deciding";
     else if(review_.phase==Phase::Failed||review_.phase==Phase::Cancelled)
         status=std::string(Status(review_.status))+" / refresh; a sent decision may have committed";
-    else if(reviewRows_)status=reviewRows_->queue?(reviewRows_->items.empty()?"No pending reviews":"Current review queue"):"Current competition";
+    else if(reviewRows_)status=reviewRows_->moderation?
+        (reviewRows_->moderation->items.empty()?"No matching moderation entries":"Current moderation state"):
+        reviewRows_->queue?(reviewRows_->items.empty()?"No pending reviews":"Current review queue"):"Current competition";
     if(!reviewError_.empty())status=reviewError_;
     text("online-review-status",status);
 }
@@ -546,6 +566,7 @@ void NativeCatalogUi::ProfileDetails(bool available){
     if(auto* e=document_->GetElementById("online-profile-panel"))e->SetProperty("display",profileOpen_?"flex":"none");
     const bool busy=Busy(profile_.phase);
     disable("online-show-profile",!available);
+    disable("online-profile-moderate",!available||!profileOpen_||!profile_.profile||profile_.targetId==owner_);
     disable("online-profile-refresh",!available||!profileOpen_||profileTarget_.empty());
     disable("online-profile-cancel",!busy);
     disable("online-profile-best",!available||!profileOpen_);
@@ -703,6 +724,24 @@ void NativeCatalogUi::Click(Rml::Element* target) {
     while(target&&!target->HasAttribute("data-action"))target=target->GetParentNode();
     if(!target||target->HasAttribute("disabled")||pending_.action!=CatalogAction::None)return;
     const auto action=target->GetAttribute<Rml::String>("data-action","");
+    if(action=="online-show-hold"||action=="online-profile-moderate"||action=="online-open-held"||
+        action=="online-open-suspended"||action=="online-open-cases"||action=="online-open-score-review"){
+        pending_.action=CatalogAction::Moderation;
+        using K=online::ModerationKind;
+        pending_.moderationKind=(action=="online-profile-moderate"||action=="online-open-suspended")?K::Account:
+            action=="online-open-cases"?K::Report:action=="online-open-score-review"?K::Score:K::Set;
+        if(action=="online-show-hold"){
+            if(!page_) {pending_={};return;}
+            const auto row=std::find_if(page_->items.begin(),page_->items.end(),[&](const auto& e){return e.revisionId==selected_;});
+            if(row==page_->items.end()){pending_={};return;}
+            pending_.revisionId=row->setId;pending_.pageRevision=catalog_.revision;
+        }else if(action=="online-profile-moderate"){
+            if(!profile_.profile||profile_.targetId!=profileTarget_){pending_={};return;}
+            pending_.revisionId=profileTarget_;pending_.pageRevision=profile_.revision;
+        }
+        reviewOpen_=true;queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=rankingOpen_=false;
+        reviewSelected_.clear();reviewError_.clear();Details();return;
+    }
     if(action=="online-show-competition"||action=="online-show-reviews"){
         if(action=="online-show-competition"&&selected_.empty())return;
         reviewOpen_=true;queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=rankingOpen_=false;
@@ -718,8 +757,10 @@ void NativeCatalogUi::Click(Rml::Element* target) {
     }
     if(action=="online-review-select"){
         const auto id=target->GetAttribute<Rml::String>("data-revision","");
-        if(reviewOpen_&&reviewRows_&&std::any_of(reviewRows_->items.begin(),reviewRows_->items.end(),
-            [&](const auto& row){return row.revisionId==id;})){
+        if(reviewOpen_&&reviewRows_&&(std::any_of(reviewRows_->items.begin(),reviewRows_->items.end(),
+            [&](const auto& row){return row.revisionId==id;})||
+            (reviewRows_->moderation&&std::any_of(reviewRows_->moderation->items.begin(),reviewRows_->moderation->items.end(),
+                [&](const auto& row){return online::ModerationId(row)==id;})))){
             reviewSelected_=id;reviewError_.clear();Details();
         }
         return;
@@ -731,7 +772,11 @@ void NativeCatalogUi::Click(Rml::Element* target) {
             [&](const auto& row){return row.revisionId==reviewSelected_;});
         auto* field=dynamic_cast<Rml::ElementFormControlInput*>(document_->GetElementById("online-review-reason"));
         const auto reason=field?field->GetValue():Rml::String{};
-        if(found==reviewRows_->items.end()||!online::CanReview(*found,owner_,reviewRows_->capabilities,operation))return;
+        if(reviewRows_->moderation){
+            const auto& rows=reviewRows_->moderation->items;
+            const auto entry=std::find_if(rows.begin(),rows.end(),[&](const auto& row){return online::ModerationId(row)==reviewSelected_;});
+            if(entry==rows.end()||!online::CanModerate(*entry,owner_,reviewRows_->capabilities,operation))return;
+        }else if(found==reviewRows_->items.end()||!online::CanReview(*found,owner_,reviewRows_->capabilities,operation))return;
         if(!online::ValidReviewReason(reason)){reviewError_="Enter a reason (1–256 characters, no surrounding whitespace)";Details();return;}
         reviewError_.clear();
         pending_.action=CatalogAction::ReviewDecision;pending_.pageRevision=review_.revision;
