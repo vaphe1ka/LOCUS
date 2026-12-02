@@ -1,4 +1,5 @@
 #include "app/library_playback.h"
+#include "app/menu_music_preview.h"
 #include "app/online_revision.h"
 #include "app/song_archive.h"
 
@@ -282,6 +283,22 @@ int main() {
         core::LoadedChart payload;
         ok &= Check(selected.CopyPayload(payload,error)&&payload.title==authored.title,
             "downloaded chart materializes from verified archive");
+        {
+            FakeBackend previewBackend;
+            app::MenuMusicPreview preview(previewBackend);
+            double now=0;
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+            while(!preview.HasActiveMusic()&&std::chrono::steady_clock::now()<deadline){
+                if(!preview.Select(&row,&selected,now,error))break;
+                preview.Update(now,1.0f);now+=0.02;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            ok &= Check(preview.HasActiveMusic(),"downloaded preview uses verified archive");
+            preview.Pause(now);
+            preview.Resume(now+1);
+            ok &= Check(preview.Select(&row,&selected,now+1,error),"downloaded preview resumes");
+            preview.Shutdown();
+        }
         app::AsyncLibraryPlay loader;
         FakeBackend offlineBackend;
         app::LocalMusic offlineSong(offlineBackend);

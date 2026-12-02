@@ -141,6 +141,7 @@ struct InstalledPublication {
     std::string title,artist,mapper;
     std::vector<std::string> tags;
     double bpm=120;
+    int previewStartMs=0;
     std::vector<InstalledDifficulty> difficulties;
 };
 bool ListInstalledPublications(const std::filesystem::path& root,

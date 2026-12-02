@@ -392,12 +392,8 @@ core::ResultRank SongSelectUi::BestRank(const SongLibrary& library,int song,int 
 bool SelectStartupSong(const SongLibrary& library,SongSelectUi& ui,std::uint32_t seed) {
     if (ui.selectedSong!=0 || !ui.search.empty() || library.Songs().empty()) return false;
     std::mt19937 random(seed);
-    std::vector<int> playable;
-    for(std::size_t i=0;i<library.Songs().size();++i)
-        if(!library.Songs()[i].installed)playable.push_back(static_cast<int>(i+1));
-    if(playable.empty())return false;
-    const auto index=std::uniform_int_distribution<std::size_t>(0,playable.size()-1)(random);
-    ui.SelectSong(playable[index],library);
+    const auto index=std::uniform_int_distribution<int>(1,static_cast<int>(library.Songs().size()))(random);
+    ui.SelectSong(index,library);
     return true;
 }
 
@@ -406,7 +402,7 @@ const LibrarySong* SelectedMenuSong(const SongLibrary& library,
     if (ui.selectedSong<=0 || static_cast<std::size_t>(ui.selectedSong)>library.Songs().size() ||
         (requireVisible && !ui.HasFilteredSelection(library))) return nullptr;
     const auto& selected=library.Songs()[static_cast<std::size_t>(ui.selectedSong-1)];
-    return selected.installed?nullptr:&selected;
+    return &selected;
 }
 
 const std::string& DemoGameplayRevision() {

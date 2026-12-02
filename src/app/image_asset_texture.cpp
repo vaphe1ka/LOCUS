@@ -13,6 +13,7 @@ void ImageAssetTexture::ReleaseTexture() noexcept {
 
 bool ImageAssetTexture::Sync(const std::filesystem::path& imagePath,
                              std::string& error) {
+    if(preview_){preview_.reset();ReleaseTexture();loadError_.clear();}
     if (imagePath!=requested_) {
         ++generation_;
         requested_=imagePath;
@@ -56,6 +57,19 @@ bool ImageAssetTexture::Sync(const std::filesystem::path& imagePath,
     return error.empty();
 }
 
+bool ImageAssetTexture::SyncPreview(std::shared_ptr<const Image> pixels,std::string& error) {
+    if(!pixels)return Sync({},error);
+    if(pixels==preview_){error=loadError_;return error.empty();}
+    (void)Sync({},error);
+    ++generation_;
+    preview_=std::move(pixels);
+    ReleaseTexture();
+    loadError_.clear();
+    if(IsWindowReady()&&IsImageValid(*preview_))texture_=LoadTextureFromImage(*preview_);
+    if(IsTextureValid(texture_))SetTextureFilter(texture_,TEXTURE_FILTER_BILINEAR);
+    else {texture_={};loadError_="Cannot upload preview artwork to the GPU.";}
+    error=loadError_;return error.empty();
+}
 void ImageAssetTexture::DrawCover(int targetWidth, int targetHeight,
                                    unsigned char darkenOpacity) const {
     if (!Ready() || targetWidth <= 0 || targetHeight <= 0) return;
@@ -75,7 +89,7 @@ void ImageAssetTexture::Shutdown() {
     pending_=false;
     if (reader_.valid()) { try { (void)reader_.get(); } catch (...) {} }
     ReleaseTexture();
-    requested_.clear();
+    requested_.clear();preview_.reset();
     loadError_.clear();
 }
 } // namespace locus::app

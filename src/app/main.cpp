@@ -1346,10 +1346,13 @@ int main(int argc, char** argv) try {
         // Artwork lives at Song Set scope, independent of difficulty/BPM.
         // Cached GPU resources change only when the selected image changes.
         std::filesystem::path artPath;
+        std::shared_ptr<const Image> previewPixels;
         if (locus::app::UsesMenuMedia(state.screen)) {
             if (const auto* selected=locus::app::SelectedMenuSong(library,libraryUi,
-                    state.screen==Screen::SongSelect))
-                artPath=selected->backgroundImage;
+                    state.screen==Screen::SongSelect)) {
+                if(selected->installed)previewPixels=menuMusic.InstalledArtwork();
+                else artPath=selected->backgroundImage;
+            }
         } else if (state.screen == Screen::Editor) {
             artPath = editorSetView.backgroundPath;
         } else if (state.screen == Screen::Results) {
@@ -1361,7 +1364,9 @@ int main(int argc, char** argv) try {
             artPath = playedBackgroundPath;
         }
         std::string imageError;
-        if (!songBackground.Sync(artPath, imageError) && !imageError.empty()) {
+        const bool artReady=previewPixels?songBackground.SyncPreview(std::move(previewPixels),imageError):
+            songBackground.Sync(artPath,imageError);
+        if (!artReady && !imageError.empty()) {
             const std::string notice = "BACKGROUND FAILED: " + imageError;
             if (state.screen == Screen::Editor) {
                 editorUi.feedback = notice;

@@ -1,4 +1,6 @@
 #include "app/menu_music_preview.h"
+#include "app/online_revision.h"
+#include "app/image_asset_decode.h"
 
 #include <algorithm>
 #include <chrono>
@@ -21,13 +23,13 @@ void MenuMusicPreview::DiscardFinishedRead() {
     if (reader_.valid() && reader_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
         try { (void)reader_.get(); } catch (...) {}
         cancelRead_.reset();
-        readingPath_.clear();
+        readingKey_={};
     }
 }
 
-void MenuMusicPreview::QueueSwitch(Source source,const std::wstring& path,int startMs,double now) {
+void MenuMusicPreview::QueueSwitch(Source source,const PreviewKey& key,int startMs,double now) {
     pending_=source;
-    pendingPath_=path;
+    pendingKey_=key;
     pendingStartMs_=startMs;
     switching_=true;
     if (active_==Source::None) ActivatePending(now);
@@ -39,21 +41,26 @@ bool MenuMusicPreview::Select(const LibrarySong* selected,
                               double now, std::string& error) {
     if (outputSuspended_) { error.clear();return true; }
     const Source desired=selected?Source::Song:Source::Demo;
-    const auto path=selected?(difficulty?difficulty->audioFile:selected->audioFile).wstring():std::wstring{};
+    const auto* installed=selected&&selected->installed?
+        (difficulty&&difficulty->installed==selected->installed?difficulty:
+            (selected->charts.empty()?nullptr:&selected->charts.front())):nullptr;
+    const PreviewKey key=installed?PreviewKey{{},selected->id}:
+        PreviewKey{selected?(difficulty?difficulty->audioFile:selected->audioFile).wstring():std::wstring{},{}};
+
     const int startMs=selected?selected->previewStartMs:0;
-    if (desired!=wanted_ || path!=wantedPath_ || startMs!=wantedStartMs_) {
+    if (desired!=wanted_ || key!=wantedKey_ || startMs!=wantedStartMs_) {
         wanted_=desired;
-        wantedPath_=path;
+        wantedKey_=key;
         wantedStartMs_=startMs;
         wantedAt_=now;
         error_.clear();
-        if (desired!=Source::Song || readingPath_!=path) CancelRead();
+        if (desired!=Source::Song || readingKey_!=key) CancelRead();
         // Never activate a staged decoder for a superseded selection.
-        if (switching_ && (pending_!=desired || pendingPath_!=path || pendingStartMs_!=startMs)) {
+        if (switching_ && (pending_!=desired || pendingKey_!=key || pendingStartMs_!=startMs)) {
             switching_=false;
             pending_=Source::None;
-            pendingPath_.clear();
-            staged_.Shutdown();
+            pendingKey_={};
+            staged_.Shutdown();stagedArtwork_.reset();
             if (active_!=Source::None) envelope_.Restore(now);
         }
     }
@@ -62,10 +69,10 @@ bool MenuMusicPreview::Select(const LibrarySong* selected,
         try { result=reader_.get(); }
         catch (const std::exception& e) { result.error=e.what(); }
         catch (...) { result.error="Unexpected audio read failure."; }
-        const bool current=desired==Source::Song && readingPath_==path &&
+        const bool current=desired==Source::Song && readingKey_==key &&
             cancelRead_ && !cancelRead_->load(std::memory_order_relaxed);
         cancelRead_.reset();
-        readingPath_.clear();
+        readingKey_={};
         if (current) {
             if (!result.source) error_=result.error.empty()?"Audio read failed.":std::move(result.error);
             else {
@@ -73,24 +80,25 @@ bool MenuMusicPreview::Select(const LibrarySong* selected,
                 // thread. Only file bytes cross the worker boundary.
                 LocalMusic candidate(song_.Backend());
                 candidate.SetVolume(0.0f);
-                if (candidate.LoadPrepared(path,std::move(result.source))) {
+                if (candidate.LoadPrepared(result.decoderPath,std::move(result.source))) {
                     staged_.SwapWith(candidate);
-                    QueueSwitch(desired,path,startMs,now);
+                    stagedArtwork_=std::move(result.artwork);
+                    QueueSwitch(desired,key,startMs,now);
                 } else error_=candidate.Error();
             }
         }
     }
     if (!error_.empty()) { error=error_; return false; }
     error.clear();
-    if ((switching_ && pending_==desired && pendingPath_==path && pendingStartMs_==startMs) ||
-        (!switching_ && active_==desired && loadedPath_==path && activeStartMs_==startMs)) return true;
-    if (desired==Source::Song && path.empty()) {
+    if ((switching_ && pending_==desired && pendingKey_==key && pendingStartMs_==startMs) ||
+        (!switching_ && active_==desired && loadedKey_==key && activeStartMs_==startMs)) return true;
+    if (desired==Source::Song && key.Empty()) {
         error=error_="Selected song has no audio file.";
         return false;
     }
-    if (desired==Source::Demo || (path==loadedPath_ && song_.Ready())) {
-        staged_.Shutdown();
-        QueueSwitch(desired,path,startMs,now);
+    if (desired==Source::Demo || (key==loadedKey_ && song_.Ready())) {
+        staged_.Shutdown();stagedArtwork_.reset();
+        QueueSwitch(desired,key,startMs,now);
         return true;
     }
     // A held arrow should not initiate a read for every transient row.
@@ -99,16 +107,34 @@ bool MenuMusicPreview::Select(const LibrarySong* selected,
     if (!reader_.valid() && now-wantedAt_>=0.06) {
         try {
             auto stop=std::make_shared<std::atomic<bool>>(false);
-            readingPath_=path;
+            readingKey_=key;
             cancelRead_=stop;
-            reader_=std::async(std::launch::async,[path,stop] {
+            reader_=std::async(std::launch::async,[key,stop,
+                chart=installed?std::optional<LibraryChart>(*installed):std::nullopt] {
                 ReadOutcome result;
-                result.source=ReadEncodedMusic(path,result.error,stop.get());
+                std::unique_ptr<online::PreparedOfflineChart> lease;
+                result.decoderPath=key.localPath;
+                if(chart){
+                    lease=chart->OpenInstalled(result.error,stop.get());
+                    if(!lease)return result;
+                    result.decoderPath=lease->Audio().wstring();
+                }
+                result.source=ReadEncodedMusic(result.decoderPath,result.error,stop.get());
+                if(result.source&&lease&&!lease->Background().empty()&&!stop->load()){
+                    auto pixels=std::shared_ptr<Image>(new Image{},[](Image* p){
+                        if(p->data)UnloadImage(*p);delete p;
+                    });
+                    std::string artError;
+                    if(DecodeImageAssetFile(lease->Background(),*pixels,artError))
+                        result.artwork=std::move(pixels);
+                }
+                // The verified extraction is retired on this worker. Only
+                // immutable encoded audio and decoded pixels cross threads.
                 return result;
             });
         } catch (const std::exception& e) {
             cancelRead_.reset();
-            readingPath_.clear();
+            readingKey_={};
             error=error_=e.what();
             return false;
         }
@@ -116,6 +142,11 @@ bool MenuMusicPreview::Select(const LibrarySong* selected,
     return true;
 }
 
+std::shared_ptr<const Image> MenuMusicPreview::InstalledArtwork() const noexcept {
+    if(wantedKey_.publication.empty())return {};
+    if(switching_&&pendingKey_==wantedKey_&&stagedArtwork_)return stagedArtwork_;
+    return loadedKey_==wantedKey_?activeArtwork_:nullptr;
+}
 void MenuMusicPreview::StopActive() {
     if (active_ == Source::Demo) demo_.Stop();
     if (active_ == Source::Song) song_.Stop();
@@ -126,7 +157,8 @@ void MenuMusicPreview::ActivatePending(double now) {
     StopActive();
     if (pending_ == Source::None) {
         song_.Shutdown(); // The preview no longer owns any encoded song bytes.
-        loadedPath_.clear();
+        loadedKey_={};
+        activeArtwork_.reset();stagedArtwork_.reset();
         staged_.Shutdown();
         switching_ = false;
         envelope_.Silent();
@@ -138,13 +170,15 @@ void MenuMusicPreview::ActivatePending(double now) {
         demo_.SetVolume(0.0f);
         demo_.Start(now);
         active_ = Source::Demo;
-        loadedPath_.clear();
+        loadedKey_={};
+        activeArtwork_.reset();stagedArtwork_.reset();
     } else {
-        if (pendingPath_ != loadedPath_ || !song_.Ready()) {
+        if (pendingKey_ != loadedKey_ || !song_.Ready()) {
             song_.SwapWith(staged_);
+            activeArtwork_=std::move(stagedArtwork_);
         }
         staged_.Shutdown(); // Retire the displaced or superseded decoder.
-        loadedPath_ = pendingPath_;
+        loadedKey_ = pendingKey_;
         song_.SetSpeed(1.0, now);
         song_.SetVolume(0.0f);
         if (song_.Ready()) {
@@ -157,21 +191,21 @@ void MenuMusicPreview::ActivatePending(double now) {
     }
     activeStartMs_ = pendingStartMs_;
     pending_ = Source::None;
-    pendingPath_.clear();
+    pendingKey_={};
     switching_ = false;
     envelope_.FadeIn(now);
 }
 
 void MenuMusicPreview::FadeOut(double now) {
     wanted_=Source::None;
-    wantedPath_.clear();
+    wantedKey_={};
     error_.clear();
     CancelRead();
     // A suspended preview (PLAY/RESULTS or a modal) must not be resumed
     // just to fade out when entering a different screen.
     if (paused_) {
         pending_=Source::None;
-        pendingPath_.clear();
+        pendingKey_={};
         ActivatePending(now);
         paused_=false;
         return;
@@ -182,8 +216,8 @@ void MenuMusicPreview::FadeOut(double now) {
         (!switching_ && active_==Source::None)) return;
     const bool wasSwitching=switching_;
     pending_ = Source::None;
-    pendingPath_.clear();
-    staged_.Shutdown();
+    pendingKey_={};
+    staged_.Shutdown();stagedArtwork_.reset();
     switching_ = true;
     if (active_ == Source::None) ActivatePending(now);
     else if (!wasSwitching) envelope_.FadeOut(now);
@@ -265,16 +299,17 @@ void MenuMusicPreview::Shutdown() {
     CancelRead();
     if (reader_.valid()) { try { (void)reader_.get(); } catch (...) {} }
     cancelRead_.reset();
-    readingPath_.clear();
+    readingKey_={};
     wanted_=Source::None;
-    wantedPath_.clear();
+    wantedKey_={};
     error_.clear();
     StopActive();
     song_.Shutdown();
     staged_.Shutdown();
     demo_.Shutdown();
-    loadedPath_.clear();
-    pendingPath_.clear();
+    activeArtwork_.reset();stagedArtwork_.reset();
+    loadedKey_={};
+    pendingKey_={};
     switching_ = false;
     paused_ = false;
     outputSuspended_=false;

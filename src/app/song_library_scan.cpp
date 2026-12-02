@@ -361,6 +361,7 @@ bool SongLibrary::Refresh(std::string& message,
                     InstalledSetRef{origin.root,r.setId,r.publicationId,r.revisionId});
                 song.title=publication.title;song.artist=publication.artist;
                 song.mapper=publication.mapper;song.tags=publication.tags;song.bpm=publication.bpm;
+                song.previewStartMs=publication.previewStartMs;
                 song.charts.reserve(publication.difficulties.size());
                 for(const auto& d:publication.difficulties){
                     LibraryChart chart;

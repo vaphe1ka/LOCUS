@@ -152,7 +152,7 @@ fs::path ArchivePath(const fs::path& root,const Revision& r) {
 // Compact derived index keyed by archive digest. It contains no paths,
 // credentials or authority to play online. Rebuild under the origin lock.
 constexpr std::size_t InventoryLimit=2*1024*1024;
-constexpr int InventoryVersion=2;
+constexpr int InventoryVersion=3;
 constexpr std::array<double core::ChartDifficulty::*,11> InventoryMetrics{{
     &core::ChartDifficulty::overall,&core::ChartDifficulty::speed,
     &core::ChartDifficulty::fingerStrain,&core::ChartDifficulty::rhythm,
@@ -183,11 +183,12 @@ Json BuildInventory(const Revision& r,const ValidatedPackage& package,
         {"audio",r.audioSha256},{"title",package.manifest.title},
         {"artist",package.manifest.artist},{"mapper",package.manifest.mapper},
         {"tags",package.manifest.tags},{"bpm",package.manifest.bpm.value_or(120.0)},
+        {"previewStartMs",package.manifest.previewStartMs},
         {"items",std::move(items)}};
 }
 bool DecodeInventory(const Json& j,const Revision& r,InstalledPublication& entry) {
     try {
-        if(!j.is_object()||j.size()!=11||j.at("version")!=InventoryVersion||
+        if(!j.is_object()||j.size()!=12||j.at("version")!=InventoryVersion||
             j.at("difficultyVersion")!=core::kChartDifficultyVersion||
             j.at("archive")!=r.archive.sha256||j.at("manifest")!=r.manifestSha256||
             j.at("audio")!=r.audioSha256)return false;
@@ -197,6 +198,9 @@ bool DecodeInventory(const Json& j,const Revision& r,InstalledPublication& entry
         if(!tagsJson.is_array()||tagsJson.size()>kMaxSongSetTags||!j.at("bpm").is_number())return false;
         auto tags=tagsJson.get<std::vector<std::string>>();
         const double bpm=j.at("bpm").get<double>();
+        if(!j.at("previewStartMs").is_number_integer())return false;
+        const auto preview=j.at("previewStartMs").get<std::int64_t>();
+        if(preview<0||preview>kMaxSongPreviewStartMs)return false;
         const auto& items=j.at("items");
         if(!std::isfinite(bpm)||bpm<=0||!ValidSongSetMapper(mapper)||!ValidSongSetTags(tags)||
             !core::utf8::ValidName(title,kMaxSongMetadataCharacters,kMaxSongMetadataBytes)||
@@ -236,7 +240,7 @@ bool DecodeInventory(const Json& j,const Revision& r,InstalledPublication& entry
         }
         if(!matched)return false;
         entry.title=std::move(title);entry.artist=std::move(artist);
-        entry.mapper=std::move(mapper);entry.tags=std::move(tags);entry.bpm=bpm;
+        entry.mapper=std::move(mapper);entry.tags=std::move(tags);entry.bpm=bpm;entry.previewStartMs=static_cast<int>(preview);
         entry.difficulties=std::move(difficulties);
         return true;
     } catch(const Json::exception&){return false;}

@@ -73,7 +73,7 @@ int main() {
     fs::create_directory(source); fs::create_directory(songs); fs::create_directory(stage);
     Check(Write(songs/"edited.json","local editor draft"),"local draft");
     SongSetManifest manifest;
-    manifest.id="online-fixture"; manifest.title="Online"; manifest.artist="Test";
+    manifest.id="online-fixture"; manifest.title="Online"; manifest.artist="Test"; manifest.previewStartMs=750;
     manifest.audioFile="music.wav"; manifest.bpm=120; manifest.offsetMs=0; manifest.tempoMap={{0,120}};
     core::LoadedChart chart;
     chart.title="Hard"; chart.difficultyId=std::string(32,'a'); chart.audioPath=manifest.audioFile;
@@ -193,7 +193,7 @@ int main() {
     std::size_t skipped=0;
     Check(ListInstalledOrigins(root,origins,skipped,error)&&origins.size()==1&&
         origins.front().root==*scoped&&skipped==0,"offline origin discovery",error);
-    Check(installed.front().title=="Online"&&installed.front().difficulties.size()==2&&
+    Check(installed.front().title=="Online"&&installed.front().previewStartMs==750&&installed.front().difficulties.size()==2&&
         installed.front().difficulties[0].revisionId==r.revisionId&&
         installed.front().difficulties[1].title=="Other"&&
         installed.front().difficulties[1].revisionId.empty(),"all difficulties indexed without invented IDs");

@@ -21,6 +21,7 @@ public:
     ImageAssetTexture& operator=(const ImageAssetTexture&) = delete;
 
     bool Sync(const std::filesystem::path& imagePath, std::string& error);
+    bool SyncPreview(std::shared_ptr<const Image> pixels,std::string& error);
     void DrawCover(int targetWidth, int targetHeight,
                    unsigned char darkenOpacity) const;
     void Shutdown();
@@ -39,6 +40,7 @@ private:
     bool pending_=false;
     Texture2D texture_{};
     std::filesystem::path requested_;
+    std::shared_ptr<const Image> preview_;
     std::string loadError_;
 };
 } // namespace locus::app

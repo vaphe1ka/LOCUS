@@ -489,8 +489,7 @@ library worker and reverify the selected archive; local results are scoped to
 the exact downloaded publication. Modified ratings share one extraction per
 pack. Set detail now includes the stable authoring difficulty ID, with strict
 client parsing and exact installed-publication matching tests. This changes
-that response contract; client and server must be updated together. Menu
-preview and native direct online launch/update controls remain pending. Full CI is blocked by the independent
+that response contract; client and server must be updated together. Native direct online launch/update controls are described below. Full CI is blocked by the independent
 Taiko conversion regression; physical acceptance remains pending.
 Use the private stand and Windows acceptance guides as execution procedures,
 not separate roadmaps. For each completed task record in this section (or link
@@ -505,5 +504,8 @@ verified gameplay-digest check before issue. SERVER SET opens the current set
 without launching; changed publication/removed difficulty is shown explicitly,
 with Download Update and existing leaderboard navigation. Older installed
 snapshots and offline history remain immutable. Account/portable tests exercise
-foreign origin, changed publication and digest mismatch. Native preview and
-physical desktop acceptance remain open.
+foreign origin, changed publication and digest mismatch. Menu preview now uses the same bounded asynchronous reader for downloaded
+sets: verified extraction, encoded audio and decoded artwork, with the
+extraction released on the worker. A stable publication key avoids reopening
+when selecting sibling difficulties. Inventory V3 adds previewStartMs and
+rebuilds older derived indexes. Physical desktop acceptance remains open.

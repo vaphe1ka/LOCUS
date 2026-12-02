@@ -677,7 +677,7 @@ if(LOCUS_BUILD_TESTS)
     add_executable(locus_library_playback_tests
         tests/library_playback_tests.cpp
     )
-    target_link_libraries(locus_library_playback_tests PRIVATE locus_library_activation)
+    target_link_libraries(locus_library_playback_tests PRIVATE locus_library_activation locus_library_browser)
     target_link_libraries(locus_library_playback_tests PRIVATE locus_transport locus_game_session)
     target_link_libraries(locus_library_playback_tests PRIVATE locus_file_io locus_chart_storage locus_song_library)
     target_compile_features(locus_library_playback_tests PRIVATE cxx_std_17)
