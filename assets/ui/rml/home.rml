@@ -19,24 +19,24 @@
   <div id="home-privacy-panel">
     <div id="home-privacy-heading">ACCOUNT SETTINGS</div>
     <div class="privacy-copy">Manage your password, email and sessions at the trusted identity provider in your system browser.</div>
-    <button id="home-manage-login" data-action="manage-login" class="secondary">MANAGE SIGN-IN</button>
+    <button id="home-manage-login" data-action="manage-login" class="secondary"><span class="button-label">MANAGE SIGN-IN</span></button>
     <div id="home-management-status"></div>
     <div class="privacy-copy">Request a copy of your data or request account deletion. The operator reviews each request; no data is deleted immediately.</div>
     <div id="home-privacy-status"></div>
     <div id="home-privacy-export-state"></div>
-    <button id="home-privacy-export" data-action="privacy-export" class="secondary">REQUEST DATA EXPORT</button>
+    <button id="home-privacy-export" data-action="privacy-export" class="secondary"><span class="button-label">REQUEST DATA EXPORT</span></button>
     <div id="home-privacy-deletion-state"></div>
-    <button id="home-privacy-delete" data-action="privacy-delete" class="secondary">REQUEST ACCOUNT DELETION</button>
+    <button id="home-privacy-delete" data-action="privacy-delete" class="secondary"><span class="button-label">REQUEST ACCOUNT DELETION</span></button>
     <div class="privacy-actions">
-      <button id="home-privacy-refresh" data-action="privacy-refresh" class="quiet">REFRESH STATUS</button>
-      <button id="home-privacy-back" data-action="privacy-back" class="quiet">BACK</button>
+      <button id="home-privacy-refresh" data-action="privacy-refresh" class="quiet"><span class="button-label">REFRESH STATUS</span></button>
+      <button id="home-privacy-back" data-action="privacy-back" class="quiet"><span class="button-label">BACK</span></button>
     </div>
   </div>
   <button id="home-profile" class="quiet" data-action="home-profile"><span id="home-profile-label" class="button-label">LOCAL PROFILE</span></button>
   <div id="home-account-panel">
     <button id="home-account" class="quiet" data-action="home-account"><span class="button-label">SIGN IN</span></button>
     <div id="home-account-status">OFFLINE</div>
-    <button id="home-privacy" data-action="home-privacy" class="quiet">ACCOUNT SETTINGS</button>
+    <button id="home-privacy" data-action="home-privacy" class="quiet"><span class="button-label">ACCOUNT SETTINGS</span></button>
     <button id="home-online" data-action="home-online" class="secondary"><span class="button-label">ONLINE MAPS</span></button>
   </div>
   <div id="home-notice"></div>
