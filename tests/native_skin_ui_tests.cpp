@@ -96,7 +96,25 @@ bool TestNativeSkinTextEditing() {
         ui.preview.dragFraction=0.75;
         ok &= Check(std::abs(ui.preview.Fraction()-0.75)<1e-8,
                     "timeline shows the scrub position instead of playback cursor");
+        // A release queues the seek; NativeMenuUi synchronizes the RML
+        // document again before SkinPreviewSession updates the audio clock.
+        presenter.Sync();
+        auto* time=document->GetElementById("skin-preview-time");
+        ok &= Check(time && time->GetInnerRML()=="1:30 / 2:00",
+                    "drag displays the target timestamp");
+        ui.preview.seekFraction=ui.preview.dragFraction;
         ui.preview.dragging=false;
+        presenter.Sync();
+        ok &= Check(std::abs(ui.preview.Fraction()-0.75)<1e-8 &&
+                    time && time->GetInnerRML()=="1:30 / 2:00" &&
+                    ui.preview.seconds==30.0,
+                    "release retains target while audio clock still reports old time");
+        ui.preview.seconds=90.0;
+        ui.preview.seekFraction.reset();
+        presenter.Sync();
+        ok &= Check(std::abs(ui.preview.Fraction()-0.75)<1e-8 &&
+                    time && time->GetInnerRML()=="1:30 / 2:00",
+                    "seek acknowledgement keeps the same visible cursor");
         auto* profiles=document->GetElementById("skin-tab-profiles");
         auto* path=document->GetElementById("skin-tab-path");
         auto* colors=document->GetElementById("skin-tab-colors");

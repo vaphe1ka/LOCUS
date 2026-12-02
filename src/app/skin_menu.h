@@ -29,8 +29,15 @@ struct SkinPreviewUi {
     std::optional<double> seekFraction;
     std::string status="PREPARING AUTOPLAY";
     double Fraction() const noexcept {
-        return dragging ? dragFraction : duration>0.0 ?
-            std::clamp(seconds/duration,0.0,1.0) : 0.0;
+        // The presenter synchronizes once after mouse release, before the
+        // session consumes the seek. Keep the requested position authoritative
+        // across that handoff instead of briefly displaying the old cursor.
+        if (dragging) return std::clamp(dragFraction,0.0,1.0);
+        if (seekFraction) return std::clamp(*seekFraction,0.0,1.0);
+        return duration>0.0 ? std::clamp(seconds/duration,0.0,1.0) : 0.0;
+    }
+    double DisplaySeconds() const noexcept {
+        return dragging || seekFraction ? Fraction()*duration : seconds;
     }
 };
 class SkinPreviewSession;

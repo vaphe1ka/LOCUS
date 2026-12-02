@@ -224,9 +224,16 @@ int main() {
                 "scrub moves the displayed route and combo without seeking the paused audio");
             ui.dragging=false;
             ui.seekFraction=0.5;
+            ok &= Check(std::abs(ui.Fraction()-0.5)<1e-8 &&
+                std::abs(ui.DisplaySeconds()-1.5)<1e-8 &&
+                std::abs(ui.seconds-pausedAt)<1e-8,
+                "queued seek retains displayed position before transport update");
             preview.Update(ui,skin,settings,10.6,false,true);
-            ok &= Check(ui.paused && std::abs(ui.seconds-1.5)<1e-6,
-                "committing scrub seeks independent audio and preserves pause");
+            ok &= Check(ui.paused && !ui.seekFraction &&
+                std::abs(ui.seconds-1.5)<1e-6 &&
+                std::abs(ui.DisplaySeconds()-1.5)<1e-6 &&
+                std::abs(ui.Fraction()-0.5)<1e-6,
+                "committing scrub seeks independent audio without cursor rollback and preserves pause");
             preview.ReleaseOutput(10.7);
             ok &= Check(preview.RestoreOutput(10.8),"skin preview recreates its own audio output");
             preview.Update(ui,skin,settings,10.8,false,true);

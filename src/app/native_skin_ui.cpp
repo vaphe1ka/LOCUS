@@ -178,8 +178,7 @@ void NativeSkinUi::Sync() {
         std::snprintf(text,sizeof(text),"%d:%02d",whole/60,whole%60);
         return std::string(text);
     };
-    SetText("skin-preview-time",timeLabel(preview.dragging?
-        preview.dragFraction*preview.duration:preview.seconds)+" / "+timeLabel(preview.duration));
+    SetText("skin-preview-time",timeLabel(preview.DisplaySeconds())+" / "+timeLabel(preview.duration));
     if (auto* toggle=document_->GetElementById("skin-preview-toggle")) {
         if (preview.available) toggle->RemoveAttribute("disabled");
         else toggle->SetAttribute("disabled",true);
