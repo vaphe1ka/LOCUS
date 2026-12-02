@@ -642,3 +642,12 @@ flat partial files can be recovered automatically, but unknown inputs, links,
 nested entries and any labeled Docker container stop recovery. Manual run-one
 continues to fail closed. No lease stealing, upload-reservation recovery or
 multi-host scheduling is claimed.
+
+W11.1 HTTP ingress: a shared kernel lock on the object-root inode spans each
+map/replay HTTP reservation through finalization. The exclusive supervisor
+recovery pass releases interrupted slots only when all writers are absent;
+consumed runs and digest identity survive, and existing deduplicated content
+is not treated as proof of a completed upload. `queues run` checks every 30s
+between job cycles; `queues reconcile-ingress` is an explicit pass. Manual
+abort commands also require exclusive ownership. Stale partial object files
+are retained pending reference-aware storage lifecycle work (W11.2).
