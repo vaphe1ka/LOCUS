@@ -943,3 +943,11 @@ inventory scan in request path. Real ext4 loopback CI exercises actual
 exhaustion, dedup and recovery, unsafe/nonmount/alias rejection.
 Deployment must provision and monitor the separate database, scratch
 and backup budgets; no public host configured.
+
+W11.5/W12.3 rootless worker adapter: explicit fixed owner Unix socket,
+rootful-access refusal, daemon rootless/seccomp/cgroup v2 delegation
+checks, rootless UID mapping and unchanged container resource/mount
+policy. Local worker host-check refuses unknown modes/orphan containers.
+No implicit rootful fallback. CI covers rootful and negative selection;
+successful rootless real-worker acceptance requires the selected host.
+Same-UID game-data trust is not yet a full per-service OS boundary.
