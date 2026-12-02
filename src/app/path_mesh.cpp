@@ -36,20 +36,14 @@ double Cross(Direction a,Direction b) {
     return a.x*b.y-a.y*b.x;
 }
 
-double SmoothUnit(double value) {
-    const double t=std::clamp(value,0.0,1.0);
-    return t*t*(3.0-2.0*t);
-}
-
-// A bridge is an alpha cut in the farther traversal. Collinear intervals
-// are recorded separately and never deform the authored ribbon.
+// A bridge is an alpha cut in the farther traversal, shared by the
+// existing outline and foreground. No background paint or route offset.
 void PrepareBridgeGaps(const RoutePreviewFrame& preview,RouteCanvas canvas,
                        const Skin& skin,PathRibbonWorkspace& workspace) {
     auto& bounds=workspace.crossingBounds;
     auto& gaps=workspace.bridgeGaps;
     const auto& spans=preview.spans;
-    if (spans.size()<2 || skin.pathOpacity<=0.0f) return;
-    auto& intervals=workspace.overlapIntervals;
+    if (spans.size()<3 || skin.pathOpacity<=0.0f) return;
     bounds.reserve(spans.size());
     for (std::size_t i=0;i<spans.size();++i) {
         const auto& s=spans[i];
@@ -86,6 +80,7 @@ void PrepareBridgeGaps(const RoutePreviewFrame& preview,RouteCanvas canvas,
                 continue;
             const auto overIndex=std::min(a.index,b.index);
             const auto underIndex=std::max(a.index,b.index);
+            if (underIndex-overIndex<2) continue;
             const auto& over=spans[overIndex];
             const auto& under=spans[underIndex];
             const Direction r{over.to.x-over.from.x,over.to.y-over.from.y};
@@ -93,34 +88,7 @@ void PrepareBridgeGaps(const RoutePreviewFrame& preview,RouteCanvas canvas,
             const double rLen=std::hypot(r.x,r.y),sLen=std::hypot(s.x,s.y);
             if (rLen<=1e-10 || sLen<=1e-10) continue;
             const double det=Cross(r,s),sine=std::abs(det)/(rLen*sLen);
-            if (sine<1e-6) {
-                // Hidden must not leak invisible route information.
-                if (preview.outroTail || preview.hiddenFadeSeconds>0.0) continue;
-                const Direction delta{over.from.x-under.from.x,over.from.y-under.from.y};
-                if (std::abs(Cross(delta,s))/sLen>1e-6 ||
-                    std::abs(Cross({over.to.x-under.from.x,over.to.y-under.from.y},s))/sLen>1e-6)
-                    continue;
-                const double a=Dot(delta,s)/(sLen*sLen);
-                const double b=a+Dot(r,s)/(sLen*sLen);
-                const double lo=std::max(0.0,std::min(a,b));
-                const double hi=std::min(1.0,std::max(a,b));
-                const double dt=under.toSeconds-under.fromSeconds;
-                const double earlierDt=over.toSeconds-over.fromSeconds;
-                if (hi-lo<=1e-9 || dt<=0.0 || earlierDt<=0.0) continue;
-                const double laterLo=under.fromSeconds+dt*lo;
-                const double laterHi=under.fromSeconds+dt*hi;
-                const auto earlierAt=[&](double v) {
-                    return over.fromSeconds+earlierDt*std::clamp((v-a)/(b-a),0.0,1.0);
-                };
-                const double earlierLo=earlierAt(lo),earlierHi=earlierAt(hi);
-                intervals.push_back({underIndex,overIndex,laterLo,laterHi,earlierLo,earlierHi});
-                if (earlierLo<earlierHi)
-                    intervals.push_back({overIndex,underIndex,earlierLo,earlierHi,laterLo,laterHi});
-                else
-                    intervals.push_back({overIndex,underIndex,earlierHi,earlierLo,laterHi,laterLo});
-                continue;
-            }
-            if (underIndex-overIndex<2) continue;
+            if (sine<1e-6) continue; // Collinear overlap is not a bridge.
             const Direction d{under.from.x-over.from.x,under.from.y-over.from.y};
             const double u=Cross(d,s)/det,v=Cross(d,r)/det;
             if (u<=0.0 || u>=1.0 || v<=0.0 || v>=1.0) continue;
@@ -150,131 +118,6 @@ void PrepareBridgeGaps(const RoutePreviewFrame& preview,RouteCanvas canvas,
     std::sort(gaps.begin(),gaps.end(),[](const auto& a,const auto& b){
         return a.span<b.span || (a.span==b.span && a.center<b.center);
     });
-}
-
-// Partition each straight span into disjoint overlap blocks. Only the
-// earliest traversal of each block owns the hints, so repeated passes do
-// not stack extra alpha or produce more than two auxiliary strokes.
-void PrepareOverlapBars(const RoutePreviewFrame& preview,RouteCanvas canvas,
-                        const Skin& skin,PathRibbonWorkspace& workspace) {
-    const auto& intervals=workspace.overlapIntervals;
-    if (intervals.empty() || skin.pathWidth<=0.0f) return;
-    const auto& spans=preview.spans;
-    auto& events=workspace.overlapEvents;
-    auto& active=workspace.overlapActive;
-    auto& slots=workspace.overlapSlots;
-    auto& bars=workspace.overlapBars;
-    events.reserve(intervals.size()*2);
-    slots.resize(intervals.size());
-    for (std::size_t i=0;i<intervals.size();++i) {
-        const auto& x=intervals[i];
-        events.push_back({x.span,i,x.begin,true});
-        events.push_back({x.span,i,x.end,false});
-    }
-    std::sort(events.begin(),events.end(),[](const auto& a,const auto& b){
-        return a.span<b.span || (a.span==b.span && a.at<b.at);
-    });
-    const auto proximity=[&](double at) {
-        return ScoredPathOpacity(preview.FadeAhead(at),preview.horizonSeconds,skin.fadePower);
-    };
-    // Exactly one hint on each side, independent of repeat count.
-    // Use a readable core with AA rather than a nearly subpixel stroke.
-    const float barWidth=std::min(2.5f,skin.pathWidth*0.40f);
-    const double edgeGap=std::clamp(0.035*canvas.step*std::max(1,preview.ticksPerBeat),
-                                    1.2,2.5);
-    const double approachSeconds=preview.horizonSeconds*0.18;
-    for (std::size_t pos=0;pos<events.size();) {
-        const auto spanIndex=events[pos].span;
-        const auto& span=spans[spanIndex];
-        const double dt=span.toSeconds-span.fromSeconds;
-        const double length=std::hypot(span.to.x-span.from.x,span.to.y-span.from.y)*canvas.step;
-        if (dt<=0.0 || length<=1e-8) {
-            do {++pos;} while (pos<events.size() && events[pos].span==spanIndex);
-            continue;
-        }
-        Direction axis=UnitDirection(span.from,span.to);
-        // Same side for both directions of a retrace.
-        if (axis.x<-1e-8 || (std::abs(axis.x)<=1e-8 && axis.y<0.0))
-            axis={-axis.x,-axis.y};
-        const Direction normal=Normal(axis);
-        const auto pointAt=[&](double at) {
-            const double f=std::clamp((at-span.fromSeconds)/dt,0.0,1.0);
-            return canvas.Position({span.from.x+(span.to.x-span.from.x)*f,
-                                    span.from.y+(span.to.y-span.from.y)*f});
-        };
-        active.clear();
-        std::size_t earlier=0;
-        double begin=events[pos].at;
-        while (pos<events.size() && events[pos].span==spanIndex) {
-            const double end=events[pos].at;
-            if (earlier==0 && !active.empty() && end>begin+1e-9) {
-                const double middle=(begin+end)*0.5;
-                const double px=(end-begin)/dt*length;
-                // Leave free space around true turns and the endpoints
-                // of every block; short overlaps fade instead of flashing.
-                const double trim=std::min(px*0.22,
-                    std::max<double>(barWidth*2.0,skin.junctionRadius*0.55));
-                const double lengthFade=SmoothUnit((px-2.0*trim)/(barWidth*4.0));
-                float strongest=0.0f;
-                double nextPass=spans[intervals[active.front()].other].toSeconds;
-                for (const auto i:active) {
-                    const auto& x=intervals[i];
-                    const double f=(middle-x.begin)/(x.end-x.begin);
-                    const double later=x.otherBegin+(x.otherEnd-x.otherBegin)*f;
-                    const float p=proximity(later);
-                    strongest=std::max(strongest,p);
-                    // The whole rigid bar moves inward before the next
-                    // traversal enters this overlap, never bends at a dot.
-                    nextPass=std::min(nextPass,std::min(x.otherBegin,x.otherEnd));
-                }
-                // Also finish the collapse before the owner leaves the
-                // visible window, avoiding a discontinuity on U-turns.
-                const double approach=SmoothUnit((std::min(end,nextPass)-preview.songSeconds)/
-                                                approachSeconds);
-                const float anchor=proximity(middle);
-                // Clear the widest part of the owning ribbon, not just
-                // its midpoint; otherwise the outline hides the hint.
-                const float outlineHalf=ScoredPathWidthFromOpacity(proximity(begin),skin.pathWidth)*
-                                        std::max(1.0f,skin.outlineScale)*0.5f;
-                const auto a=pointAt(begin+trim/length*dt);
-                const auto b=pointAt(end-trim/length*dt);
-                // A gentler visibility curve keeps even relatively distant
-                // overlaps readable. Only fade fully when the pair merges.
-                const float opacity=static_cast<float>(0.62*
-                    std::sqrt(std::min(anchor,strongest))*skin.pathOpacity*
-                    SmoothUnit(approach*2.0)*lengthFade);
-                if (opacity>=0.002f) {
-                    const double offset=(outlineHalf+barWidth*0.5+edgeGap)*approach;
-                    for (const int side:{1,-1}) {
-                        const Vector2 delta{static_cast<float>(normal.x*offset*side),
-                                            static_cast<float>(normal.y*offset*side)};
-                        bars.push_back({{a.x+delta.x,a.y+delta.y},{b.x+delta.x,b.y+delta.y},
-                                        barWidth,opacity});
-                    }
-                }
-            }
-            // Equal-time starts/ends are applied together, so no empty
-            // slivers or transient extra lanes exist at shared endpoints.
-            do {
-                const auto event=events[pos++];
-                const auto i=event.interval;
-                if (intervals[i].other<spanIndex) {
-                    if (event.entering) ++earlier; else --earlier;
-                } else if (event.entering) {
-                    slots[i]=active.size();
-                    active.push_back(i);
-                } else {
-                    const auto slot=slots[i];
-                    const auto last=active.back();
-                    active[slot]=last;
-                    slots[last]=slot;
-                    active.pop_back();
-                }
-            } while (pos<events.size() && events[pos].span==spanIndex && events[pos].at==end);
-            begin=end;
-        }
-    }
-    active.clear();
 }
 
 float BridgeVisibility(const PathRibbonWorkspace::BridgeGap& gap,double at) {
@@ -414,11 +257,6 @@ void PrepareScoredPathRibbon(const RoutePreviewFrame& preview,
     workspace.rows.clear();
     workspace.crossingBounds.clear();
     workspace.bridgeGaps.clear();
-    workspace.overlapBars.clear();
-    workspace.overlapIntervals.clear();
-    workspace.overlapEvents.clear();
-    workspace.overlapActive.clear();
-    workspace.overlapSlots.clear();
     workspace.sampleTimes.clear();
     if (!preview.ready || !std::isfinite(canvas.step) ||
         canvas.step <= 0.0f || !std::isfinite(preview.horizonSeconds) ||
@@ -428,7 +266,6 @@ void PrepareScoredPathRibbon(const RoutePreviewFrame& preview,
     if (spans.empty()) return;
     samples.reserve(spans.size()*2+33);
     PrepareBridgeGaps(preview,canvas,skin,workspace);
-    PrepareOverlapBars(preview,canvas,skin,workspace);
     const auto& gaps=workspace.bridgeGaps;
     std::size_t gapEnd=0;
     for (std::size_t index=0;index<spans.size();++index) {

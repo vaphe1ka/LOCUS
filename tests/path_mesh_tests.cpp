@@ -510,81 +510,9 @@ int main() {
             {2,3,{-5,0},{5,0},core::Heading::Right}
         };
         app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
-        ok &= Check(bridge.bridgeGaps.empty() && bridge.overlapBars.size()==2,
-                    "three retraces produce one symmetric pair of round-ended hints");
-        const float baseline=canvas.Position({0,0}).y;
-        bool straight=true;
-        for (const auto& row:bridge.rows) straight &= Near(row.center.y,baseline);
-        for (const auto& bar:bridge.overlapBars)
-            straight &= Near(bar.from.y,bar.to.y) &&
-                bar.width>=defaults.pathWidth*0.39f && bar.width<=2.5f &&
-                bar.opacity>0.4f && bar.opacity<=0.62f &&
-                bar.from.x>canvas.Position({-5,0}).x &&
-                bar.to.x<canvas.Position({5,0}).x;
-        const auto symmetric=[&]() {
-            if (bridge.overlapBars.size()!=2) return false;
-            const auto& a=bridge.overlapBars[0];
-            const auto& b=bridge.overlapBars[1];
-            return a.from.y>baseline && b.from.y<baseline &&
-                Near(a.from.y+b.from.y,2.0*baseline) &&
-                Near(a.to.y+b.to.y,2.0*baseline) &&
-                Near(a.from.x,b.from.x) && Near(a.to.x,b.to.x) &&
-                Near(a.width,b.width) && Near(a.opacity,b.opacity);
-        };
-        ok &= Check(straight && symmetric(),
-                    "real ribbon stays straight; readable hints mirror each other");
-        const float initialOffset=bridge.overlapBars.empty()?0.0f:
-            bridge.overlapBars.front().from.y-baseline;
-        // Approach the next traversal: the hint translates rigidly
-        // inwards, rather than bending towards the junction.
-        cross.songSeconds=0.7;
-        cross.fadeOriginSeconds=0.7;
-        cross.spans[0].fromSeconds=0.7;
-        cross.spans[0].from={2,0};
-        app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
-        ok &= Check(symmetric() &&
-            bridge.overlapBars.front().from.y-baseline<initialOffset &&
-            Near(bridge.overlapBars.front().from.y,bridge.overlapBars.front().to.y),
-            "approach collapses the rigid hint underneath the main stroke");
-        cross.songSeconds=0.0;
-        cross.fadeOriginSeconds=0.0;
-        cross.spans[0].fromSeconds=0.0;
-        cross.spans[0].from={-5,0};
-        cross.spans.push_back({3,4,{5,0},{-5,0},core::Heading::Left});
-        cross.spans.push_back({4,5,{-5,0},{5,0},core::Heading::Right});
-        cross.horizonSeconds=20.0;
-        app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
-        ok &= Check(symmetric(),
-                    "many full retraces still share exactly one symmetric pair");
-        cross.horizonSeconds=4.0;
-        cross.spans={
-            {0,1,{-5,0},{5,0},core::Heading::Right},
-            {1,2,{5,0},{-8,0},core::Heading::Left}
-        };
-        app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
-        ok &= Check(symmetric() &&
-            bridge.overlapBars.front().from.x>canvas.Position({-5,0}).x &&
-            bridge.overlapBars.front().to.x<canvas.Position({5,0}).x,
-            "partial retrace hint stays inside the shared interval");
-        const auto beforeMove=bridge.overlapBars;
-        app::PrepareScoredPathRibbon(cross,moved,defaults,bridge);
-        ok &= Check(beforeMove.size()==2 && bridge.overlapBars.size()==2 &&
-            Near(bridge.overlapBars[0].from.x-beforeMove[0].from.x,50.25) &&
-            Near(bridge.overlapBars[0].from.y-beforeMove[0].from.y,-20.5) &&
-            Near(bridge.overlapBars[1].from.x-beforeMove[1].from.x,50.25) &&
-            Near(bridge.overlapBars[1].from.y-beforeMove[1].from.y,-20.5),
-            "hint layout follows camera translation without a side change");
-        cross.hiddenFadeSeconds=2.0;
-        app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
-        ok &= Check(bridge.overlapBars.empty(),"Hidden does not expose overlap hints");
-        cross.hiddenFadeSeconds=0.0;
-        cross.outroTail=true;
-        app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
-        ok &= Check(bridge.overlapBars.empty(),"outro does not retain overlap decoration");
+        ok &= Check(bridge.bridgeGaps.empty(),"collinear returns retain ordinary ribbon");
         app::PrepareScoredPathRibbon({},canvas,defaults,bridge);
-        ok &= Check(bridge.bridgeGaps.empty() && bridge.crossingBounds.empty() &&
-                    bridge.overlapBars.empty() && bridge.overlapEvents.empty() &&
-                    bridge.overlapIntervals.empty(),
+        ok &= Check(bridge.bridgeGaps.empty() && bridge.crossingBounds.empty(),
                     "empty preview clears bridge state");
     }
 
