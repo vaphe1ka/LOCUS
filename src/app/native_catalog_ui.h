@@ -52,6 +52,7 @@ private:
     std::uint64_t reviewRevision_=~std::uint64_t(0);
     std::string reviewSelected_,reviewError_;
     bool reviewOpen_=false;
+    std::optional<CatalogCommand> reportDraft_;
     std::shared_ptr<const online::RankingPage> rankingRows_;
     std::uint64_t rankingRevision_=~std::uint64_t(0);
     std::string profileTarget_;

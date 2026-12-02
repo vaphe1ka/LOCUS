@@ -53,6 +53,20 @@ int main(){
         auto cases=ReadReview(Response(report),req,ReviewModerator);
         Check(cases.page&&CanModerate(cases.page->moderation->items.front(),Id(1),ReviewModerator,"resolve"),"independent case review");
         Check(!CanModerate(cases.page->moderation->items.front(),Id(9),ReviewModerator,"resolve"),"subject cannot decide case");
+        req={};req.moderation=ModerationRequest{ModerationKind::OwnReport,false,Id(7),{},{},
+            ReportSubmission{ReportTarget::Player,Id(9),"Review"}};
+        Check(ReviewBody(req).has_value()&&ReviewPath(req)=="/api/v1/reports/"+Id(7),"report body and request identity");
+        auto created=Response(report);created.status=201;
+        Check(ReadReview(created,req,0).page.has_value(),"created report");
+        report["state"]="dismissed";report["version"]=1;
+        req.moderation->submission.reset();
+        auto own=ReadReview(Response(report),req,0);
+        Check(own.page&&CanDecideModeration(ModerationKind::OwnReport,own.page->moderation->items.front(),Id(6),0,"appeal"),"own appeal");
+        Check(!CanDecideModeration(ModerationKind::OwnReport,own.page->moderation->items.front(),Id(1),ReviewModerator,"appeal"),"foreign appeal denied");
+        req.moderation->decision=ModerationDecision{own.page->moderation->items.front(),"appeal","Further evidence"};
+        Check(ReviewBody(req).has_value(),"appeal body");
+        report["state"]="appealed";report["version"]=2;report["appealed"]=true;
+        Check(ReadReview(Response(report),req,0).page.has_value(),"appeal response");
     }
     {
         Json row={{"competitionId",Id(10)},{"revisionId",Id(11)},{"ownerId",Id(12)},{"setId",Id(13)},

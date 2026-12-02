@@ -121,7 +121,7 @@ void NativeCatalogUi::Attach(Rml::ElementDocument* document) {
     history_={};historyRows_.reset();historyRevision_=~std::uint64_t(0);
     leaderboard_={};leaderboardRows_.reset();leaderboardOpen_=false;leaderboardRevision_=~std::uint64_t(0);
     ranking_={};rankingRows_.reset();rankingOpen_=profileFromRanking_=false;rankingRevision_=~std::uint64_t(0);
-    review_={};reviewRows_.reset();reviewOpen_=false;reviewRevision_=~std::uint64_t(0);reviewSelected_.clear();reviewError_.clear();
+    review_={};reviewRows_.reset();reviewOpen_=false;reviewRevision_=~std::uint64_t(0);reviewSelected_.clear();reviewError_.clear();reportDraft_.reset();
     profile_={};profileRows_.reset();profileTarget_.clear();profileOpen_=profileFromBoard_=false;profileRevision_=~std::uint64_t(0);
     sessionRevision_=catalogRevision_=fetchRevision_=launchRevision_=~std::uint64_t(0);
     if(document_) {
@@ -167,7 +167,7 @@ bool NativeCatalogUi::Sync(const account::SessionView& session,const account::Ca
     fetch_=(!owner.empty()&&owner==fetch.playerId)?fetch:account::MapFetchView{};
     launch_=(!owner.empty()&&owner==launch.playerId)?launch:account::LaunchView{};
     auto page=sameOwner?catalog.page:nullptr;
-    if(owner!=owner_){selected_.clear();queueSelected_.clear();confirmDiscard_.clear();queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=profileFromBoard_=rankingOpen_=profileFromRanking_=false;profileTarget_.clear();owner_=owner;reviewOpen_=false;reviewSelected_.clear();reviewError_.clear();ResetSearch();
+    if(owner!=owner_){selected_.clear();queueSelected_.clear();confirmDiscard_.clear();queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=profileFromBoard_=rankingOpen_=profileFromRanking_=false;profileTarget_.clear();owner_=owner;reviewOpen_=false;reviewSelected_.clear();reviewError_.clear();reportDraft_.reset();ResetSearch();
         if(auto* field=dynamic_cast<Rml::ElementFormControlInput*>(document_->GetElementById("online-review-reason")))field->SetValue("");}
     queue_=(!owner.empty()&&queue.playerId==owner)?queue:account::ReplayQueueView{};
     reviewRevision_=review.revision;
@@ -246,6 +246,7 @@ void NativeCatalogUi::Details() {
     ReviewDetails(profileAvailable);
     disable("online-show-competition",!allowed||!row);
     disable("online-show-hold",!allowed||!row);
+    disable("online-report-map",!allowed||!row);
     disable("online-show-reviews",!profileAvailable);
     std::string catalogStatus;
     if(!signedIn_) catalogStatus="Account unavailable or refreshing";
@@ -425,7 +426,8 @@ void NativeCatalogUi::LeaderboardDetails(bool allowed,bool ranked){
             markup+="<div class='online-history-row'><button class='online-player-link quiet' data-action='online-player-profile' data-player='"+
                 EscapeRml(e.playerId)+"'><span class='button-label'>"+EscapeRml(name)+
                 "</span></button><div class='online-history-stats'>"+EscapeRml(stats)+"</div>"+
-                "<button class='quiet' data-action='online-watch-board-replay' data-attempt='"+EscapeRml(e.attemptId)+"'><span class='button-label'>WATCH</span></button></div>";
+                "<button class='quiet' data-action='online-watch-board-replay' data-attempt='"+EscapeRml(e.attemptId)+"'><span class='button-label'>WATCH</span></button>"+
+                "<button class='quiet' data-action='online-report-board-score' data-attempt='"+EscapeRml(e.attemptId)+"'><span class='button-label'>REPORT</span></button></div>";
         }
         if(auto* rows=document_->GetElementById("online-leaderboard-rows"))rows->SetInnerRML(markup);
         if(auto* scroll=document_->GetElementById("online-leaderboard-scroll"))scroll->SetScrollTop(0);
@@ -433,7 +435,7 @@ void NativeCatalogUi::LeaderboardDetails(bool allowed,bool ranked){
     if(auto* rows=document_->GetElementById("online-leaderboard-rows"))
         for(int i=0;i<rows->GetNumChildren();++i){
             auto* row=rows->GetChild(i);
-            for(int j:{0,2})if(auto* button=row->GetChild(j)){
+            for(int j:{0,2,3})if(auto* button=row->GetChild(j)){
                 if(allowed)button->RemoveAttribute("disabled");else button->SetAttribute("disabled",true);
             }
         }
@@ -501,7 +503,7 @@ void NativeCatalogUi::ReviewDetails(bool available){
         if(auto* e=document_->GetElementById(id)){if(value)e->SetAttribute("disabled",true);else e->RemoveAttribute("disabled");}
     };
     const bool busy=Busy(review_.phase);
-    auto page=review_.page;
+    auto page=reportDraft_?nullptr:review_.page;
     if(reviewRows_!=page){
         reviewRows_=std::move(page);
         if(reviewRows_&&reviewRows_->moderation){
@@ -534,15 +536,17 @@ void NativeCatalogUi::ReviewDetails(bool available){
         if(online::ModerationId(entry)==reviewSelected_){mod=&entry;break;}
     text("online-review-selection",mod?online::ModerationDetails(*mod):
         selected?selected->title+" / "+selected->difficulty+" / "+selected->status+" / V"+std::to_string(selected->version):"Select an entry");
-    for(const char* action:{"hold","release","suspend","reinstate","resolve","dismiss","publish","approve","revoke"})
+    for(const char* action:{"hold","release","suspend","reinstate","resolve","dismiss","publish","approve","revoke","appeal"})
         disable("online-review-"+std::string(action),!available||!mod||!reviewRows_||
-            !online::CanModerate(*mod,owner_,reviewRows_->capabilities,action));
-    for(const char* id:{"online-open-held","online-open-suspended","online-open-cases","online-open-score-review"})
+            !online::CanDecideModeration(reviewRows_->moderation->kind,*mod,owner_,reviewRows_->capabilities,action));
+    for(const char* id:{"online-open-held","online-open-suspended","online-open-cases","online-open-score-review","online-open-own-reports"})
         disable(id,!available);
     for(const char* action:{"submit","withdraw","qualify","rank","love","reject","unrank"})
         disable("online-review-"+std::string(action),!available||!selected||!reviewRows_||
             !online::CanReview(*selected,owner_,reviewRows_->capabilities,action));
-    disable("online-review-refresh",!available||review_.playerId!=owner_);
+    disable("online-review-refresh",!available||reportDraft_||review_.playerId!=owner_);
+    disable("online-report-send",!available||!reportDraft_);
+    if(auto* send=document_->GetElementById("online-report-send"))send->SetProperty("display",reportDraft_?"block":"none");
     disable("online-review-next",!available||!reviewRows_||!reviewRows_->queue||reviewRows_->next.empty());
     disable("online-review-cancel",!busy);
     std::string status="Open a map competition or the review queue";
@@ -553,6 +557,10 @@ void NativeCatalogUi::ReviewDetails(bool available){
     else if(reviewRows_)status=reviewRows_->moderation?
         (reviewRows_->moderation->items.empty()?"No matching moderation entries":"Current moderation state"):
         reviewRows_->queue?(reviewRows_->items.empty()?"No pending reviews":"Current review queue"):"Current competition";
+    if(reportDraft_){
+        status="Report "+std::string(online::ReportTargetName(reportDraft_->report.target))+" / enter reason and send";
+        text("online-review-selection",reportDraft_->report.targetId);
+    }
     if(!reviewError_.empty())status=reviewError_;
     text("online-review-status",status);
 }
@@ -567,6 +575,7 @@ void NativeCatalogUi::ProfileDetails(bool available){
     const bool busy=Busy(profile_.phase);
     disable("online-show-profile",!available);
     disable("online-profile-moderate",!available||!profileOpen_||!profile_.profile||profile_.targetId==owner_);
+    disable("online-report-player",!available||!profileOpen_||!profile_.profile||profile_.targetId==owner_);
     disable("online-profile-refresh",!available||!profileOpen_||profileTarget_.empty());
     disable("online-profile-cancel",!busy);
     disable("online-profile-best",!available||!profileOpen_);
@@ -586,14 +595,15 @@ void NativeCatalogUi::ProfileDetails(bool available){
                 std::to_string(e.maxCombo)+"x / "+core::FormatMods(e.ratePercent,e.modFlags);
             markup+="<div class='online-history-row'><div class='online-history-title'>"+EscapeRml(title)+
                 "</div><div class='online-history-stats'>"+EscapeRml(stats)+"</div>"+
-                "<button class='quiet' data-action='online-watch-profile-replay' data-attempt='"+EscapeRml(e.attemptId)+"'><span class='button-label'>WATCH</span></button></div>";
+                "<button class='quiet' data-action='online-watch-profile-replay' data-attempt='"+EscapeRml(e.attemptId)+"'><span class='button-label'>WATCH</span></button>"+
+                "<button class='quiet' data-action='online-report-profile-score' data-attempt='"+EscapeRml(e.attemptId)+"'><span class='button-label'>REPORT</span></button></div>";
         }
         if(auto* e=document_->GetElementById("online-profile-rows"))e->SetInnerRML(markup);
         if(auto* e=document_->GetElementById("online-profile-scroll"))e->SetScrollTop(0);
     }
     if(auto* rows=document_->GetElementById("online-profile-rows"))
         for(int i=0;i<rows->GetNumChildren();++i)
-            if(auto* button=rows->GetChild(i)->GetChild(2)){
+            for(int j:{2,3})if(auto* button=rows->GetChild(i)->GetChild(j)){
                 if(available)button->RemoveAttribute("disabled");else button->SetAttribute("disabled",true);
             }
     text("online-profile-name",profileRows_?profileRows_->displayName+(profileTarget_==owner_?" (YOU)":""):"Player profile");
@@ -724,12 +734,45 @@ void NativeCatalogUi::Click(Rml::Element* target) {
     while(target&&!target->HasAttribute("data-action"))target=target->GetParentNode();
     if(!target||target->HasAttribute("disabled")||pending_.action!=CatalogAction::None)return;
     const auto action=target->GetAttribute<Rml::String>("data-action","");
+    if(action=="online-report-map"||action=="online-report-player"||action=="online-report-board-score"||action=="online-report-profile-score"){
+        CatalogCommand draft;draft.action=CatalogAction::Report;
+        using T=online::ReportTarget;
+        if(action=="online-report-map"){
+            if(!page_||selected_.empty()||std::none_of(page_->items.begin(),page_->items.end(),[&](const auto& e){return e.revisionId==selected_;}))return;
+            draft.report.target=T::Revision;draft.report.targetId=selected_;draft.pageRevision=catalog_.revision;
+        }else if(action=="online-report-player"){
+            if(!profileOpen_||!profileRows_||profileRows_->id!=profileTarget_)return;
+            draft.report.target=T::Player;draft.report.targetId=profileTarget_;draft.pageRevision=profile_.revision;
+        }else{
+            const auto id=target->GetAttribute<Rml::String>("data-attempt","");
+            const bool profile=action=="online-report-profile-score";
+            if(profile){
+                if(!profileOpen_||!profileRows_||std::none_of(profileRows_->items.begin(),profileRows_->items.end(),[&](const auto& e){return e.attemptId==id;}))return;
+            }else if(!leaderboardOpen_||!leaderboardRows_||std::none_of(leaderboardRows_->items.begin(),leaderboardRows_->items.end(),[&](const auto& e){return e.attemptId==id;}))return;
+            draft.report.target=T::Score;draft.report.targetId=id;draft.pageRevision=profile?profile_.revision:leaderboard_.revision;
+            draft.replayFromProfile=profile;
+        }
+        reportDraft_=std::move(draft);reviewOpen_=true;queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=rankingOpen_=false;
+        reviewSelected_.clear();reviewError_.clear();
+        if(auto* field=dynamic_cast<Rml::ElementFormControlInput*>(document_->GetElementById("online-review-reason")))field->SetValue("");
+        Details();return;
+    }
+    if(action=="online-report-send"){
+        if(!reportDraft_)return;
+        auto* field=dynamic_cast<Rml::ElementFormControlInput*>(document_->GetElementById("online-review-reason"));
+        reportDraft_->report.reason=field?field->GetValue():Rml::String{};
+        if(!online::ValidReportSubmission(reportDraft_->report)){reviewError_="Enter a valid reason";Details();return;}
+        pending_=std::move(*reportDraft_);reportDraft_.reset();reviewError_.clear();
+        if(field)field->SetValue("");return;
+    }
     if(action=="online-show-hold"||action=="online-profile-moderate"||action=="online-open-held"||
-        action=="online-open-suspended"||action=="online-open-cases"||action=="online-open-score-review"){
+        action=="online-open-suspended"||action=="online-open-cases"||action=="online-open-score-review"||action=="online-open-own-reports"){
+        reportDraft_.reset();
         pending_.action=CatalogAction::Moderation;
         using K=online::ModerationKind;
         pending_.moderationKind=(action=="online-profile-moderate"||action=="online-open-suspended")?K::Account:
-            action=="online-open-cases"?K::Report:action=="online-open-score-review"?K::Score:K::Set;
+            action=="online-open-cases"?K::Report:action=="online-open-score-review"?K::Score:
+            action=="online-open-own-reports"?K::OwnReport:K::Set;
         if(action=="online-show-hold"){
             if(!page_) {pending_={};return;}
             const auto row=std::find_if(page_->items.begin(),page_->items.end(),[&](const auto& e){return e.revisionId==selected_;});
@@ -743,6 +786,7 @@ void NativeCatalogUi::Click(Rml::Element* target) {
         reviewSelected_.clear();reviewError_.clear();Details();return;
     }
     if(action=="online-show-competition"||action=="online-show-reviews"){
+        reportDraft_.reset();
         if(action=="online-show-competition"&&selected_.empty())return;
         reviewOpen_=true;queueOpen_=historyOpen_=leaderboardOpen_=profileOpen_=rankingOpen_=false;
         reviewSelected_.clear();reviewError_.clear();Details();
@@ -775,7 +819,7 @@ void NativeCatalogUi::Click(Rml::Element* target) {
         if(reviewRows_->moderation){
             const auto& rows=reviewRows_->moderation->items;
             const auto entry=std::find_if(rows.begin(),rows.end(),[&](const auto& row){return online::ModerationId(row)==reviewSelected_;});
-            if(entry==rows.end()||!online::CanModerate(*entry,owner_,reviewRows_->capabilities,operation))return;
+            if(entry==rows.end()||!online::CanDecideModeration(reviewRows_->moderation->kind,*entry,owner_,reviewRows_->capabilities,operation))return;
         }else if(found==reviewRows_->items.end()||!online::CanReview(*found,owner_,reviewRows_->capabilities,operation))return;
         if(!online::ValidReviewReason(reason)){reviewError_="Enter a reason (1–256 characters, no surrounding whitespace)";Details();return;}
         reviewError_.clear();
@@ -784,7 +828,7 @@ void NativeCatalogUi::Click(Rml::Element* target) {
         if(field)field->SetValue("");return;
     }
     if(reviewOpen_&&(action=="online-show-maps"||action=="online-show-queue"||action=="online-show-history"||
-        action=="online-show-ranking"||action=="online-show-profile"))reviewOpen_=false;
+        action=="online-show-ranking"||action=="online-show-profile")){reviewOpen_=false;reportDraft_.reset();}
     if(action=="online-watch-board-replay"||action=="online-watch-profile-replay"){
         const bool profile=action=="online-watch-profile-replay";
         const auto id=target->GetAttribute<Rml::String>("data-attempt","");

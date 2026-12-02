@@ -3,7 +3,14 @@
 #include <variant>
 
 namespace locus::app::online {
-enum class ModerationKind { Set, Account, Report, Score };
+enum class ModerationKind { Set, Account, Report, Score, OwnReport };
+enum class ReportTarget { Revision, Player, Score };
+struct ReportSubmission {
+    ReportTarget target=ReportTarget::Revision;
+    std::string targetId,reason;
+};
+bool ValidReportSubmission(const ReportSubmission&);
+std::string_view ReportTargetName(ReportTarget);
 struct SetModerationState {
     std::string setId,publicationId,ownerId,title,visibility,heldFrom;
     std::uint64_t version=0;
@@ -38,6 +45,7 @@ struct ModerationRequest {
     bool queue=false;
     std::string targetId,after;
     std::optional<ModerationDecision> decision;
+    std::optional<ReportSubmission> submission;
 };
 struct ModerationPage {
     ModerationKind kind=ModerationKind::Set;
@@ -45,6 +53,8 @@ struct ModerationPage {
     std::string next;
 };
 const std::string& ModerationId(const ModerationEntry&);
+const std::string& ModerationKey(ModerationKind,const ModerationEntry&);
+bool CanDecideModeration(ModerationKind,const ModerationEntry&,std::string_view actor,unsigned roles,std::string_view operation);
 std::string ModerationLabel(const ModerationEntry&);
 std::string ModerationDetails(const ModerationEntry&);
 bool CanReadModeration(ModerationKind,unsigned roles);

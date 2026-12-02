@@ -257,7 +257,9 @@ PublicationView SessionManager::PublicationSnapshot() const {
     std::lock_guard<std::mutex> lock(mutex_);return content_.publication;
 }
 bool SessionManager::QueueReviewLocked(online::ReviewRequest request){
-    if(!CanBeginUserOperationLocked()||!online::ReviewPath(request))return false;
+    const bool draft=request.moderation&&request.moderation->submission&&request.moderation->targetId.empty()&&
+        online::ValidReportSubmission(*request.moderation->submission);
+    if(!CanBeginUserOperationLocked()||(!draft&&!online::ReviewPath(request)))return false;
     content_.reviewCancel.store(false);
     content_.review={MapFetchPhase::Queued,view_.player->id,online::FetchStatus::Success,{},
         content_.review.revision+1,std::move(request),false};
@@ -292,6 +294,36 @@ bool SessionManager::BeginModeration(online::ModerationKind kind,std::string_vie
     request.moderation=online::ModerationRequest{kind,target.empty(),std::string(target),{},{}};
     return QueueReviewLocked(std::move(request));
 }
+bool SessionManager::BeginReport(const online::ReportSubmission& report,std::uint64_t sourceRevision,bool fromProfile){
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!CanBeginUserOperationLocked()||!online::ValidReportSubmission(report))return false;
+    using T=online::ReportTarget;
+    const auto owner=view_.player->id;
+    const auto& id=report.targetId;
+    bool valid=false;
+    if(report.target==T::Revision){
+        const auto& source=content_.catalog;
+        valid=source.playerId==owner&&source.revision==sourceRevision&&source.page&&
+            std::any_of(source.page->items.begin(),source.page->items.end(),[&](const auto& row){return row.revisionId==id;});
+    }else if(report.target==T::Player){
+        const auto& source=content_.profile;
+        valid=source.playerId==owner&&source.revision==sourceRevision&&source.profile&&source.profile->id==id;
+    }else if(report.target==T::Score){
+        if(fromProfile){
+            const auto& source=content_.profile;
+            valid=source.playerId==owner&&source.revision==sourceRevision&&source.profile&&
+                std::any_of(source.profile->items.begin(),source.profile->items.end(),[&](const auto& row){return row.attemptId==id;});
+        }else{
+            const auto& source=content_.leaderboard;
+            valid=source.playerId==owner&&source.revision==sourceRevision&&source.page&&
+                std::any_of(source.page->items.begin(),source.page->items.end(),[&](const auto& row){return row.attemptId==id;});
+        }
+    }
+    if(!valid)return false;
+    online::ReviewRequest request;
+    request.moderation=online::ModerationRequest{online::ModerationKind::OwnReport,false,{},{},{},report};
+    return QueueReviewLocked(std::move(request));
+}
 bool SessionManager::BeginReviewQueue(std::optional<std::uint64_t> nextRevision){
     std::lock_guard<std::mutex> lock(mutex_);
     if(!CanBeginUserOperationLocked())return false;
@@ -302,7 +334,7 @@ bool SessionManager::BeginReviewQueue(std::optional<std::uint64_t> nextRevision)
             !prior.page->queue||prior.page->next.empty())return false;
         if(prior.request.moderation){
             request={};request.moderation=prior.request.moderation;
-            request.moderation->decision.reset();request.moderation->after=prior.page->next;
+            request.moderation->decision.reset();request.moderation->submission.reset();request.moderation->after=prior.page->next;
         }else request.after=prior.page->next;
     }
     return QueueReviewLocked(std::move(request));
@@ -312,7 +344,10 @@ bool SessionManager::RefreshReview(std::uint64_t revision){
     if(!CanBeginUserOperationLocked()||content_.review.revision!=revision||
         content_.review.playerId!=view_.player->id)return false;
     auto request=content_.review.request;
-    request.decision.reset();if(request.moderation)request.moderation->decision.reset();
+    request.decision.reset();if(request.moderation){
+        request.moderation->decision.reset();request.moderation->submission.reset();
+        if(request.moderation->targetId.empty()&&!request.moderation->queue)request.moderation->queue=true;
+    }
     return QueueReviewLocked(std::move(request));
 }
 bool SessionManager::BeginReviewDecision(std::uint64_t revision,std::string_view target,
@@ -325,9 +360,9 @@ bool SessionManager::BeginReviewDecision(std::uint64_t revision,std::string_view
         const auto& page=*prior.page->moderation;
         const auto found=std::find_if(page.items.begin(),page.items.end(),
             [target](const auto& row){return online::ModerationId(row)==target;});
-        if(found==page.items.end()||!online::CanModerate(*found,view_.player->id,prior.page->capabilities,operation))return false;
+        if(found==page.items.end()||!online::CanDecideModeration(page.kind,*found,view_.player->id,prior.page->capabilities,operation))return false;
         online::ReviewRequest request;
-        request.moderation=online::ModerationRequest{page.kind,false,std::string(target),{},
+        request.moderation=online::ModerationRequest{page.kind,false,online::ModerationKey(page.kind,*found),{},
             online::ModerationDecision{*found,std::string(operation),std::string(reason)}};
         if(!online::ReviewBody(request))return false;
         return QueueReviewLocked(std::move(request));
@@ -537,7 +572,7 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
         return;
     }
     if(content_.review.phase==MapFetchPhase::Queued){
-        const auto request=content_.review.request;
+        auto request=content_.review.request;
         const auto owner=content_.review.playerId;
         content_.review.phase=MapFetchPhase::Running;++content_.review.revision;
         const auto generation=content_.review.revision;
@@ -545,7 +580,18 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
         online::ReviewResult result;
         std::shared_ptr<const online::ReviewPage> page;
         try{
-            result=backend_->FetchReview(session,request,content_.reviewCancel);
+            if(request.moderation&&request.moderation->submission&&request.moderation->targetId.empty()){
+                const auto id=backend_->NewAttemptRequestId();
+                if(id&&online::PackagePath(*id))request.moderation->targetId=*id;
+            }
+            if(online::ReviewPath(request))result=backend_->FetchReview(session,request,content_.reviewCancel);
+            else result.status=online::FetchStatus::LocalFailure;
+            if(result.page&&result.page->moderation&&result.page->moderation->kind==online::ModerationKind::OwnReport){
+                for(const auto& item:result.page->moderation->items){
+                    const auto* report=std::get_if<online::ReportModerationState>(&item);
+                    if(!report||report->reporterId!=owner){result.page.reset();result.status=online::FetchStatus::InvalidDescriptor;break;}
+                }
+            }
             if(result.status==online::FetchStatus::Success&&result.page&&
                 online::MatchesReviewPage(*result.page,request))
                 page=std::make_shared<const online::ReviewPage>(std::move(*result.page));
@@ -559,8 +605,12 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
         current.status=result.status;current.conflict=result.conflict;
         if(result.status==online::FetchStatus::Success)current.page=std::move(page);
         // Never replay an ambiguous write. Refresh is a new GET.
+        current.request=std::move(request);
         current.request.decision.reset();
-        if(current.request.moderation)current.request.moderation->decision.reset();
+        if(current.request.moderation){
+            current.request.moderation->decision.reset();current.request.moderation->submission.reset();
+            if(current.request.moderation->targetId.empty()&&!current.request.moderation->queue)current.request.moderation->queue=true;
+        }
         current.phase=result.status==online::FetchStatus::Success?MapFetchPhase::Succeeded:
             result.status==online::FetchStatus::Cancelled?MapFetchPhase::Cancelled:MapFetchPhase::Failed;
         ++current.revision;return;

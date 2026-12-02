@@ -88,10 +88,11 @@ FetchStatus ReviewHttpStatus(const net::HttpResult& r){
     using F=FetchStatus;
     if(r.error==net::HttpError::Cancelled)return F::Cancelled;
     if(r.error!=net::HttpError::None)return F::TransportFailed;
-    switch(r.status){case 200:return F::Success;case 401:case 403:return F::Unauthorized;
+    switch(r.status){case 200:case 201:return F::Success;case 401:case 403:return F::Unauthorized;
     case 404:case 409:return F::Unavailable;case 429:return F::RateLimited;default:return F::TransportFailed;}
 }
 std::optional<unsigned> ParseReviewCapabilities(const net::HttpResult& response){
+    if(response.status!=200)return {};
     const auto j=Body(response,8192);
     if(!j||j->size()!=1)return {};
     try{
@@ -135,6 +136,7 @@ ReviewResult ReadReview(const net::HttpResult& response,const ReviewRequest& q,u
     using F=FetchStatus;
     auto status=ReviewHttpStatus(response);
     if(status!=F::Success)return {status,{},response.error==net::HttpError::None&&response.status==409};
+    if(response.status!=200&&!(response.status==201&&q.moderation&&q.moderation->submission))return {F::InvalidDescriptor,{}};
     if(q.moderation){
         auto value=ParseModeration(response,*q.moderation,roles);
         if(!value)return {F::InvalidDescriptor,{}};

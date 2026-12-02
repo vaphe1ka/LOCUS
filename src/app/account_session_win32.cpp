@@ -162,13 +162,15 @@ public:
         if(request.queue&&!( *roles & (online::ReviewModerator|online::ReviewReviewer)))return {F::Unauthorized,{}};
         if(request.moderation&&!online::CanReadModeration(request.moderation->kind,*roles))return {F::Unauthorized,{}};
         net::HttpResult response;
-        if(request.decision||(request.moderation&&request.moderation->decision)){
+        if(request.decision||(request.moderation&&(request.moderation->decision||request.moderation->submission))){
             auto body=online::ReviewBody(request);
             if(!body)return {F::InvalidDescriptor,{}};
             auto writePath=path;
             if(request.moderation&&request.moderation->kind==online::ModerationKind::Score)
                 writePath=online::ModerationScoreDecisionPath(*request.moderation);
             if(!writePath)return {F::InvalidDescriptor,{}};
+            if(request.moderation&&request.moderation->kind==online::ModerationKind::OwnReport&&request.moderation->decision)
+                *writePath+="/appeal";
             response=api_->PutJson(*writePath,current.tokens.access,*body,online::ReviewResponseLimit,cancel);
             // Score decisions return an acknowledgement, not evidence. Fetch
             // the authoritative detail once; never automatically resend a PUT.

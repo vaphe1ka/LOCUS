@@ -78,7 +78,7 @@ std::optional<ModerationEntry> ParseEntry(const Json& j,ModerationKind kind){
         if(j.size()!=5||!Version(j,"version"))return {};
         e=AccountModerationState{j.at("playerId").get<std::string>(),j.at("displayName").get<std::string>(),
             NullableString(j,"reason"),j.at("active").get<bool>(),j.at("version").get<std::uint64_t>()};
-    }else if(kind==ModerationKind::Report){
+    }else if(kind==ModerationKind::Report||kind==ModerationKind::OwnReport){
         if(j.size()!=12||!Version(j,"version")||!j.at("evidence").is_object()||j.at("evidence").dump().size()>4096||
             !j.at("createdAt").is_string()||!j.at("changedAt").is_string())return {};
         const auto target=j.at("target").get<std::string>();
@@ -123,7 +123,8 @@ bool TransitionMatches(const ModerationEntry& actual,const ModerationDecision& d
         else if constexpr(std::is_same_v<T,AccountModerationState>)return v.version==base.version+1&&
             v.active==(d.operation=="reinstate")&&(v.active?v.reason.empty():v.reason==d.reason);
         else if constexpr(std::is_same_v<T,ReportModerationState>)return v.version==base.version+1&&
-            v.state==(d.operation=="resolve"?"resolved":"dismissed")&&v.targetId==base.targetId&&v.reporterId==base.reporterId&&
+            v.state==(d.operation=="appeal"?"appealed":d.operation=="resolve"?"resolved":"dismissed")&&
+            v.appealed==(base.appealed||d.operation=="appeal")&&v.targetId==base.targetId&&v.reporterId==base.reporterId&&
             v.requestId==base.requestId&&v.subjectId==base.subjectId&&v.target==base.target&&v.reason==base.reason;
         else return ScoreNext(base,d.operation)==ScoreState(v)&&v.playerId==base.playerId&&v.revisionId==base.revisionId&&
             v.replaySha256==base.replaySha256&&v.replayBytes==base.replayBytes;
@@ -138,6 +139,18 @@ const std::string& ModerationId(const ModerationEntry& e){
         else if constexpr(std::is_same_v<T,ReportModerationState>)return v.id;
         else return v.attemptId;
     },e);
+}
+const std::string& ModerationKey(ModerationKind kind,const ModerationEntry& e){
+    if(kind==ModerationKind::OwnReport)
+        if(const auto* report=std::get_if<ReportModerationState>(&e))return report->requestId;
+    return ModerationId(e);
+}
+std::string_view ReportTargetName(ReportTarget t){
+    switch(t){case ReportTarget::Revision:return "revision";case ReportTarget::Player:return "player";case ReportTarget::Score:return "score";}
+    return {};
+}
+bool ValidReportSubmission(const ReportSubmission& s){
+    return !ReportTargetName(s.target).empty()&&Uuid(s.targetId)&&ValidReviewReason(s.reason);
 }
 std::string ModerationLabel(const ModerationEntry& e){
     return std::visit([](const auto& v)->std::string{
@@ -162,6 +175,7 @@ std::string ModerationDetails(const ModerationEntry& e){
     },e);
 }
 bool CanReadModeration(ModerationKind k,unsigned roles){
+    if(k==ModerationKind::OwnReport)return true;
     if(k==ModerationKind::Account)return bool(roles&(ReviewModerator|ReviewAdministrator));
     if(k==ModerationKind::Score)return bool(roles&(ReviewModerator|ReviewReviewer));
     return bool(roles&ReviewModerator);
@@ -179,10 +193,17 @@ bool CanModerate(const ModerationEntry& e,std::string_view actor,unsigned roles,
         else return bool(ScoreNext(v,op))&&(op=="revoke"||(actor!=v.playerId&&bool(roles&ReviewReviewer)));
     },e);
 }
+bool CanDecideModeration(ModerationKind kind,const ModerationEntry& e,std::string_view actor,unsigned roles,std::string_view op){
+    if(kind!=ModerationKind::OwnReport)return Kind(e)==kind&&CanModerate(e,actor,roles,op);
+    const auto* report=std::get_if<ReportModerationState>(&e);
+    return report&&Valid(e)&&actor==report->reporterId&&report->version<MaxVersion&&!report->appealed&&
+        (report->state=="resolved"||report->state=="dismissed")&&op=="appeal";
+}
 std::optional<std::string> ModerationPath(const ModerationRequest& q){
     const char* root=q.kind==ModerationKind::Set?"sets":q.kind==ModerationKind::Account?"accounts":
         q.kind==ModerationKind::Report?"reports":"score-evidence";
-    auto path=std::string("/api/v1/moderation/")+root;
+    auto path=q.kind==ModerationKind::OwnReport?std::string("/api/v1/reports"):std::string("/api/v1/moderation/")+root;
+    if(q.submission&&(q.kind!=ModerationKind::OwnReport||q.decision||q.queue||!ValidReportSubmission(*q.submission)))return {};
     if(q.queue){
         if(q.decision||!q.targetId.empty()||(!q.after.empty()&&!Uuid(q.after)))return {};
         if(q.kind==ModerationKind::Set)path+="/held";
@@ -194,9 +215,13 @@ std::optional<std::string> ModerationPath(const ModerationRequest& q){
     return path+"/"+q.targetId;
 }
 std::optional<std::string> ModerationBody(const ModerationRequest& q){
-    if(!ModerationPath(q)||!q.decision)return {};
+    if(!ModerationPath(q))return {};
+    if(q.submission)return Json{{"target",ReportTargetName(q.submission->target)},{"targetId",q.submission->targetId},
+        {"reason",q.submission->reason}}.dump();
+    if(!q.decision)return {};
     const auto& d=*q.decision;
-    if(Kind(d.base)!=q.kind||ModerationId(d.base)!=q.targetId||!Valid(d.base)||!ValidReviewReason(d.reason))return {};
+    const auto kind=q.kind==ModerationKind::OwnReport?ModerationKind::Report:q.kind;
+    if(Kind(d.base)!=kind||ModerationKey(q.kind,d.base)!=q.targetId||!Valid(d.base)||!ValidReviewReason(d.reason))return {};
     // Authorization is checked separately against the real actor. Validate
     // transitions here without substituting an invented player identity.
     return std::visit([&](const auto& v)->std::optional<std::string>{
@@ -214,8 +239,12 @@ std::optional<std::string> ModerationBody(const ModerationRequest& q){
                 if(!((op=="suspend"&&v.active)||(op=="reinstate"&&!v.active)))return {};
                 body["active"]=op=="reinstate";
             }else{
-                if((v.state!="open"&&v.state!="appealed")||(op!="resolve"&&op!="dismiss"))return {};
-                body["operation"]=op;
+                if(q.kind==ModerationKind::OwnReport){
+                    if(op!="appeal"||v.appealed||(v.state!="resolved"&&v.state!="dismissed"))return {};
+                }else{
+                    if((v.state!="open"&&v.state!="appealed")||(op!="resolve"&&op!="dismiss"))return {};
+                    body["operation"]=op;
+                }
             }
             return body.dump();
         }
@@ -234,23 +263,29 @@ bool ValidateScoreDecisionAck(const net::HttpResult& r,const ModerationRequest& 
 }
 bool MatchesModerationPage(const ModerationPage& page,const ModerationRequest& q,unsigned roles){
     if(!ModerationPath(q)||page.kind!=q.kind||!CanReadModeration(q.kind,roles))return false;
+    const auto kind=q.kind==ModerationKind::OwnReport?ModerationKind::Report:q.kind;
     if(q.queue){
         if(page.items.size()>ReviewPageLimit)return false;
         auto previous=q.after;
         for(const auto& e:page.items){
-            if(Kind(e)!=q.kind||!Valid(e)||(!previous.empty()&&ModerationId(e)<=previous))return false;
-            previous=ModerationId(e);
+            if(Kind(e)!=kind||!Valid(e)||(!previous.empty()&&ModerationKey(q.kind,e)<=previous))return false;
+            previous=ModerationKey(q.kind,e);
             if(const auto* v=std::get_if<SetModerationState>(&e);v&&v->visibility!="held")return false;
             if(const auto* v=std::get_if<AccountModerationState>(&e);v&&v->active)return false;
-            if(const auto* v=std::get_if<ReportModerationState>(&e);v&&v->state!="open"&&v->state!="appealed")return false;
+            if(const auto* v=std::get_if<ReportModerationState>(&e);v&&q.kind==ModerationKind::Report&&v->state!="open"&&v->state!="appealed")return false;
             if(const auto* v=std::get_if<ScoreModerationState>(&e);v&&v->boardApproved)return false;
         }
         return page.next.empty()||(page.items.size()==ReviewPageLimit&&page.next==previous);
     }
     if(page.items.size()!=1||!page.next.empty())return false;
     const auto& e=page.items.front();
-    return Kind(e)==q.kind&&Valid(e)&&ModerationId(e)==q.targetId&&
-        (!q.decision||(ModerationBody(q)&&TransitionMatches(e,*q.decision)));
+    if(Kind(e)!=kind||!Valid(e)||ModerationKey(q.kind,e)!=q.targetId)return false;
+    if(q.submission){
+        const auto& report=std::get<ReportModerationState>(e);
+        return report.target==ReportTargetName(q.submission->target)&&report.targetId==q.submission->targetId&&
+            report.reason==q.submission->reason;
+    }
+    return !q.decision||(ModerationBody(q)&&TransitionMatches(e,*q.decision));
 }
 std::optional<ModerationPage> ParseModeration(const net::HttpResult& response,const ModerationRequest& q,unsigned roles){
     auto j=JsonBody(response);if(!j)return {};

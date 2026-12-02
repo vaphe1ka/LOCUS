@@ -614,3 +614,8 @@ queues use the existing cancelable account worker and render bounded evidence.
 Map hold/account decisions, case resolution and score publish/approve/revoke
 bind to rendered versions/state; score PUT acknowledgement is followed by a
 single read, never automatic write retry. Native report submission still open.
+
+W10.3 native player reporting: map/profile/score selection is bound to the
+rendered generation, reason entry and worker-generated request UUID; own
+report list and appeal are supported. Transport ambiguity is reconciled by
+GET, with server-side idempotency. Physical acceptance remains open.
