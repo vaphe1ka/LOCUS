@@ -1034,3 +1034,10 @@ sample validation, preservation of previous sample after failure, separate
 collector group and optional 30-second systemd timer. Regression covers
 invalid/truncated output and writable target directories. Host collector
 and alert routing still require acceptance.
+
+W11.1 SIGTERM fixture correction: run 46967900895 reached the real worker
+publication smoke but failed the drain assertion on digest reuse. Fence the
+unconditional song_sets upsert rather than conditional map_publications
+writes; require an actual pending PostgreSQL RowExclusiveLock before
+sending SIGTERM. This tests deterministic drain without sleeping through
+an already completed transaction. CI pending.
