@@ -1060,3 +1060,9 @@ syncs files; interrupted restore leaves a fail-closed startup marker.
 Fixture checks private archive layout, locking, corruption and restoration.
 Identity snapshot remains an explicit offline provider operation; fresh
 host end-to-end backup/restore, RPO/RTO and CI confirmation remain open.
+
+W11.3 backup regression extension: capture records actual PostgreSQL
+server version. CI exercises pg_dump and pg_restore to a new disposable
+database, compares migration checksums, rejects a live client and
+checks the actual backend startup marker with restored object contents.
+Fresh production host/provider restore is still separate acceptance.
