@@ -19,6 +19,14 @@ std::string Replace(std::string text, const std::string& from, const std::string
 }
 int main() {
     const account::Config config{"https://id.example/realms/locus", "https://api.example", "locus-desktop"};
+    Check(account::AccountManagementUrl(config)=="https://id.example/realms/locus/account/","trusted account console");
+    auto badConsole=config;
+    badConsole.issuer="https://id.example/realms/locus/other";
+    Check(!account::AccountManagementUrl(badConsole),"unexpected realm path");
+    badConsole.issuer="https://id.example/realms/../";
+    Check(!account::AccountManagementUrl(badConsole),"unsafe realm path");
+    badConsole.issuer="http://id.example/realms/locus";
+    Check(!account::AccountManagementUrl(badConsole),"insecure account console");
     const auto target = account::DiscoveryTarget(config);
     Check(target && target->origin == "https://id.example" &&
         target->discoveryPath == "/realms/locus/.well-known/openid-configuration", "discovery target");

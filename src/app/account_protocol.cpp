@@ -129,6 +129,17 @@ std::optional<Provider> DiscoveryTarget(const Config& config) {
     return Provider{origin, path + "/.well-known/openid-configuration", {}, {}, {}};
 }
 
+std::optional<std::string> AccountManagementUrl(const Config& config) {
+    const auto target=DiscoveryTarget(config);
+    if(!target)return {};
+    const std::string_view path=std::string_view(config.issuer).substr(target->origin.size());
+    constexpr std::string_view prefix="/realms/";
+    if(path.substr(0,prefix.size())!=prefix)return {};
+    const auto realm=path.substr(prefix.size());
+    if(!SafeValue(realm,1,128)||realm=="."||realm=="..")return {};
+    return config.issuer+"/account/";
+}
+
 std::optional<Provider> ParseDiscovery(const Config& config, const net::HttpResult& response) {
     auto provider = DiscoveryTarget(config);
     const auto json = Object(response, DiscoveryLimit);

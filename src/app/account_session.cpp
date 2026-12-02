@@ -57,6 +57,20 @@ void SessionManager::Publish(SessionPhase phase, std::optional<Player> player,
                              SignInStatus error, bool unconfirmed,std::string suspensionReason) {
     view_ = {phase, std::move(player), error, unconfirmed, view_.revision + 1,std::move(suspensionReason)};
 }
+bool SessionManager::BeginAccountManagement() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    using P=SessionPhase;using M=ManagementPhase;
+    if(shutdown_||management_.phase==M::Queued||management_.phase==M::Running||
+        (view_.phase!=P::SignedOut&&view_.phase!=P::Failed&&view_.phase!=P::SignedIn))
+        return false;
+    management_.phase=M::Queued;++management_.revision;
+    wake_.notify_one();
+    return true;
+}
+ManagementView SessionManager::ManagementSnapshot() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return management_;
+}
 bool SessionManager::BeginSignIn() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (shutdown_ || (view_.phase != SessionPhase::SignedOut && view_.phase != SessionPhase::Failed))
@@ -124,6 +138,18 @@ void SessionManager::Run() {
             continue;
         }
         if(shutdown_)break;
+        if(management_.phase==ManagementPhase::Queued){
+            management_.phase=ManagementPhase::Running;++management_.revision;
+            lock.unlock();
+            bool opened=false;
+            try{opened=backend_->OpenAccountManagement();}catch(...){}
+            lock.lock();
+            if(!shutdown_){
+                management_.phase=opened?ManagementPhase::Opened:ManagementPhase::Failed;
+                ++management_.revision;
+            }
+            continue;
+        }
         if (LaunchReadyExpiredLocked()) ResetLaunchLocked(LaunchPhase::Cancelled);
         if (LaunchCleanupNeededLocked()) {
             ReleaseLaunchResourcesLocked(lock,false);
@@ -143,7 +169,7 @@ void SessionManager::Run() {
                 continue;
             }
             const auto predicate=[this] { return shutdown_ || desired_ || view_.phase == SessionPhase::SigningOut ||
-                LaunchCleanupNeededLocked()||SaveDueLocked(); };
+                LaunchCleanupNeededLocked()||SaveDueLocked()||management_.phase==ManagementPhase::Queued; };
             if(replay_.saveJob)wake_.wait_until(lock,replay_.saveAfter,predicate);
             else wake_.wait(lock,predicate);
             continue;
@@ -162,13 +188,13 @@ void SessionManager::Run() {
                     (QueueEligibleLocked()&&Clock::now()>=replay_.queueAfter) ||
                     (ScoreEligibleLocked()&&Clock::now()>=replay_.scoreAfter) ||
                     LaunchQueuedLocked()||
-                    ContentQueuedLocked();
+                    ContentQueuedLocked()||management_.phase==ManagementPhase::Queued;
             };
             // Recompute deadlines after notifications (e.g. a new disk
             // save due earlier than the previous refresh deadline).
             if(!runnable()&&Clock::now()<wakeAt)wake_.wait_until(lock,wakeAt);
             if (shutdown_ || !desired_ || LaunchCleanupNeededLocked() || SaveDueLocked() ||
-                LaunchReadyExpiredLocked()) continue;
+                LaunchReadyExpiredLocked()||management_.phase==ManagementPhase::Queued) continue;
             if (ServiceLaunchLocked(lock,*session)) continue;
             if(Clock::now()<RefreshAt(*session)&&ScoreEligibleLocked()&&Clock::now()>=replay_.scoreAfter){
                 PollScoreLocked(lock,*session);continue;

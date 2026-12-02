@@ -20,6 +20,12 @@ bool LaunchBrowser(const std::string& url) {
     return reinterpret_cast<INT_PTR>(result) > 32;
 }
 }
+bool OpenAccountManagementWithBrowser(const Config& config) {
+    const auto url=AccountManagementUrl(config);
+    // Browser handles provider authentication. Never put API tokens,
+    // credentials, account names or callback state in this URL.
+    return url&&LaunchBrowser(*url);
+}
 SignInResult SignInWithBrowser(const Config& config, const std::atomic_bool& cancel) {
     if (cancel.load(std::memory_order_relaxed)) return Failure(SignInStatus::Cancelled);
     const auto target = DiscoveryTarget(config);

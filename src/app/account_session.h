@@ -30,6 +30,7 @@ public:
     virtual void Close() noexcept {}
     virtual SignInResult Refresh(const Session& current, const std::atomic_bool& cancel) = 0;
     virtual bool Revoke(const Session& current, const std::atomic_bool& cancel) = 0;
+    virtual bool OpenAccountManagement() { return false; }
     virtual PrivacyResult Privacy(const Session&,PrivacyAction,int,const std::atomic_bool&) {
         return {online::FetchStatus::Unavailable,{}};
     }
@@ -103,6 +104,11 @@ public:
     }
 };
 
+enum class ManagementPhase { Idle, Queued, Running, Opened, Failed };
+struct ManagementView {
+    ManagementPhase phase=ManagementPhase::Idle;
+    std::uint64_t revision=0;
+};
 enum class SessionPhase { SignedOut, Restoring, SigningIn, SignedIn, Refreshing, SigningOut, Failed };
 struct SessionView {
     SessionPhase phase = SessionPhase::SignedOut;
@@ -325,6 +331,8 @@ public:
     SessionManager(const SessionManager&) = delete;
     SessionManager& operator=(const SessionManager&) = delete;
     bool BeginSignIn();
+    bool BeginAccountManagement();
+    ManagementView ManagementSnapshot() const;
     bool BeginRestore();
     void SignOut();
     SessionView Snapshot() const;
@@ -438,6 +446,7 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable wake_;
     SessionView view_;
+    ManagementView management_;
     // User-requested content operations are mutually exclusive. Their
     // immutable views and cancellation flags share the session mutex.
     struct ContentState {

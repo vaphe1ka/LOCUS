@@ -37,6 +37,7 @@ class WindowsBackend final : public SessionBackend {
 public:
     explicit WindowsBackend(Config config, std::filesystem::path directory)
         : config_(std::move(config)), store_(config_), directory_(std::move(directory)) {}
+    bool OpenAccountManagement() override { return OpenAccountManagementWithBrowser(config_); }
     SignInResult SignIn(const std::atomic_bool& cancel) override {
         const auto lease = Acquire();
         if (lease != SignInStatus::Success) return {lease, {}};

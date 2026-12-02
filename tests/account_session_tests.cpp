@@ -67,7 +67,7 @@ struct Control {
     std::atomic_int mapCalls{0},mapDiscards{0};
     bool downloadJournal=false;
     std::atomic_bool downloadPending{false};
-    std::atomic_int privacyCalls{0};
+    std::atomic_int managementCalls{0},privacyCalls{0};
     std::atomic_bool privacyEntered{false},privacyRelease{false};
     bool blockPrivacy=false,failPrivacy=false;
     std::atomic_int publicationCalls{0};
@@ -130,6 +130,7 @@ public:
         return {SignInStatus::Success, Session{{c.wrongOwner ? "player-b" : "player-a", "Alpha"},
             {"access.b", "refresh.b", 120}, Clock::now() + 120s}};
     }
+    bool OpenAccountManagement() override {++c.managementCalls;return true;}
     PrivacyResult Privacy(const Session& current,PrivacyAction action,int expected,const std::atomic_bool&) override {
         Check(current.player.id=="player-a","privacy owner");
         ++c.privacyCalls;c.privacyEntered=true;
@@ -387,6 +388,9 @@ int main() {
         Control c;
         SessionManager manager(std::make_unique<Backend>(c));
         Check(!manager.BeginPrivacy(PrivacyAction::Refresh,"player-a",0),"anonymous privacy");
+        Check(manager.BeginAccountManagement(),"signed-out account console");
+        Until([&]{return manager.ManagementSnapshot().phase==ManagementPhase::Opened;},"signed-out console worker");
+        Check(c.managementCalls==1&&c.logins==0,"console does not implicitly sign in");
         Check(manager.BeginSignIn(),"privacy login");Wait(manager,SessionPhase::SignedIn);
         auto view=manager.PrivacySnapshot();
         Check(!manager.BeginPrivacy(PrivacyAction::Deletion,"player-a",view.revision),"confirmation without snapshot");

@@ -34,6 +34,8 @@ constexpr std::size_t TokenLimit = 64 * 1024;
 constexpr std::size_t PlayerLimit = 16 * 1024;
 
 std::optional<Provider> DiscoveryTarget(const Config& config);
+// Keycloak's realm account console, derived only from trusted configuration.
+std::optional<std::string> AccountManagementUrl(const Config& config);
 std::optional<Provider> ParseDiscovery(const Config& config, const net::HttpResult& response);
 std::optional<std::string> AuthorizationUrl(const Config& config, const Provider& provider,
     std::string_view redirectUri, const oauth::AuthorizationSecrets& secrets);
@@ -82,5 +84,6 @@ struct SignInResult {
 // Blocking operation for the single account worker only. No UI thread calls,
 // no automatic retry of an authorization code, no credential persistence.
 SignInResult SignInWithBrowser(const Config& config, const std::atomic_bool& cancel);
+bool OpenAccountManagementWithBrowser(const Config& config);
 #endif
 } // namespace locus::app::account
