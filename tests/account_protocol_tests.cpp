@@ -71,5 +71,12 @@ int main() {
     auto denied = Json(profile); denied.status = 403;
     Check(!account::ParsePlayer(denied), "403 accepted");
     Check(!account::ParsePlayer(Json(Replace(profile, "Test_Player", "Bad Name"))), "invalid handle");
+    auto suspension=account::ParseSuspension(Json(R"({"active":false,"version":2,"reason":"Account review"})"));
+    Check(suspension&&*suspension=="Account review","suspension reason");
+    suspension=account::ParseSuspension(Json(R"({"active":false,"version":0,"reason":null})"));
+    Check(suspension&&suspension->empty(),"legacy suspension");
+    Check(!account::ParseSuspension(Json(R"({"active":true,"version":2,"reason":null})")),"active account not suspended");
+    Check(!account::ParseSuspension(Json(R"({"active":false,"version":-1,"reason":"Review"})")),"invalid epoch");
+    Check(!account::ParseSuspension(Json(R"({"active":false,"version":2,"reason":"bad\nreason"})")),"control in reason");
     return 0;
 }

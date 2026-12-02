@@ -43,10 +43,12 @@ std::optional<std::string> RefreshForm(const Config& config, std::string_view re
 std::optional<std::string> RevocationForm(const Config& config, std::string_view refresh);
 std::optional<Tokens> ParseTokens(const net::HttpResult& response);
 std::optional<Player> ParsePlayer(const net::HttpResult& response);
+// Engaged (including empty reason) only for a valid suspended-account reply.
+std::optional<std::string> ParseSuspension(const net::HttpResult& response);
 
 enum class SignInStatus { Success, InvalidConfiguration, DiscoveryFailed, BrowserFailed,
     Denied, Cancelled, TimedOut, ExchangeFailed, PlayerRejected, TransportFailed,
-    NoSavedSession, CredentialStorageFailed, SessionBusy };
+    NoSavedSession, CredentialStorageFailed, SessionBusy, Suspended };
 struct Session {
     Player player;
     Tokens tokens;
@@ -58,6 +60,7 @@ struct SignInResult {
     // On failure, a returned credential is for revocation only. Never use
     // it to authenticate or publish a player unless status is Success.
     std::optional<Session> session;
+    std::string suspensionReason;
 };
 #ifdef _WIN32
 // Blocking operation for the single account worker only. No UI thread calls,

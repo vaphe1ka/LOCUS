@@ -1,5 +1,6 @@
 #pragma once
 #include "app/account_session.h"
+#include "core/utf8.h"
 
 namespace locus::app::account {
 enum class Action { None, SignIn, SignOut };
@@ -27,6 +28,10 @@ inline HomeView Present(const SessionView& view) {
     case P::Failed:
         if (view.error == E::CredentialStorageFailed)
             return {true, Action::SignOut, "CLEAR SESSION", "CREDENTIAL STORAGE ERROR"};
+        if(view.error==E::Suspended)
+            return {true,Action::SignIn,"SIGN IN","ACCOUNT SUSPENDED"+
+                (view.suspensionReason.empty()?std::string{}:": "+core::utf8::Truncate(view.suspensionReason,180))+
+                (view.revocationUnconfirmed?" / LOGOUT UNCONFIRMED":"")};
         if (view.revocationUnconfirmed)
             return {true, Action::SignIn, "SIGN IN", "REMOTE LOGOUT UNCONFIRMED"};
         switch (view.error) {

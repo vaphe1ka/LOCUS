@@ -104,6 +104,7 @@ struct SessionView {
     // True if the local session was discarded without confirmed remote revocation.
     bool revocationUnconfirmed = false;
     std::uint64_t revision = 0;
+    std::string suspensionReason;
 };
 
 enum class MapFetchPhase { Idle, Queued, Running, Succeeded, Failed, Cancelled };
@@ -415,7 +416,7 @@ private:
     void ClearScoreLocked();
     void ClearReplaySessionLocked();
     void Publish(SessionPhase phase, std::optional<Player> player = {},
-                 SignInStatus error = SignInStatus::Success, bool unconfirmed = false);
+                 SignInStatus error = SignInStatus::Success, bool unconfirmed = false,std::string suspensionReason={});
     std::unique_ptr<SessionBackend> backend_;
     const std::string originKey_;
     mutable std::mutex mutex_;

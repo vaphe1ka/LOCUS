@@ -65,6 +65,11 @@ SignInResult SignInWithBrowser(const Config& config, const std::atomic_bool& can
     const auto profile = api->Get("/api/v1/me", pending.tokens.access, PlayerLimit, cancel);
     auto player = ParsePlayer(profile);
     if (!player || cancel.load(std::memory_order_relaxed)) {
+        if(profile.error==net::HttpError::None&&profile.status==403&&!cancel.load(std::memory_order_relaxed)){
+            auto reason=ParseSuspension(api->Get("/api/v1/account/status",pending.tokens.access,PlayerLimit,cancel));
+            if(reason&&!cancel.load(std::memory_order_relaxed))
+                return {SignInStatus::Suspended,std::move(pending),std::move(*reason)};
+        }
         return {cancel.load(std::memory_order_relaxed) ? SignInStatus::Cancelled :
             NetworkStatus(profile, profile.status == 401 || profile.status == 403 ?
                 SignInStatus::PlayerRejected : SignInStatus::TransportFailed),

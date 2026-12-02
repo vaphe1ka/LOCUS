@@ -1,5 +1,6 @@
 #include "app/account_protocol.h"
 #include "core/strict_json.h"
+#include "core/utf8.h"
 #include <algorithm>
 #include <initializer_list>
 #include <utility>
@@ -202,5 +203,15 @@ std::optional<Player> ParsePlayer(const net::HttpResult& response) {
     // Mirror the operator handle policy, not the local authoring identity.
     for (char c : *name) if (c == '-' || c == '.' || c == '~') return {};
     return Player{*id, *name};
+}
+std::optional<std::string> ParseSuspension(const net::HttpResult& response) {
+    const auto json=Object(response,PlayerLimit);
+    if(!json||json->size()!=3||!json->contains("active")||json->at("active")!=false||
+        !json->contains("version")||!json->at("version").is_number_unsigned()||
+        json->at("version").get<std::uint64_t>()>9223372036854775807ULL||!json->contains("reason"))return {};
+    if(json->at("reason").is_null())return std::string{};
+    const auto* reason=String(*json,"reason");
+    if(!reason||!core::utf8::ValidName(*reason,256,1024))return {};
+    return *reason;
 }
 } // namespace locus::app::account

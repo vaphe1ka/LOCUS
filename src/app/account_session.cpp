@@ -54,8 +54,8 @@ SessionManager::~SessionManager() {
     worker_.join();
 }
 void SessionManager::Publish(SessionPhase phase, std::optional<Player> player,
-                             SignInStatus error, bool unconfirmed) {
-    view_ = {phase, std::move(player), error, unconfirmed, view_.revision + 1};
+                             SignInStatus error, bool unconfirmed,std::string suspensionReason) {
+    view_ = {phase, std::move(player), error, unconfirmed, view_.revision + 1,std::move(suspensionReason)};
 }
 bool SessionManager::BeginSignIn() {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -273,7 +273,8 @@ void SessionManager::Run() {
         if (forgotten) backend_->Close();
         lock.lock();
         if (!shutdown_) Publish(SessionPhase::Failed, {},
-            forgotten ? error : SignInStatus::CredentialStorageFailed, !confirmed);
+            forgotten ? error : SignInStatus::CredentialStorageFailed, !confirmed,
+            forgotten&&error==SignInStatus::Suspended?std::move(result.suspensionReason):std::string{});
     }
     // Shutdown during another blocking call may have bypassed the loop.
     if(replay_.saveJob&&!finalSaveAttempted)SaveReplayLocked(lock);

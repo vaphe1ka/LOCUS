@@ -108,9 +108,14 @@ private:
             return {SignInStatus::ExchangeFailed, std::move(next)};
         const auto profile = api_->Get("/api/v1/me", next.tokens.access, PlayerLimit, cancel);
         auto player = ParsePlayer(profile);
-        if (!player)
+        if (!player){
+            if(profile.error==net::HttpError::None&&profile.status==403&&!cancel.load()){
+                auto reason=ParseSuspension(api_->Get("/api/v1/account/status",next.tokens.access,PlayerLimit,cancel));
+                if(reason&&!cancel.load())return {SignInStatus::Suspended,std::move(next),std::move(*reason)};
+            }
             return {Error(profile, profile.status == 401 || profile.status == 403 ?
                 SignInStatus::PlayerRejected : SignInStatus::TransportFailed), std::move(next)};
+        }
         next.player = std::move(*player);
         return {SignInStatus::Success, std::move(next)};
     }
