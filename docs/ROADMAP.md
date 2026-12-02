@@ -1107,3 +1107,11 @@ Require matching pg_dump/pg_restore server major; CI uses the PostgreSQL
 17 service image for both client programs and performs migration, backup
 and database privilege checks before the expensive native worker build.
 New integration result pending.
+
+W12.3 public ingress: generated Nginx 1.24+ configuration for distinct
+canonical HTTPS API/identity DNS names, bounded streaming proxy, exact
+public route allowlists, default-host/TLS rejection, forwarded-header
+replacement and query-free access log. CI exercises actual fixture TLS
+and upstream HTTP requests rather than only matching config text.
+Production DNS/certificates, firewall, identity configuration and
+external acceptance still depend on the selected deployment.
