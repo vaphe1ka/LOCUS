@@ -15,6 +15,8 @@ public:
     virtual ~PcmDecoder() = default;
     virtual unsigned SampleRate() const noexcept = 0;
     virtual unsigned Channels() const noexcept = 0;
+    // May scan compressed data. Call on a preparation worker before reading.
+    virtual std::uint64_t TotalFrames() noexcept = 0;
     // Caller supplies room for frames * Channels() floats.
     // Returns actual frames read (zero at EOF), never samples or bytes.
     virtual std::size_t ReadFrames(float* destination,std::size_t frames) noexcept = 0;

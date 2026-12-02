@@ -28,6 +28,7 @@ public:
     ~WavDecoder() override { if (opened_) drwav_uninit(&codec_); }
     unsigned SampleRate() const noexcept override { return opened_ ? codec_.sampleRate : 0; }
     unsigned Channels() const noexcept override { return opened_ ? codec_.channels : 0; }
+    std::uint64_t TotalFrames() noexcept override { return codec_.totalPCMFrameCount; }
     std::size_t ReadFrames(float* dst,std::size_t frames) noexcept override {
         return opened_ && dst && frames ?
             static_cast<std::size_t>(drwav_read_pcm_frames_f32(&codec_,frames,dst)) : 0;
@@ -47,6 +48,7 @@ public:
     ~Mp3Decoder() override { if (opened_) drmp3_uninit(&codec_); }
     unsigned SampleRate() const noexcept override { return opened_ ? codec_.sampleRate : 0; }
     unsigned Channels() const noexcept override { return opened_ ? codec_.channels : 0; }
+    std::uint64_t TotalFrames() noexcept override { return drmp3_get_pcm_frame_count(&codec_); }
     std::size_t ReadFrames(float* dst,std::size_t frames) noexcept override {
         return opened_ && dst && frames ?
             static_cast<std::size_t>(drmp3_read_pcm_frames_f32(&codec_,frames,dst)) : 0;
@@ -78,6 +80,7 @@ public:
     }
     unsigned SampleRate() const noexcept override { return info_.sample_rate; }
     unsigned Channels() const noexcept override { return info_.channels>0 ? static_cast<unsigned>(info_.channels) : 0; }
+    std::uint64_t TotalFrames() noexcept override { return stb_vorbis_stream_length_in_samples(codec_.get()); }
     std::size_t ReadFrames(float* dst,std::size_t frames) noexcept override {
         const auto channels=Channels();
         if (!codec_ || !channels || !dst || !frames) return 0;
