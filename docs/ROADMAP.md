@@ -676,3 +676,10 @@ Distinguishes missing required objects from optional failed ingress, conflicting
 lengths and unreferenced bytes. Root writer ownership now spans publication
 and trusted enqueue reference commits, not just individual file writes.
 No committed-object deletion policy has been enabled.
+
+W11.2 integrity scrub: the private object CLI hashes bounded pages (64 objects,
+512 MiB) in a selected shard with an exclusive digest cursor, sharing the
+root writer lease so ordinary writes remain possible. Failed digests are
+reported without deleting or repairing content. Storage integration tests
+cover same-size corruption, cursor continuation and maintenance exclusion.
+Periodic sweep orchestration and CI acceptance remain open.
