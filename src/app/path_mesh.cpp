@@ -394,6 +394,7 @@ void PrepareScoredPathRibbon(const RoutePreviewFrame& preview,
                 const double shoulder=std::min(lane.feather,(lane.end-lane.begin)*0.5);
                 times.push_back(lane.begin);
                 times.push_back(lane.end);
+                times.push_back(lane.begin+(lane.end-lane.begin)*0.5);
                 for (int part=1;part<=4;++part) {
                     const double d=shoulder*part/4.0;
                     times.push_back(lane.begin+d);
