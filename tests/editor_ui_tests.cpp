@@ -54,8 +54,11 @@ int main() {
         pending.action=EditorSetAction::Publish;
         const auto view=EditorConfirmationView(&pending,EditorPending::None,false,"");
         ok &= Check(EditorSetNeedsConfirmation(pending)&&view.visible&&!view.canSave&&
-            view.approveLabel=="Y / PUBLISH"&&view.message.find("Omitted difficulties")!=std::string::npos,
-            "publication explicitly confirms removal from complete online snapshot");
+            view.approveLabel=="Y / CONFIRM RIGHTS & PUBLISH"&&
+            view.message.find("Omitted difficulties")!=std::string::npos&&
+            view.message.find("permission to distribute")!=std::string::npos&&
+            view.message.find("music, artwork and charts")!=std::string::npos,
+            "publication explicitly confirms complete pack rights and removal from online snapshot");
         pending.action=EditorSetAction::DeleteDifficulty;
         const auto local=EditorConfirmationView(&pending,EditorPending::None,false,"");
         ok &= Check(local.message.find("online version is unchanged")!=std::string::npos,
