@@ -1115,3 +1115,14 @@ replacement and query-free access log. CI exercises actual fixture TLS
 and upstream HTTP requests rather than only matching config text.
 Production DNS/certificates, firewall, identity configuration and
 external acceptance still depend on the selected deployment.
+
+W12.1 / W12.3 production identity configuration: private first-install
+realm generation from the native contract, canonical audience, mandatory
+email verification and authenticated TLS SMTP recovery settings,
+closed invite-only registration, bounded action token lifetime and
+password policy. Optimized pinned provider build, dedicated PostgreSQL
+environment, loopback-only port, trusted proxy peer setting, private
+management health and one-time bootstrap overlay. CI checks secret-file
+ownership/no-overwrite and actual Compose expansion. Real SMTP delivery,
+provider production-host startup and independent account recovery still
+need acceptance; no public provider is started by this change.
