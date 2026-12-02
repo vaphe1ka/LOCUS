@@ -633,3 +633,12 @@ folder inode for the entire workspace lifetime, independently of PostgreSQL
 connection loss. Publication commits now use the same nonpooled advisory-lock
 connection as their claim and check the exact run counter. An interrupted or
 superseded scheduler cannot reconnect on a pooled connection to commit.
+
+W11.1 supervisor reconciliation: both scratch directories are kernel-locked;
+`queues run` reconciles on startup and after bounded infrastructure backoff
+(4/8/16 seconds), with existing durable three-run limits. `queues reconcile`
+is a single explicit recovery pass. A clean dedicated workspace or validated
+flat partial files can be recovered automatically, but unknown inputs, links,
+nested entries and any labeled Docker container stop recovery. Manual run-one
+continues to fail closed. No lease stealing, upload-reservation recovery or
+multi-host scheduling is claimed.
