@@ -230,6 +230,7 @@ add_executable(locus
     src/app/editor_screen_actions.cpp
     src/app/library_launch_actions.cpp
     src/app/skin_menu_draw.cpp
+    src/app/skin_preview_session.cpp
 )
 target_link_libraries(locus PRIVATE locus_skin_profiles locus_player_profile locus_account)
 target_link_libraries(locus PRIVATE locus_listen_session locus_settings_input locus_editor_navigation)

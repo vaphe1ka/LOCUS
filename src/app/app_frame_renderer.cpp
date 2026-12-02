@@ -114,6 +114,7 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
                  const std::string& musicError, double now,
                  const HomeBrandAssets& homeBrand, const GameSettings& settings,
                  const Skin& draftSkin, const SkinUi& skinUi,
+                 const SkinPreviewSession& skinPreview,
                  float screenFadeOpacity, const ImageAssetTexture* background,
                  bool historicalResult, NativeMenuUi& nativeMenu) {
     BeginDrawing();
@@ -248,7 +249,8 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
     if (nativePage) {
         nativeMenu.Render();
         if (state.screen == Screen::Skin) {
-            DrawNativeSkinPreview(font, draftSkin, nativeMenu.SkinPreviewBounds());
+            DrawNativeSkinPreview(font,draftSkin,nativeMenu.SkinPreviewBounds(),
+                skinPreview,ribbon,now,settings.hitFlash);
             if (skinUi.page == 2)
                 DrawNativeSkinColorWheel(draftSkin, skinUi,
                     nativeMenu.SkinColorWheelBounds(),

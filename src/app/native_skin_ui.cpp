@@ -37,6 +37,7 @@ void NativeSkinUi::Attach(Rml::ElementDocument* document) noexcept {
     lastProfileSelection_ = -1;
     lastProfilesRevision_ = ~std::uint64_t(0);
     lastModal_ = false;
+    previewSliderPercent_ = -1;
     cancelingText_ = false;
     initialText_.clear();
     // Attach also runs when returning to an existing hidden document.
@@ -168,6 +169,29 @@ void NativeSkinUi::Sync() {
     SetText("skin-hitsound-status",skin_->hitSound ? "CUSTOM HITSOUND LOADED" : "NO HITSOUND");
     SetText("skin-dirty", ui_->dirty ? "UNSAVED" : "");
     SetText("skin-notice", ui_->notice);
+    const auto& preview=ui_->preview;
+    SetText("skin-preview-status",preview.status);
+    SetText("skin-preview-toggle-label",preview.paused?"PLAY":"PAUSE");
+    const auto timeLabel=[](double seconds) {
+        const int whole=static_cast<int>(std::max(0.0,seconds));
+        char text[24];
+        std::snprintf(text,sizeof(text),"%d:%02d",whole/60,whole%60);
+        return std::string(text);
+    };
+    SetText("skin-preview-time",timeLabel(preview.dragging?
+        preview.dragFraction*preview.duration:preview.seconds)+" / "+timeLabel(preview.duration));
+    if (auto* toggle=document_->GetElementById("skin-preview-toggle")) {
+        if (preview.available) toggle->RemoveAttribute("disabled");
+        else toggle->SetAttribute("disabled",true);
+    }
+    // Avoid restyling the track on every audio callback / frame.
+    const int percent=static_cast<int>(preview.Fraction()*1000.0);
+    if (percent!=previewSliderPercent_) {
+        const std::string amount=std::to_string(percent/10.0)+"%";
+        if (auto* fill=document_->GetElementById("skin-preview-fill")) fill->SetProperty("width",amount);
+        if (auto* knob=document_->GetElementById("skin-preview-knob")) knob->SetProperty("left",amount);
+        previewSliderPercent_=percent;
+    }
     if (auto* notice = document_->GetElementById("skin-notice"))
         notice->SetClass("error", ui_->noticeError);
     const bool modal = !ui_->pendingDeleteProfile.empty();
@@ -242,9 +266,34 @@ void NativeSkinUi::UpdatePointer(Rectangle wheelBounds) {
     if (!ui_->pendingDeleteProfile.empty()) {
         ui_->draggingRow = -1;
         ui_->draggingColor = 0;
+        ui_->preview.dragging=false;
+        ui_->preview.seekFraction.reset();
         return;
     }
     const Vector2 mouse = GetMousePosition();
+    auto& preview=ui_->preview;
+    if (auto* timeline=document_->GetElementById("skin-preview-timeline")) {
+        const Rectangle bounds{timeline->GetAbsoluteLeft(),timeline->GetAbsoluteTop(),
+            static_cast<float>(timeline->GetOffsetWidth()),static_cast<float>(timeline->GetOffsetHeight())};
+        if (preview.available && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) &&
+            CheckCollisionPointRec(mouse,bounds)) {
+            preview.dragging=true;
+            ui_->draggingRow=-1;
+            ui_->draggingColor=0;
+        }
+        if (preview.dragging) {
+            if (auto* track=document_->GetElementById("skin-preview-track")) {
+                const float width=static_cast<float>(track->GetOffsetWidth());
+                if (width>0.0f) preview.dragFraction=std::clamp(
+                    (mouse.x-track->GetAbsoluteLeft())/width,0.0f,1.0f);
+            }
+            if (!held) {
+                preview.seekFraction=preview.dragFraction;
+                preview.dragging=false;
+            }
+            return;
+        }
+    }
     auto* controls = document_->GetElementById("skin-controls");
     auto* panel = controls ? controls->GetParentNode() : nullptr;
     const Rectangle clip = panel
@@ -417,7 +466,9 @@ void NativeSkinUi::ProcessEvent(Rml::Event& event) {
         }
         return;
     }
-    if (action == "tab") {
+    if (action == "preview-toggle") {
+        if (ui_->preview.available) ui_->preview.toggleRequested=true;
+    } else if (action == "tab") {
         FinishFocusedText(true);
         ui_->page = std::clamp(target->GetAttribute<int>("data-index", 0), 0, 4);
         ui_->draggingRow = -1;

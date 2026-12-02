@@ -78,6 +78,25 @@ bool TestNativeSkinTextEditing() {
         context->Update();
         auto* name = dynamic_cast<Rml::ElementFormControlInput*>(document->GetElementById("skin-name"));
         auto* preview=document->GetElementById("skin-preview-canvas");
+        auto* toggle=document->GetElementById("skin-preview-toggle");
+        auto* timeline=document->GetElementById("skin-preview-timeline");
+        ok &= Check(toggle && timeline && toggle->HasAttribute("disabled"),
+                    "preview controls exist and wait for an available transport");
+        ui.preview.available=true;
+        ui.preview.duration=120.0;
+        ui.preview.seconds=30.0;
+        presenter.Sync();
+        if (toggle) toggle->Click();
+        ok &= Check(toggle && !toggle->HasAttribute("disabled") &&
+                    ui.preview.toggleRequested && !ui.dirty &&
+                    std::abs(ui.preview.Fraction()-0.25)<1e-8,
+                    "autoplay controls never dirty the skin");
+        ui.preview.toggleRequested=false;
+        ui.preview.dragging=true;
+        ui.preview.dragFraction=0.75;
+        ok &= Check(std::abs(ui.preview.Fraction()-0.75)<1e-8,
+                    "timeline shows the scrub position instead of playback cursor");
+        ui.preview.dragging=false;
         auto* profiles=document->GetElementById("skin-tab-profiles");
         auto* path=document->GetElementById("skin-tab-path");
         auto* colors=document->GetElementById("skin-tab-colors");

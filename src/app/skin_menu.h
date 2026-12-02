@@ -4,9 +4,11 @@
 #include "app/viewport.h"
 #include "raylib.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <cstdint>
 #include <string>
+#include <optional>
 #include <vector>
 
 namespace locus::app {
@@ -20,7 +22,22 @@ struct SkinProfileItem {
     std::string name;
 };
 
+// Transport controls are transient, never part of a saved skin.
+struct SkinPreviewUi {
+    bool available=false,paused=false,dragging=false,toggleRequested=false;
+    double seconds=0.0,duration=0.0,dragFraction=0.0;
+    std::optional<double> seekFraction;
+    std::string status="PREPARING AUTOPLAY";
+    double Fraction() const noexcept {
+        return dragging ? dragFraction : duration>0.0 ?
+            std::clamp(seconds/duration,0.0,1.0) : 0.0;
+    }
+};
+class SkinPreviewSession;
+struct PathRibbonWorkspace;
+
 struct SkinUi {
+    SkinPreviewUi preview;
     int page = 3;               // 0 = path, 1 = player/HUD, 2 = colors, 3 = skins (first tab), 4 = audio
     int selectedColor = 1;
     bool dirty = false;
@@ -38,7 +55,8 @@ struct SkinUi {
 };
 
 // Only the actual route preview remains raylib-rendered inside a native RmlUi panel.
-void DrawNativeSkinPreview(Font font, const Skin& skin, Rectangle physicalBounds);
+void DrawNativeSkinPreview(Font font,const Skin& skin,Rectangle physicalBounds,
+    const SkinPreviewSession& session,PathRibbonWorkspace& ribbon,double now,bool hitFlash);
 // The native HSV widget uses the original SKINS color-wheel geometry,
 // transformed to an RmlUi-owned rectangle. Both hit-testing and rendering
 // share this transform and the existing SkinColorFromHsv model.

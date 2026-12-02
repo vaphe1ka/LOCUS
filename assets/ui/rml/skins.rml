@@ -20,6 +20,12 @@
   <div class="panel skins-right">
    <div class="skins-label">LIVE PREVIEW</div>
    <div id="skin-preview-canvas"></div>
+   <div id="skin-preview-status" class="skins-label">PREPARING AUTOPLAY</div>
+   <div class="skin-preview-controls">
+    <button id="skin-preview-toggle" data-action="preview-toggle"><span id="skin-preview-toggle-label" class="button-label">PAUSE</span></button>
+    <div id="skin-preview-timeline"><div id="skin-preview-track" class="skin-slider-track"><div id="skin-preview-fill" class="skin-slider-fill"></div><div id="skin-preview-knob" class="skin-slider-knob"></div></div></div>
+    <div id="skin-preview-time">0:00 / 0:00</div>
+   </div>
    <div class="skins-actions">
     <button data-action="load"><span class="button-label">LOAD</span></button>
     <button data-action="save" class="primary"><span class="button-label">SAVE</span></button>

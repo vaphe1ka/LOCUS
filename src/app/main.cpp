@@ -58,6 +58,7 @@
 #include "app/game_settings.h"
 #include "app/skin.h"
 #include "app/skin_menu.h"
+#include "app/skin_preview_session.h"
 #include "app/menu_ui.h"
 #include "app/native_close.h"
 #include "app/native_key_capture.h"
@@ -331,6 +332,7 @@ int main(int argc, char** argv) try {
         settings, settingsUi, userData / L"settings.json",
         transport, localSong, gameSession, demo, MonotonicSeconds};
 
+    locus::app::SkinPreviewSession skinPreview(demo);
     locus::app::MenuMusicPreview menuMusic;
     menuMusic.Initialize(demo);
     locus::app::ImageAssetTexture songBackground;
@@ -477,6 +479,7 @@ int main(int argc, char** argv) try {
                 chartPlayback.Pause(outputNow);
             settingsRuntime.Shutdown();
             menuMusic.ReleaseOutput(outputNow);
+            skinPreview.ReleaseOutput(outputNow);
             localSong.ReleaseOutput(outputNow);
             transport.ReleaseOutput(outputNow);
             previewHitSounds.Clear();
@@ -492,9 +495,10 @@ int main(int argc, char** argv) try {
                 const bool localReady=localSong.RestoreOutput(restoredAt);
                 const bool demoReady=transport.RestoreOutput(restoredAt);
                 const bool menuReady=menuMusic.RestoreOutput(restoredAt);
+                const bool skinReady=skinPreview.RestoreOutput(restoredAt);
                 editorMetronome.Initialize();
                 if (!hitSounds.Configure(activeSkin)) std::cerr<<"HITSOUND_REOPEN_FAILED\n";
-                restored=localReady && demoReady && menuReady;
+                restored=localReady && demoReady && menuReady && skinReady;
             }
             audioRecoveryFailed=!restored;
             audioRecoverAt=restored?std::numeric_limits<double>::infinity():MonotonicSeconds()+1.0;
@@ -767,6 +771,8 @@ int main(int argc, char** argv) try {
             input.restartPressed = false;
             input.openEditorPressed = false;
         }
+        if (state.screen==Screen::SongSelect)
+            skinPreview.ObserveSelection(libraryUi.Selected(library));
         settingsRuntime.Apply(menuEvents);
         if (state.screen == Screen::Skin) {
             skinProfiles.Apply(menuEvents.skinCommand);
@@ -837,8 +843,10 @@ int main(int argc, char** argv) try {
             skinUi.saved = activeSkin;
             skinUi.dirty = false;
             skinProfiles.RefreshProfiles();
+            skinPreview.Open(libraryUi.Selected(library),skinUi.preview,MonotonicSeconds());
         }
         if (previousScreen == Screen::Skin && state.screen != Screen::Skin) {
+            skinPreview.Close(skinUi.preview);
             // Back/Esc cancels all unsaved skin edits.
             draftSkin = activeSkin;
             skinUi.dirty = false;
@@ -1103,6 +1111,8 @@ int main(int argc, char** argv) try {
             locus::app::ApplySessionTransition(
                 transitions, previousScreen, state.screen, loadedNewChart, now);
             if (state.screen == Screen::Play && previousScreen != Screen::Results) {
+                skinPreview.RememberLaunch(libraryUi.Selected(library),activeChart,customChart,
+                    customChart?chartPlayback.OffsetSeconds():0.0,localSong,loadedAudioPath,chartTitle);
                 // Freeze document and artwork identity at launch. Another
                 // library selection later must not change the scored song.
                 playedChartPath.clear();
@@ -1306,6 +1316,12 @@ int main(int argc, char** argv) try {
             (now >= hotkeySkinSaveAfter || state.screen != Screen::Play))
             persistHotkeySkin();
         menuMusic.Update(now, settings.volume);
+        const auto previewHits=skinPreview.Update(skinUi.preview,draftSkin,now,settings.volume,
+            anyModal || !skinUi.pendingDeleteProfile.empty(),audioDevice.Ready() && !audioRecoveryFailed);
+        if (state.screen==Screen::Skin && previewHits && draftSkin.hitSound &&
+            previewHitSounds.Configure(draftSkin))
+            for (unsigned i=0;i<previewHits && i<16;++i)
+                previewHitSounds.Play(settings.hitSoundVolume);
         const double renderNow = MonotonicSeconds();
         if (state.screen != previousScreen)
             screenFade.Begin(previousScreen, state.screen, renderNow);
@@ -1413,7 +1429,7 @@ int main(int argc, char** argv) try {
         RenderFrame(state, debugScreens, uiFont.value,
                     gameplay, ribbonWorkspace, localSong, editor, editorUi, editorClock,
                     editorSetView,comparisonFrame,musicError,renderNow,
-                    homeBrand, settings, draftSkin, skinUi,
+                    homeBrand, settings, draftSkin, skinUi, skinPreview,
                     state.quitConfirmation ? 0.0f : fadeFrame.opacity,
                     &songBackground, historicalResult, nativeMenu);
     }
@@ -1431,6 +1447,7 @@ int main(int argc, char** argv) try {
     // Both borrowed streams must unload BEFORE closing the shared device.
     chartPlayback.Stop();
     menuMusic.Shutdown();
+    skinPreview.Shutdown();
     settingsRuntime.Shutdown();
     nativeMenu.Shutdown(); // Rml glyph textures before raylib context.
     songBackground.Shutdown(); // GPU texture before CloseWindow.

@@ -38,6 +38,7 @@ void RenderFrame(const AppState& state, bool debugScreens, Font font,
                  const std::string& musicError, double now,
                  const HomeBrandAssets& homeBrand, const GameSettings& settings,
                  const Skin& draftSkin, const SkinUi& skinUi,
+                 const SkinPreviewSession& skinPreview,
                  float screenFadeOpacity, const ImageAssetTexture* background,
                  bool historicalResult, NativeMenuUi& nativeMenu);
 

@@ -38,6 +38,7 @@ private:
     int lastProfileSelection_ = -1;
     std::uint64_t lastProfilesRevision_ = ~std::uint64_t(0);
     bool lastModal_ = false;
+    int previewSliderPercent_ = -1;
     bool cancelingText_ = false;
     std::string initialText_;
     std::unordered_map<std::string,std::string> cache_;

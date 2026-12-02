@@ -79,3 +79,10 @@
 #skin-wheel-canvas { display:block; width:100%; height:196dp;
   min-height:196dp; border:1dp #4b526e; border-radius:10dp;
   background-color:#171d30; }
+
+/* Preview transport is fixed across all tabs and independent of skin edits. */
+#skin-preview-status { flex:0 0 17dp; padding:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.skin-preview-controls { display:flex; flex:0 0 32dp; flex-direction:row; align-items:center; gap:7dp; min-width:0; }
+#skin-preview-toggle { flex:0 0 54dp; height:30dp; font-size:10dp; }
+#skin-preview-timeline { display:flex; flex:1; min-width:0; height:30dp; align-items:center; cursor:pointer; padding:0 7dp; }
+#skin-preview-time { flex:0 0 auto; font-size:10dp; white-space:nowrap; color:#acb6cb; }
