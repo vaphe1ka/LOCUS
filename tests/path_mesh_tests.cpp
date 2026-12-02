@@ -510,51 +510,67 @@ int main() {
             {2,3,{-5,0},{5,0},core::Heading::Right}
         };
         app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
-        ok &= Check(bridge.bridgeGaps.empty() && bridge.overlapLanes.size()==3,
-                    "collinear returns share broad phase without bridge cuts");
+        ok &= Check(bridge.bridgeGaps.empty() && bridge.overlapBars.size()==2,
+                    "three retraces produce two independent round-ended hints");
         const float baseline=canvas.Position({0,0}).y;
-        bool first=false,second=false,third=false,anchored=true;
-        for (const auto& row:bridge.rows) {
-            if (Near(row.tick,0.5)) first=Near(row.center.y,baseline);
-            if (Near(row.tick,1.5)) second=row.center.y>baseline+2.0f;
-            if (Near(row.tick,2.5)) third=row.center.y>baseline+5.0f &&
-                row.center.y<=baseline+6.001f;
-            if (Near(row.tick,1.0) || Near(row.tick,2.0))
-                anchored &= Near(row.center.y,baseline);
-        }
-        ok &= Check(first && second && third && anchored,
-                    "retraces use bounded canonical lanes and exact junctions");
+        bool straight=true;
+        for (const auto& row:bridge.rows) straight &= Near(row.center.y,baseline);
+        for (const auto& bar:bridge.overlapBars)
+            straight &= Near(bar.from.y,bar.to.y) && bar.from.y>baseline &&
+                bar.width<=defaults.pathWidth*0.21f && bar.opacity<=0.26f &&
+                bar.from.x>canvas.Position({-5,0}).x &&
+                bar.to.x<canvas.Position({5,0}).x;
+        ok &= Check(straight,"real ribbon stays straight; hints are thin, muted and inset");
+        const float initialOffset=bridge.overlapBars.empty()?0.0f:
+            bridge.overlapBars.front().from.y-baseline;
+        // Approach the next traversal: the hint translates rigidly
+        // inwards, rather than bending towards the junction.
+        cross.songSeconds=0.7;
+        cross.fadeOriginSeconds=0.7;
+        cross.spans[0].fromSeconds=0.7;
+        cross.spans[0].from={2,0};
+        app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
+        ok &= Check(!bridge.overlapBars.empty() &&
+            bridge.overlapBars.front().from.y-baseline<initialOffset &&
+            Near(bridge.overlapBars.front().from.y,bridge.overlapBars.front().to.y),
+            "approach collapses the rigid hint underneath the main stroke");
+        cross.songSeconds=0.0;
+        cross.fadeOriginSeconds=0.0;
+        cross.spans[0].fromSeconds=0.0;
+        cross.spans[0].from={-5,0};
         cross.spans.push_back({3,4,{5,0},{-5,0},core::Heading::Left});
+        cross.spans.push_back({4,5,{-5,0},{5,0},core::Heading::Right});
         cross.horizonSeconds=20.0;
         app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
-        bool capped=false;
-        for (const auto& row:bridge.rows) {
-            if (Near(row.tick,3.5))
-                capped=Near(row.center.y,baseline+6.0) && Near(row.opacity,0.0);
-        }
-        ok &= Check(capped,"fourth full retrace cannot add a fourth lane");
-        // Partial overlap: the later line returns to its exact position
-        // at the overlap boundary and at its authored endpoint.
+        ok &= Check(bridge.overlapBars.size()<=2,
+                    "many full retraces share a single bounded hint block");
+        cross.horizonSeconds=4.0;
         cross.spans={
             {0,1,{-5,0},{5,0},core::Heading::Right},
             {1,2,{5,0},{-8,0},core::Heading::Left}
         };
         app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
-        bool boundary=false,interior=false,end=false;
-        for (const auto& row:bridge.rows) {
-            if (Near(row.tick,1.0+10.0/13.0)) boundary=Near(row.center.y,baseline);
-            if (Near(row.tick,1.0+5.0/13.0)) interior=row.center.y>baseline+2.0f;
-            if (Near(row.tick,2.0)) end=Near(row.center.y,baseline);
-        }
-        ok &= Check(boundary && interior && end,
-                    "only the shared portion of a partial retrace separates");
-        cross.hiddenFadeSeconds=20.0;
+        ok &= Check(bridge.overlapBars.size()==1 &&
+            bridge.overlapBars.front().from.x>canvas.Position({-5,0}).x &&
+            bridge.overlapBars.front().to.x<canvas.Position({5,0}).x,
+            "partial retrace hint stays inside the shared interval");
+        const auto beforeMove=bridge.overlapBars;
+        app::PrepareScoredPathRibbon(cross,moved,defaults,bridge);
+        ok &= Check(beforeMove.size()==1 && bridge.overlapBars.size()==1 &&
+            Near(bridge.overlapBars.front().from.x-beforeMove.front().from.x,50.25) &&
+            Near(bridge.overlapBars.front().from.y-beforeMove.front().from.y,-20.5),
+            "hint layout follows camera translation without a side change");
+        cross.hiddenFadeSeconds=2.0;
         app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
-        bool hiddenAnchored=true;
-        for (const auto& row:bridge.rows) hiddenAnchored &= Near(row.center.y,baseline);
-        ok &= Check(hiddenAnchored,"invisible earlier route does not displace later route");
+        ok &= Check(bridge.overlapBars.empty(),"Hidden does not expose overlap hints");
+        cross.hiddenFadeSeconds=0.0;
+        cross.outroTail=true;
+        app::PrepareScoredPathRibbon(cross,canvas,defaults,bridge);
+        ok &= Check(bridge.overlapBars.empty(),"outro does not retain overlap decoration");
         app::PrepareScoredPathRibbon({},canvas,defaults,bridge);
-        ok &= Check(bridge.bridgeGaps.empty() && bridge.crossingBounds.empty() && bridge.overlapLanes.empty(),
+        ok &= Check(bridge.bridgeGaps.empty() && bridge.crossingBounds.empty() &&
+                    bridge.overlapBars.empty() && bridge.overlapEvents.empty() &&
+                    bridge.overlapIntervals.empty(),
                     "empty preview clears bridge state");
     }
 

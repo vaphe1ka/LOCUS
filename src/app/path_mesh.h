@@ -38,12 +38,25 @@ struct PathRibbonWorkspace {
         double center,inner,outer;
         float strength;
     };
-    struct OverlapLane {
-        std::size_t span;
-        double begin,end,feather;
-        double earlierBegin,earlierEnd;
+    // Independent round-ended visual hints. Never feed their geometry
+    // into the joined trajectory ribbon or the judgement route.
+    struct OverlapBar {
+        Vector2 from,to;
+        float width,opacity;
     };
-    std::vector<OverlapLane> overlapLanes;
+    struct OverlapInterval {
+        std::size_t span,other;
+        double begin,end,otherBegin,otherEnd;
+    };
+    struct OverlapEvent {
+        std::size_t span,interval;
+        double at;
+        bool entering;
+    };
+    std::vector<OverlapBar> overlapBars;
+    std::vector<OverlapInterval> overlapIntervals;
+    std::vector<OverlapEvent> overlapEvents;
+    std::vector<std::size_t> overlapActive,overlapSlots;
     std::vector<CrossingBounds> crossingBounds;
     std::vector<BridgeGap> bridgeGaps;
     std::vector<double> sampleTimes;

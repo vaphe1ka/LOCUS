@@ -7,6 +7,7 @@
 #include "app/reverse_cap.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace locus::app {
@@ -109,6 +110,64 @@ void DrawRibbonLayer(const PathRibbonRow* rows, std::size_t count,
     rlSetTexture(0);
 }
 
+// A separate anti-aliased capsule mesh. The interior and feather share
+// vertices; no overlapping circles, no dark outline, no double alpha.
+void DrawOverlapBars(const PathRibbonWorkspace& workspace,const Skin& skin,
+                     float pixelScale) {
+    if (workspace.overlapBars.empty() || skin.trajectory.a==0) return;
+    const Texture2D texture=GetShapesTexture();
+    const Rectangle uv=GetShapesTextureRectangle();
+    const float u=(uv.x+uv.width*0.5f)/texture.width;
+    const float v=(uv.y+uv.height*0.5f)/texture.height;
+    const auto source=skin.trajectory;
+    const float gray=(0.2126f*source.r+0.7152f*source.g+0.0722f*source.b)*0.8f;
+    const auto muted=[&](unsigned char channel) {
+        return static_cast<unsigned char>(0.25f*channel+0.75f*gray);
+    };
+    const Color tint{muted(source.r),muted(source.g),muted(source.b),source.a};
+    constexpr int arcSteps=8;
+    constexpr int count=(arcSteps+1)*2;
+    constexpr float pi=3.14159265358979323846f;
+    rlSetTexture(texture.id);
+    rlBegin(RL_TRIANGLES);
+    rlNormal3f(0.0f,0.0f,1.0f);
+    const auto vertex=[&](Vector2 p,float opacity) {
+        rlTexCoord2f(u,v);
+        RibbonVertex(p,tint,opacity);
+    };
+    for (const auto& bar:workspace.overlapBars) {
+        const float dx=bar.to.x-bar.from.x,dy=bar.to.y-bar.from.y;
+        const float length=std::hypot(dx,dy);
+        if (length<=0.0f || bar.width<=0.0f || bar.opacity<=0.0f) continue;
+        const Vector2 axis{dx/length,dy/length},normal{-axis.y,axis.x};
+        const float radius=bar.width*0.5f;
+        const float feather=0.5f/pixelScale;
+        const float inner=std::max(0.0f,radius-feather),outer=radius+feather;
+        const float opacity=bar.opacity*std::min(1.0f,2.0f*radius/outer);
+        std::array<Vector2,count> in{},out{};
+        for (int i=0;i<count;++i) {
+            const bool tail=i<=arcSteps;
+            const int step=tail?i:i-(arcSteps+1);
+            const float angle=(tail?-0.5f:0.5f)*pi-pi*step/arcSteps;
+            const float ca=std::cos(angle),sa=std::sin(angle);
+            const Vector2 radial{axis.x*ca+normal.x*sa,axis.y*ca+normal.y*sa};
+            const auto p=tail?bar.from:bar.to;
+            in[i]={p.x+radial.x*inner,p.y+radial.y*inner};
+            out[i]={p.x+radial.x*outer,p.y+radial.y*outer};
+        }
+        const Vector2 center{(bar.from.x+bar.to.x)*0.5f,(bar.from.y+bar.to.y)*0.5f};
+        for (int i=0;i<count;++i) {
+            const int j=(i+1)%count;
+            rlCheckRenderBatchLimit(9);
+            vertex(center,opacity);vertex(in[i],opacity);vertex(in[j],opacity);
+            vertex(in[i],opacity);vertex(out[i],0.0f);vertex(out[j],0.0f);
+            vertex(in[i],opacity);vertex(out[j],0.0f);vertex(in[j],opacity);
+        }
+    }
+    rlEnd();
+    rlSetTexture(0);
+}
+
 void DrawScoredPath(const core::Chart& chart, double beat,
                     RouteCanvas canvas, const Skin& skin) {
     const auto rows = BuildScoredPathRibbon(chart, beat, canvas, skin);
@@ -126,6 +185,9 @@ void DrawScoredPath(const RoutePreviewFrame& preview,
     const auto& rows=workspace.rows;
     if (rows.size() < 2) return;
     const float pixelScale = RoutePixelsPerDrawUnit();
+    // Hints go UNDER both existing route layers, so their inward motion
+    // naturally disappears below the real trajectory.
+    DrawOverlapBars(workspace,skin,pixelScale);
     DrawRibbonLayer(rows.data(), rows.size(), skin.outline, skin.outlineScale, pixelScale);
     DrawRibbonLayer(rows.data(), rows.size(), skin.trajectory, 1.0f, pixelScale);
 }
