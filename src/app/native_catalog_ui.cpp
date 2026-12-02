@@ -416,15 +416,18 @@ void NativeCatalogUi::LeaderboardDetails(bool allowed,bool ranked){
                 std::to_string(e.maxCombo)+"x / "+core::FormatMods(e.ratePercent,e.modFlags);
             markup+="<div class='online-history-row'><button class='online-player-link quiet' data-action='online-player-profile' data-player='"+
                 EscapeRml(e.playerId)+"'><span class='button-label'>"+EscapeRml(name)+
-                "</span></button><div class='online-history-stats'>"+EscapeRml(stats)+"</div></div>";
+                "</span></button><div class='online-history-stats'>"+EscapeRml(stats)+"</div>"+
+                "<button class='quiet' data-action='online-watch-board-replay' data-attempt='"+EscapeRml(e.attemptId)+"'><span class='button-label'>WATCH</span></button></div>";
         }
         if(auto* rows=document_->GetElementById("online-leaderboard-rows"))rows->SetInnerRML(markup);
         if(auto* scroll=document_->GetElementById("online-leaderboard-scroll"))scroll->SetScrollTop(0);
     }
     if(auto* rows=document_->GetElementById("online-leaderboard-rows"))
         for(int i=0;i<rows->GetNumChildren();++i){
-            auto* button=rows->GetChild(i)->GetChild(0);
-            if(button){if(allowed)button->RemoveAttribute("disabled");else button->SetAttribute("disabled",true);}
+            auto* row=rows->GetChild(i);
+            for(int j:{0,2})if(auto* button=row->GetChild(j)){
+                if(allowed)button->RemoveAttribute("disabled");else button->SetAttribute("disabled",true);
+            }
         }
     std::string status="Refresh to load leaderboard";
     if(busy)status="Loading leaderboard...";
@@ -508,11 +511,17 @@ void NativeCatalogUi::ProfileDetails(bool available){
             const auto stats=Stars(e.pp)+(profileRows_->history?" MAP POINTS / ":" PP / ")+Stars(e.accuracyPercent)+"% / "+
                 std::to_string(e.maxCombo)+"x / "+core::FormatMods(e.ratePercent,e.modFlags);
             markup+="<div class='online-history-row'><div class='online-history-title'>"+EscapeRml(title)+
-                "</div><div class='online-history-stats'>"+EscapeRml(stats)+"</div></div>";
+                "</div><div class='online-history-stats'>"+EscapeRml(stats)+"</div>"+
+                "<button class='quiet' data-action='online-watch-profile-replay' data-attempt='"+EscapeRml(e.attemptId)+"'><span class='button-label'>WATCH</span></button></div>";
         }
         if(auto* e=document_->GetElementById("online-profile-rows"))e->SetInnerRML(markup);
         if(auto* e=document_->GetElementById("online-profile-scroll"))e->SetScrollTop(0);
     }
+    if(auto* rows=document_->GetElementById("online-profile-rows"))
+        for(int i=0;i<rows->GetNumChildren();++i)
+            if(auto* button=rows->GetChild(i)->GetChild(2)){
+                if(available)button->RemoveAttribute("disabled");else button->SetAttribute("disabled",true);
+            }
     text("online-profile-name",profileRows_?profileRows_->displayName+(profileTarget_==owner_?" (YOU)":""):"Player profile");
     text("online-profile-meta",profileRows_?"Joined "+profileRows_->createdAt.substr(0,10)+" / "+
         std::to_string(profileRows_->rankedRevisions)+" ranked revisions / "+
@@ -641,6 +650,20 @@ void NativeCatalogUi::Click(Rml::Element* target) {
     while(target&&!target->HasAttribute("data-action"))target=target->GetParentNode();
     if(!target||target->HasAttribute("disabled")||pending_.action!=CatalogAction::None)return;
     const auto action=target->GetAttribute<Rml::String>("data-action","");
+    if(action=="online-watch-board-replay"||action=="online-watch-profile-replay"){
+        const bool profile=action=="online-watch-profile-replay";
+        const auto id=target->GetAttribute<Rml::String>("data-attempt","");
+        if(!online::PublicScorePath(id))return;
+        if(profile){
+            if(!profileOpen_||!profileRows_||std::none_of(profileRows_->items.begin(),profileRows_->items.end(),
+                [&](const auto& score){return score.attemptId==id;}))return;
+        }else if(!leaderboardOpen_||!leaderboardRows_||std::none_of(leaderboardRows_->items.begin(),leaderboardRows_->items.end(),
+            [&](const auto& score){return score.attemptId==id;}))return;
+        pending_.action=CatalogAction::WatchPublicReplay;pending_.revisionId=id;
+        pending_.pageRevision=profile?profile_.revision:leaderboard_.revision;
+        pending_.replayFromProfile=profile;
+        return;
+    }
     if(action=="online-show-history"){
         historyOpen_=true;queueOpen_=leaderboardOpen_=profileOpen_=profileFromBoard_=rankingOpen_=profileFromRanking_=false;confirmDiscard_.clear();Details();
         pending_.action=CatalogAction::HistoryFirst;return;

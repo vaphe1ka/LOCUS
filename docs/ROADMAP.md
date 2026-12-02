@@ -548,3 +548,10 @@ receipt or submission capability is created. Native download/activation remains 
 Spectator worker now streams to a disposable origin stage, verifies the exact
 map and replay, reauthorizes the detail after verification, and returns a
 credential-free prepared spectator payload without attempt issuance.
+
+W9.3 native WATCH buttons on map boards and profiles bind the selected attempt
+and snapshot to the account worker. The existing immutable launch/media lease
+now carries either a real issued attempt or a spectator payload, never both.
+Replay launch bypasses issuance entirely; capture rejects spectator leases.
+The shared GameSession replay mode displays the original server result and
+never persists/submits a new score. Physical two-player acceptance remains open.

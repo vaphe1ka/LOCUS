@@ -109,7 +109,7 @@ void OnlineAttemptSession::Release() {
 
 bool OnlineAttemptSession::Complete(std::optional<core::ReplayTrace> trace,bool failed,
                                    bool variableRate,std::size_t expectedKeys) {
-    if (!active_ || completed_) return false;
+    if (!active_ || completed_ || launch_->IsSpectator()) return false;
     completed_=true;
     captureFailed_=!trace || failed || variableRate ||
         !owner_->CaptureOnlineReplay(*launch_,std::move(*trace),expectedKeys);
@@ -118,6 +118,7 @@ bool OnlineAttemptSession::Complete(std::optional<core::ReplayTrace> trace,bool 
 
 OnlineResultPresentation OnlineAttemptSession::Result(bool failed) const {
     if (!active_) return {};
+    if(const auto* d=launch_->SpectatorDetail())return {"REPLAY / "+d->displayName,launch_->SpectatorScore()};
     const auto view=owner_->DeliverySnapshot();
     return PresentOnlineResult(failed,captureFailed_,launch_->PlayerId(),
         launch_->Attempt().request.requestId,view.save,view.queue,view.score);

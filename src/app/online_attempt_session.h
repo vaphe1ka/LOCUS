@@ -23,6 +23,8 @@ public:
     explicit operator bool() const noexcept { return active_; }
     bool Preparing() const noexcept { return worker_.valid(); }
     const online::PreparedRevision& Map() const noexcept { return launch_->Map(); }
+    bool IsSpectator() const noexcept {return active_&&launch_->IsSpectator();}
+    std::optional<core::ReplayTrace> TakeSpectatorTrace(){return IsSpectator()?launch_->TakeSpectatorTrace():std::nullopt;}
 
     OnlineActivation TryActivate(account::SessionManager& owner,
         const std::function<bool(const account::OnlineLaunch&)>& activate);

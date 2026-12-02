@@ -25,7 +25,7 @@ bool SessionManager::LaunchCleanupNeededLocked() const {
 }
 void SessionManager::ResetLaunchLocked(LaunchPhase phase) {
     launch_.cancel.store(true);
-    launch_.installedTarget.reset();
+    launch_.installedTarget.reset();launch_.spectatorSelection.reset();
     launch_.view={phase,{},{},100,0,online::FetchStatus::Success,online::AttemptStatus::Success,launch_.view.revision+1};
 }
 bool SessionManager::BeginOnlineLaunch(std::string_view id,std::uint64_t pageRevision,int rate,core::ModFlags flags) {
@@ -37,12 +37,42 @@ bool SessionManager::BeginOnlineLaunch(std::string_view id,std::uint64_t pageRev
     if(std::none_of(rows.begin(),rows.end(),[id](const auto& row){
         return row.revisionId==id&&row.difficultyVersion==core::kChartDifficultyVersion;
     }))return false;
-    launch_.installedTarget.reset();
+    launch_.installedTarget.reset();launch_.spectatorSelection.reset();
     launch_.cancel.store(false);
     launch_.view={LaunchPhase::QueuedPrepare,view_.player->id,std::string(id),rate,flags,
         online::FetchStatus::Success,online::AttemptStatus::Success,launch_.view.revision+1};
     wake_.notify_one();
     return true;
+}
+bool SessionManager::BeginPublicReplay(std::string_view attemptId,std::uint64_t sourceRevision,bool fromProfile){
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!CanBeginUserOperationLocked()||!online::PublicScorePath(attemptId))return false;
+    online::SpectatorSelection selection;
+    selection.attemptId=std::string(attemptId);
+    if(fromProfile){
+        const auto& p=content_.profile;
+        if(p.revision!=sourceRevision||p.playerId!=view_.player->id||!p.profile||
+            p.phase!=MapFetchPhase::Succeeded||p.targetId!=p.profile->id)return false;
+        const auto found=std::find_if(p.profile->items.begin(),p.profile->items.end(),
+            [&](const auto& score){return score.attemptId==attemptId;});
+        if(found==p.profile->items.end())return false;
+        selection.playerId=p.targetId;selection.revisionId=found->revisionId;
+    }else{
+        const auto& b=content_.leaderboard;
+        if(b.revision!=sourceRevision||b.playerId!=view_.player->id||!b.page||
+            b.phase!=MapFetchPhase::Succeeded||b.revisionId!=b.page->revisionId)return false;
+        const auto found=std::find_if(b.page->items.begin(),b.page->items.end(),
+            [&](const auto& score){return score.attemptId==attemptId;});
+        if(found==b.page->items.end())return false;
+        selection.playerId=found->playerId;
+    }
+    if(!online::PackagePath(selection.playerId)||
+        (!selection.revisionId.empty()&&!online::PackagePath(selection.revisionId)))return false;
+    launch_.installedTarget.reset();
+    launch_.view={LaunchPhase::QueuedPrepare,view_.player->id,selection.revisionId,100,0,
+        online::FetchStatus::Success,online::AttemptStatus::Success,launch_.view.revision+1,true};
+    launch_.spectatorSelection=std::move(selection);
+    launch_.cancel.store(false);wake_.notify_one();return true;
 }
 bool SessionManager::RetryOnlineLaunch(std::uint64_t revision) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -77,7 +107,8 @@ std::unique_ptr<OnlineLaunch> SessionManager::TakeOnlineLaunch(std::uint64_t rev
         launch_.view.phase!=LaunchPhase::Ready||revision!=launch_.view.revision||!launch_.ready||launch_.outstanding||
         view_.player->id!=launch_.view.playerId||Clock::now()>=launch_.readyUntil)return {};
     launch_.outstanding=launch_.ready.get();
-    replay_.saveView={ReplaySavePhase::Idle,{},{},online::OutboxStatus::Saved,replay_.saveView.revision+1};
+    if(!launch_.ready->IsSpectator())
+        replay_.saveView={ReplaySavePhase::Idle,{},{},online::OutboxStatus::Saved,replay_.saveView.revision+1};
     launch_.view.phase=LaunchPhase::Taken;
     ++launch_.view.revision;
     wake_.notify_one();
@@ -87,7 +118,7 @@ bool SessionManager::ReturnOnlineLaunch(std::unique_ptr<OnlineLaunch>& launch) {
     std::lock_guard<std::mutex> lock(mutex_);
     if(!launch||launch.get()!=launch_.outstanding||launch_.retired)return false;
     launch_.retired=std::move(launch);launch_.outstanding=nullptr;
-    ClearScoreLocked();
+    if(!launch_.retired->IsSpectator())ClearScoreLocked();
     if(launch_.view.phase==LaunchPhase::Taken)ResetLaunchLocked(LaunchPhase::Idle);
     wake_.notify_one();
     return true;
@@ -128,6 +159,43 @@ void SessionManager::ReleaseLaunchResourcesLocked(std::unique_lock<std::mutex>& 
 // logout, save and cleanup retain priority between prepare and issue.
 bool SessionManager::ServiceLaunchLocked(std::unique_lock<std::mutex>& lock,const Session& session) {
     if (Clock::now()>=RefreshAt(session)) return false;
+    if(launch_.view.phase==LaunchPhase::QueuedPrepare&&launch_.spectatorSelection){
+        const auto selection=*launch_.spectatorSelection;
+        const auto owner=launch_.view.playerId;
+        launch_.view.phase=LaunchPhase::Preparing;++launch_.view.revision;
+        lock.unlock();
+        online::SpectatorPrepareResult result;
+        std::unique_ptr<OnlineLaunch> candidate;
+        try{
+            result=backend_->PreparePublicReplay(session,selection,launch_.cancel);
+            if(result.status==online::FetchStatus::Success){
+                const auto* p=result.prepared.get();
+                if(!p||!p->map||p->detail.attemptId!=selection.attemptId||p->detail.playerId!=selection.playerId||
+                    (!selection.revisionId.empty()&&p->detail.revisionId!=selection.revisionId)||
+                    p->map->Identity().revisionId!=p->detail.revisionId||p->trace.events.empty())
+                    result.status=online::FetchStatus::InvalidDescriptor;
+                else candidate.reset(new OnlineLaunch(std::move(result.prepared),owner));
+            }
+        }catch(...){result.status=online::FetchStatus::LocalFailure;}
+        lock.lock();
+        if(shutdown_||!desired_||launch_.view.phase!=LaunchPhase::Preparing||
+            launch_.view.playerId!=owner||launch_.cancel.load()){
+            if(!shutdown_&&desired_&&launch_.view.phase==LaunchPhase::Preparing)
+                ResetLaunchLocked(LaunchPhase::Cancelled);
+            lock.unlock();candidate.reset();result.prepared.reset();lock.lock();return true;
+        }
+        launch_.spectatorSelection.reset();
+        launch_.view.preparationStatus=result.status;
+        if(result.status==online::FetchStatus::Success&&candidate){
+            launch_.view.revisionId=candidate->Map().Identity().revisionId;
+            launch_.view.ratePercent=candidate->Mods().RatePercent();
+            launch_.view.flags=candidate->Mods().flags;
+            launch_.ready=std::move(candidate);launch_.readyUntil=Clock::now()+60s;
+            launch_.view.phase=LaunchPhase::Ready;
+        }else launch_.view.phase=result.status==online::FetchStatus::Cancelled?LaunchPhase::Cancelled:LaunchPhase::Failed;
+        ++launch_.view.revision;
+        lock.unlock();candidate.reset();result.prepared.reset();lock.lock();return true;
+    }
     if (launch_.view.phase==LaunchPhase::QueuedPrepare) {
         const auto id=launch_.view.revisionId, owner=launch_.view.playerId;
         const auto rate=launch_.view.ratePercent;

@@ -183,14 +183,29 @@ struct LaunchView {
     online::FetchStatus preparationStatus=online::FetchStatus::Success;
     online::AttemptStatus attemptStatus=online::AttemptStatus::Success;
     std::uint64_t revision=0;
+    bool spectator=false;
 };
 // One-shot capability. The application owns it after Take, and must return
 // it after stopping all audio/art consumers, before destroying the manager.
 // No credential or arbitrary mutable server request is carried to gameplay.
 class OnlineLaunch final {
 public:
-    const online::PreparedRevision& Map() const noexcept { return *map_; }
-    const online::AttemptReceipt& Attempt() const noexcept { return receipt_; }
+    const online::PreparedRevision& Map() const noexcept { return spectator_?*spectator_->map:*map_; }
+    bool IsSpectator() const noexcept {return bool(spectator_);}
+    const online::AttemptReceipt& Attempt() const { return receipt_.value(); }
+    core::PlayMods Mods() const noexcept {
+        if(receipt_)return receipt_->Mods();
+        core::PlayMods mods;
+        mods.flags=spectator_->detail.modFlags;mods.randomSeed=spectator_->detail.modSeed;
+        mods.SetRatePercent(spectator_->detail.ratePercent);return mods;
+    }
+    const online::PublicScoreDetail* SpectatorDetail() const noexcept {return spectator_?&spectator_->detail:nullptr;}
+    const std::shared_ptr<const online::VerifiedScore>& SpectatorScore() const noexcept {return spectatorScore_;}
+    std::optional<core::ReplayTrace> TakeSpectatorTrace(){
+        if(!spectator_||spectator_->trace.events.empty())return {};
+        auto trace=std::move(spectator_->trace);
+        spectator_->trace.events.clear();return trace;
+    }
     const std::string& PlayerId() const noexcept { return playerId_; }
     ~OnlineLaunch()=default;
     OnlineLaunch(const OnlineLaunch&)=delete;
@@ -199,8 +214,20 @@ private:
     friend class SessionManager;
     OnlineLaunch(std::unique_ptr<online::PreparedRevision> map,online::AttemptReceipt receipt,std::string playerId)
         :map_(std::move(map)),receipt_(std::move(receipt)),playerId_(std::move(playerId)) {}
+    OnlineLaunch(std::unique_ptr<online::PreparedSpectator> spectator,std::string playerId)
+        :spectator_(std::move(spectator)),playerId_(std::move(playerId)) {
+        const auto& d=spectator_->detail;
+        online::VerifiedScore score;
+        score.attemptId=d.attemptId;score.grades=d.grades;score.statistics=spectator_->statistics;
+        score.accuracyPercent=d.accuracyPercent;score.pp=d.pp;score.stars=d.stars;
+        score.difficultyVersion=d.difficultyVersion;score.performanceVersion=d.performanceVersion;
+        score.rankApproved=d.rankApproved;score.modFlags=d.modFlags;score.ratePercent=d.ratePercent;
+        spectatorScore_=std::make_shared<const online::VerifiedScore>(std::move(score));
+    }
     std::unique_ptr<online::PreparedRevision> map_;
-    online::AttemptReceipt receipt_;
+    std::optional<online::AttemptReceipt> receipt_;
+    std::unique_ptr<online::PreparedSpectator> spectator_;
+    std::shared_ptr<const online::VerifiedScore> spectatorScore_;
     std::string playerId_;
     bool completionCaptured_=false;
 };
@@ -314,6 +341,7 @@ public:
     bool BeginCatalogMapFetch(std::string_view revisionId, std::uint64_t catalogRevision);
     bool BeginOnlineLaunch(std::string_view revisionId,std::uint64_t catalogRevision,
                            int ratePercent,core::ModFlags flags);
+    bool BeginPublicReplay(std::string_view attemptId,std::uint64_t sourceRevision,bool fromProfile);
     bool RetryOnlineLaunch(std::uint64_t launchRevision);
     void CancelOnlineLaunch();
     LaunchView LaunchSnapshot() const;
@@ -400,6 +428,7 @@ private:
     struct LaunchState {
         LaunchView view;
         std::optional<online::InstalledTarget> installedTarget;
+        std::optional<online::SpectatorSelection> spectatorSelection;
         std::atomic_bool cancel{false};
         std::unique_ptr<online::PreparedRevision> prepared;
         std::optional<online::AttemptRequest> request;

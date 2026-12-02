@@ -182,7 +182,7 @@ public:
         while(c.blockLeaderboard&&!c.leaderboardRelease.load())std::this_thread::sleep_for(1ms);
         online::LeaderboardPage page;
         page.revisionId=std::string(id);page.performanceVersion=1;
-        page.items.push_back({"attempt","player-a","Alpha",12.0,99.0,10,100,0});
+        page.items.push_back({"10000000-0000-0000-0000-000000000002","20000000-0000-0000-0000-000000000001","Alpha",12.0,99.0,10,100,0});
         return {online::FetchStatus::Success,std::move(page)};
     }
     online::HistoryResult FetchHistory(const Session& current,std::string_view after,
@@ -231,6 +231,19 @@ public:
         Check(online::InstallRevision(c.fixture->store,c.fixture->revision,c.fixture->archive,error,nullptr,&lease),
             error.empty()?"fixture lease":error.c_str());
         return {online::FetchStatus::Success,std::move(lease)};
+    }
+    online::SpectatorPrepareResult PreparePublicReplay(const Session& current,const online::SpectatorSelection& selection,
+        const std::atomic_bool&) override{
+        Check(c.fixture&&current.player.id=="player-a","spectator owner");
+        Check(selection.attemptId=="10000000-0000-0000-0000-000000000002"&&
+            selection.playerId=="20000000-0000-0000-0000-000000000001","spectator selected public score");
+        auto p=std::make_unique<online::PreparedSpectator>();
+        std::string error;
+        Check(online::InstallRevision(c.fixture->store,c.fixture->revision,c.fixture->archive,error,nullptr,&p->map),"spectator fixture lease");
+        p->detail.attemptId=selection.attemptId;p->detail.playerId=selection.playerId;
+        p->detail.revisionId=p->map->Identity().revisionId;p->detail.displayName="Alpha";
+        p->trace.events.push_back({core::ReplayAction::Advance,1.0});
+        return {online::FetchStatus::Success,std::move(p)};
     }
     std::optional<std::string> NewAttemptRequestId() override {
         return "60000000-0000-4000-8000-00000000000"+std::to_string(++c.keys);
@@ -711,6 +724,29 @@ int main() {
             Check(profile.playerId=="player-a"&&profile.targetId==id&&profile.profile&&
                 profile.profile->displayName=="Beta"&&profile.profile->id==id,"owner and target scoped profile");
         }
+    }
+    {
+        LaunchFixture fixture;Control c;c.fixture=&fixture;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(manager.BeginSignIn(),"spectator login");Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginCatalog(),"spectator catalog");
+        Until([&]{return manager.CatalogSnapshot().phase==MapFetchPhase::Succeeded;},"spectator catalog ready");
+        const auto catalog=manager.CatalogSnapshot();
+        Check(manager.BeginLeaderboard(catalog.page->items.front().revisionId,catalog.revision),"spectator board");
+        Until([&]{return manager.LeaderboardSnapshot().phase==MapFetchPhase::Succeeded;},"spectator board ready");
+        const auto board=manager.LeaderboardSnapshot();
+        const auto attemptId=board.page->items.front().attemptId;
+        Check(!manager.BeginPublicReplay(attemptId,board.revision-1,false),"stale spectator selection");
+        Check(manager.BeginPublicReplay(attemptId,board.revision,false),"watch selected public score");
+        Until([&]{return manager.LaunchSnapshot().phase==LaunchPhase::Ready;},"spectator ready");
+        Check(c.issues==0&&c.keys==0,"spectator never issues attempt");
+        auto lease=manager.TakeOnlineLaunch(manager.LaunchSnapshot().revision);
+        Check(lease&&lease->IsSpectator(),"spectator-only lease");
+        auto trace=lease->TakeSpectatorTrace();
+        Check(trace&&!lease->TakeSpectatorTrace()&&!manager.CaptureOnlineReplay(*lease,std::move(*trace),1),
+            "spectator trace transfers once and cannot submit");
+        Check(manager.ReturnOnlineLaunch(lease),"spectator lease retired");
+        Until([&]{return fixture.Empty();},"spectator stage cleaned");
     }
     for(int mode:{0,1,2}){
         Control c;c.rankedCatalog=true;c.blockLeaderboard=mode!=0;

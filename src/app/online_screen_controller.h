@@ -5,7 +5,7 @@
 
 namespace locus::app {
 
-enum class CatalogAction { None, First, Search, SetDetail, Next, CancelPage, Download, RetryDownload, DiscardDownload, CancelMap, Play, RetryLaunch, CancelLaunch, QueueRefresh, QueueRetry, QueueDiscard, HistoryFirst, HistoryNext, HistoryCancel, Leaderboard, LeaderboardCancel, Profile, ProfileCancel, Ranking, RankingCancel };
+enum class CatalogAction { None, First, Search, SetDetail, Next, CancelPage, Download, RetryDownload, DiscardDownload, CancelMap, Play, RetryLaunch, CancelLaunch, QueueRefresh, QueueRetry, QueueDiscard, HistoryFirst, HistoryNext, HistoryCancel, Leaderboard, LeaderboardCancel, Profile, ProfileCancel, Ranking, RankingCancel, WatchPublicReplay };
 struct CatalogCommand {
     CatalogAction action=CatalogAction::None;
     std::string revisionId;
@@ -20,6 +20,7 @@ struct CatalogCommand {
     std::optional<std::uint64_t> leaderboardNextRevision;
     bool profileHistory=false;
     std::optional<std::uint64_t> profileNextRevision;
+    bool replayFromProfile=false;
 };
 
 // View-independent screen commands. The controller does not own threads,

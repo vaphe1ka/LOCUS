@@ -35,6 +35,11 @@ void OnlineScreenController::Apply(account::SessionManager& session,const Catalo
         case CatalogAction::LeaderboardCancel: session.CancelLeaderboard(); break;
         case CatalogAction::Profile: session.BeginProfile(command.revisionId,command.profileHistory,command.profileNextRevision); break;
         case CatalogAction::ProfileCancel: session.CancelProfile(); break;
+        case CatalogAction::WatchPublicReplay:
+            ClearPlaybackError();
+            if(!session.BeginPublicReplay(command.revisionId,command.pageRevision,command.replayFromProfile))
+                playbackError_="REPLAY NOT AVAILABLE / REFRESH SCORE";
+            break;
         case CatalogAction::Ranking: session.BeginRanking(); break;
         case CatalogAction::RankingCancel: session.CancelRanking(); break;
         case CatalogAction::Download:

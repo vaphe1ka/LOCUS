@@ -19,6 +19,7 @@ void SessionManager::ClearReplaySessionLocked() {
 
 bool SessionManager::CaptureOnlineReplay(OnlineLaunch& launch,core::ReplayTrace&& trace,std::size_t expectedKeys) {
     std::lock_guard<std::mutex> lock(mutex_);
+    if(launch.IsSpectator())return false;
     const auto& a=launch.Attempt();
     const double offset=launch.Map().Chart().offsetSeconds;
     if(shutdown_||!replay_.supported||launch_.outstanding!=&launch||launch.completionCaptured_||replay_.saveJob||

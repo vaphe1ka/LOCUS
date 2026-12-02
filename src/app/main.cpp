@@ -889,6 +889,7 @@ int main(int argc, char** argv) try {
         if(onlineRun && state.screen!=Screen::Play && state.screen!=Screen::Results) {
             // Stop consumers before transferring the lease for worker cleanup.
             gameSession.Stop(true);
+            gameSession.ClearReplay();
             localSong.Shutdown();
             loadedAudioPath.clear();
             playedChartPath.clear();playedBackgroundPath.clear();displayedResultBackgroundPath.clear();
@@ -907,7 +908,7 @@ int main(int argc, char** argv) try {
                 [playback,supportsPitch,daycore=libraryUi.mods.daycore,nightcore=libraryUi.mods.nightcore]
                 (const auto& candidate,const std::atomic_bool& stop) {
                     using Prepared=locus::app::OnlineAttemptSession::PreparedActivation;
-                    auto mods=candidate.Attempt().Mods();
+                    auto mods=candidate.Mods();
                     mods.daycore=daycore;
                     mods.nightcore=nightcore;
                     const int rate=mods.RatePercent();
@@ -930,6 +931,7 @@ int main(int argc, char** argv) try {
             if (activation==locus::app::OnlineActivation::Activated) {
                 onlineLibraryDirty=true;
                 replaySource.reset();
+                if(auto trace=onlineRun.TakeSpectatorTrace())gameSession.SetReplay(std::move(*trace));
                 loadedNewChart=true;
                 onlineScreen.ClearPlaybackError();
                 state.screen=Screen::Play;
@@ -1047,7 +1049,7 @@ int main(int argc, char** argv) try {
             if (previousScreen==Screen::Skin) previewHitSounds.Clear();
             if (previousScreen==Screen::Play) hitSounds.Stop();
             if (state.screen == Screen::Play) {
-                if (!replaySource) gameSession.ClearReplay();
+                if (!replaySource&&!onlineRun.IsSpectator()) gameSession.ClearReplay();
                 libraryUi.replayNotice.clear();
                 displayedSaveTicket.reset();
                 displayedResult.reset();
@@ -1209,7 +1211,7 @@ int main(int argc, char** argv) try {
                 // It never enters CaptureCompletedRun or becomes a new record.
                 displayedResult=std::move(replaySource);
                 replaySource.reset();
-                historicalResult=true;
+                historicalResult=!onlineRun.IsSpectator();
                 displayedResultBackgroundPath=playedBackgroundPath;
                 gameSession.Stop(customChart);
                 gameSession.ClearReplay();
