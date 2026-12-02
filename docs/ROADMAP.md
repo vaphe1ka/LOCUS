@@ -757,3 +757,11 @@ alerts and real-host measurements remain open.
 Portable core CI passed after the Taiko metrical-group change (`5ae422c`,
 run 46910198213); the prior sustained accent and motif regression assertions
 remain unchanged. Windows acceptance and playtesting remain pending.
+
+W11.4 API logging: JSON console output and one route-template request
+completion event with method, status, elapsed milliseconds, request ID and
+cancellation indicator. Suppress default verbose hosting request path/query
+logs and duplicate endpoint execution logs. The event never includes raw URL,
+query, headers, tokens or bodies; unrelated framework/exception logs still
+need production configuration review. Integration tests assert safe matched
+and unmatched route logging and non-disclosure of test query/token values.
