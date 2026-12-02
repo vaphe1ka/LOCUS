@@ -67,6 +67,9 @@ struct Control {
     std::atomic_int mapCalls{0},mapDiscards{0};
     bool downloadJournal=false;
     std::atomic_bool downloadPending{false};
+    std::atomic_int privacyCalls{0};
+    std::atomic_bool privacyEntered{false},privacyRelease{false};
+    bool blockPrivacy=false,failPrivacy=false;
     std::atomic_int publicationCalls{0};
     std::atomic_bool publicationEntered{false},publicationRelease{false};
     bool blockPublication=false;
@@ -126,6 +129,18 @@ public:
         if (c.failRefresh) return {SignInStatus::ExchangeFailed, {}};
         return {SignInStatus::Success, Session{{c.wrongOwner ? "player-b" : "player-a", "Alpha"},
             {"access.b", "refresh.b", 120}, Clock::now() + 120s}};
+    }
+    PrivacyResult Privacy(const Session& current,PrivacyAction action,int expected,const std::atomic_bool&) override {
+        Check(current.player.id=="player-a","privacy owner");
+        ++c.privacyCalls;c.privacyEntered=true;
+        while(c.blockPrivacy&&!c.privacyRelease.load())std::this_thread::sleep_for(1ms);
+        if(c.failPrivacy&&action!=PrivacyAction::Refresh)return {online::FetchStatus::TransportFailed,{}};
+        PrivacyPage page;
+        if(action==PrivacyAction::Export)page.exportRequest=PrivacyReceipt{
+            "10000000-0000-0000-0000-000000000001",expected+1,PrivacyState::Pending};
+        if(action==PrivacyAction::Deletion)page.deletionRequest=PrivacyReceipt{
+            "20000000-0000-0000-0000-000000000001",expected+1,PrivacyState::Pending};
+        return {online::FetchStatus::Success,page};
     }
     online::OwnerSetResult FetchOwnerSet(const Session&,std::string_view id,const std::atomic_bool&) override {
         c.ownerSetEntered=true;
@@ -368,6 +383,47 @@ void Wait(SessionManager& manager, SessionPhase phase) {
 }
 }
 int main() {
+    {
+        Control c;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(!manager.BeginPrivacy(PrivacyAction::Refresh,"player-a",0),"anonymous privacy");
+        Check(manager.BeginSignIn(),"privacy login");Wait(manager,SessionPhase::SignedIn);
+        auto view=manager.PrivacySnapshot();
+        Check(!manager.BeginPrivacy(PrivacyAction::Deletion,"player-a",view.revision),"confirmation without snapshot");
+        Check(!manager.BeginPrivacy(PrivacyAction::Refresh,"player-b",view.revision),"foreign privacy owner");
+        Check(manager.BeginPrivacy(PrivacyAction::Refresh,"player-a",view.revision),"privacy refresh");
+        Until([&]{return manager.PrivacySnapshot().phase==MapFetchPhase::Succeeded;},"privacy refresh done");
+        auto page=manager.PrivacySnapshot();
+        Check(!manager.BeginPrivacy(PrivacyAction::Export,"player-a",view.revision),"stale privacy view");
+        Check(manager.BeginPrivacy(PrivacyAction::Export,"player-a",page.revision),"export confirmation");
+        Until([&]{return manager.PrivacySnapshot().phase==MapFetchPhase::Succeeded;},"export done");
+        page=manager.PrivacySnapshot();
+        Check(page.page&&page.page->exportRequest&&!page.page->deletionRequest,"export receipt");
+        Check(!manager.BeginPrivacy(PrivacyAction::Export,"player-a",page.revision),"duplicate pending export");
+        manager.SignOut();Wait(manager,SessionPhase::SignedOut);
+        Check(!manager.PrivacySnapshot().page,"logout clears private receipt");
+    }
+    {
+        Control c;c.failPrivacy=true;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(manager.BeginSignIn(),"privacy error login");Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginPrivacy(PrivacyAction::Refresh,"player-a",manager.PrivacySnapshot().revision),"privacy error refresh");
+        Until([&]{return manager.PrivacySnapshot().phase==MapFetchPhase::Succeeded;},"privacy error ready");
+        Check(manager.BeginPrivacy(PrivacyAction::Deletion,"player-a",manager.PrivacySnapshot().revision),"deletion request");
+        Until([&]{return manager.PrivacySnapshot().phase==MapFetchPhase::Failed;},"ambiguous privacy failure");
+        Check(c.privacyCalls==2&&!manager.BeginPrivacy(PrivacyAction::Deletion,"player-a",manager.PrivacySnapshot().revision),
+            "no ambiguous write replay");
+    }
+    {
+        Control c;c.blockPrivacy=true;
+        SessionManager manager(std::make_unique<Backend>(c));
+        Check(manager.BeginSignIn(),"privacy cancel login");Wait(manager,SessionPhase::SignedIn);
+        Check(manager.BeginPrivacy(PrivacyAction::Refresh,"player-a",manager.PrivacySnapshot().revision),"privacy blocked");
+        Until([&]{return c.privacyEntered.load();},"privacy entered");
+        manager.SignOut();
+        c.privacyRelease=true;Wait(manager,SessionPhase::SignedOut);
+        Check(!manager.PrivacySnapshot().page&&manager.PrivacySnapshot().phase==MapFetchPhase::Idle,"late private response discarded");
+    }
     {
         ReplaySaveView save; ReplayQueueView queue; OnlineScoreView score;
         auto present=[&](bool failed=false,bool captureFailed=false) {

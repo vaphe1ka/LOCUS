@@ -297,6 +297,7 @@ void NativeMenuUi::Shutdown() {
 void NativeMenuUi::Activate(Page page) {
     if (visiblePage_ == page) return;
     if(visiblePage_==Page::Online)ReleaseOnlineThumbnail();
+    if(visiblePage_==Page::Home)privacyOpenOwner_.clear();
     editorPointerRouter_.Reset();
     // Never keep keyboard focus in a document that is about to be hidden.
     // Otherwise Enter/Space on the next screen may target stale controls.
@@ -719,9 +720,17 @@ void NativeMenuUi::SyncPrivacy(const HomeMenuUi& home) {
     if(!privacyOpenOwner_.empty()&&privacyOpenOwner_!=home.privacyOwner)privacyOpenOwner_.clear();
     const bool open=!privacyOpenOwner_.empty();
     auto element=[this](const char* id){return homeDocument_->GetElementById(id);};
-    element("home-privacy")->SetProperty("display",!open&&home.privacyEnabled?"inline-block":"none");
-    element("home-main")->SetProperty("display",open?"none":"flex");
-    element("home-privacy-panel")->SetProperty("display",open?"flex":"none");
+    const bool buttonVisible=!open&&home.privacyEnabled;
+    if(lastPrivacyButton_!=buttonVisible){
+        element("home-privacy")->SetProperty("display",buttonVisible?"inline-block":"none");
+        lastPrivacyButton_=buttonVisible;
+    }
+    if(lastPrivacyOpen_!=open){
+        element("home-main")->SetProperty("display",open?"none":"flex");
+        element("home-privacy-panel")->SetProperty("display",open?"flex":"none");
+        lastPrivacyOpen_=open;
+        lastPrivacyRevision_=~std::uint64_t(0);
+    }
     if(!open){lastPrivacyRevision_=~std::uint64_t(0);return;}
     const auto& view=home.privacy;
     if(lastPrivacyRevision_==view.revision&&lastPrivacyEnabled_==home.privacyEnabled)return;
@@ -800,11 +809,12 @@ void NativeMenuUi::UpdateHome(FrameInput& input, const std::string& status,
         focus && focus->GetTagName() == "button" &&
         (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
         focus->Click();
+    const bool privacyBack=input.backPressed;
     if (auto* focused = context_->GetFocusElement();
         focused && focused->GetTagName() == "button")
         SuppressGlobalMenuShortcuts(input);
     if(!privacyOpenOwner_.empty()){
-        const bool back=input.backPressed||pendingHomeAction_==HomeAction::PrivacyBack;
+        const bool back=privacyBack||pendingHomeAction_==HomeAction::PrivacyBack;
         SuppressGlobalMenuShortcuts(input);
         if(back){privacyOpenOwner_.clear();pendingHomeAction_=HomeAction::None;SyncPrivacy(home);}
     }

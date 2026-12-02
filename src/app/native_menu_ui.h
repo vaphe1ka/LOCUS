@@ -145,7 +145,7 @@ private:
     account::HomeView lastAccountView_;
     std::string privacyOpenOwner_;
     std::uint64_t lastPrivacyRevision_=~std::uint64_t(0);
-    bool lastPrivacyEnabled_=false;
+    bool lastPrivacyEnabled_=false,lastPrivacyOpen_=false,lastPrivacyButton_=false;
     void SyncPrivacy(const HomeMenuUi& home);
     int lastWidth_ = -1, lastHeight_ = -1;
     float lastDensity_ = -1.0f;

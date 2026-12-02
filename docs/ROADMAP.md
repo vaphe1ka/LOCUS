@@ -868,3 +868,11 @@ account worker, captured owner/generation and cancellation on logout.
 No network call on the frame thread. Inactive signed-subject API access
 exists, but the current native suspended-account view cannot retain a
 normal session; an independent support/identity path remains required.
+
+W12.1 operator export: read-only repeatable-read metadata snapshot scoped
+to a pending export UUID, explicit SQL projection, 100k-row/64 MiB fail-
+closed budget, owner-only atomic file and digest receipt. No automatic
+delivery/fulfillment or raw/provider/private evidence export. Human
+review and secure completion remain required. Native privacy tests now
+cover stale owner/generation, logout during request and ambiguous writes;
+home panel avoids repeat layout updates and preserves Back navigation.
