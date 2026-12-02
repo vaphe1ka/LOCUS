@@ -656,3 +656,11 @@ Taiko regression diagnosis at 95cf5c3: portable CI measured 0/128 inferred
 metrical chords after shared motif articulation. Keep the 1..32 regression
 assertion. Re-audition shared proposals after orientation, preserve one canonical
 shape per motif and carry actual candidate histories across adjacent repetitions.
+
+W11.2 first slice: all object puts (including CLI and worker assets) share the
+root writer lease. `object inventory` reports logical bytes and filesystem
+capacity; `object reap-pending --apply` validates the complete bounded layout
+and cleans up to 256 stale partial files older than one hour under an exclusive
+lock, without removing committed content. Free-space reserve and preallocation
+reject low disk capacity before streaming. Reference-aware committed-object
+GC and aggregate reservation quotas remain open.
