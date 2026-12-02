@@ -1167,3 +1167,14 @@ TLS edge are exercised together in CI. Browser PKCE, signed production
 email/lifetime policy, invite redemption, refresh revocation, provider
 health and persisted user/key identity after bootstrap removal are
 covered. No external SMTP or public host used; CI result pending.
+
+W12.1/W12.2 offline account retirement: an approved pending deletion
+request may be closed locally under trusted operator credentials after
+provider disable/revocation and stopped services. It atomically revokes
+capabilities, closes unstarted jobs, disables/pseudonymizes the player,
+removes linked identity/invitation rows and refreshes ranking; exact
+retry does not duplicate audit. Normal moderation cannot reactivate
+an unlinked account. Receipt stays pending for external delivery and
+reviewed content/evidence/backup disposition. Not automatic complete
+erasure. CI adds actual invited-account retirement and stale-token
+denial tests. No migration or wire change; CI pending.
