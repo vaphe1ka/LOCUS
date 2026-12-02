@@ -966,3 +966,14 @@ binding now requires successful daemon validation and no orphan worker container
 a failed first selection leaves the binding unset. Regression coverage checks
 that refusal and subsequent clean binding. No schema or public contract change;
 backend CI and real rootless-host acceptance remain pending.
+
+W11.5 / W12.3 separate database runtime profiles: backend CI run
+46957909778 (ab1bca8) passed with initial API/scheduler separation and
+real worker publication. The HTTP login cannot access daemon binding;
+the scheduler cannot access identity, invitation, privacy, capability or
+audit tables. Follow-up limits API audit to append and invitations to
+redemption, rejects column-only migration ledger writes and grant-option
+escalation, and runs public/authenticated/Keycloak HTTP integration using
+the dedicated API login. These follow-up checks await CI. Operators use
+separate trusted credentials. Shared game-table DML and same-UID object
+storage remain outside this partial isolation boundary. Schema stays 37.
