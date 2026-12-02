@@ -1191,3 +1191,12 @@ passed recent CI runs; the new complete candidate has not yet been
 confirmed. Do not equate cancelled or pending CI with a passed release
 gate. Real rootless host, external identities/SMTP, legal/support and
 physical client tests remain acceptance, not claimed evidence.
+
+Backend 46979346967 passed build, broker, edge, alert rules, both
+PostgreSQL backup/restore fixtures, ACL and worker smoke, and reached
+the retirement guard after the production token tests. The guard
+incorrectly filtered pg_stat_activity by backend_type, which can be
+hidden for other roles. Retirement and offline backup now reject all
+other database backend PIDs, without broad monitoring grants.
+A separate-role held-connection regression supplements the live API
+test. Full new backend CI pending.
