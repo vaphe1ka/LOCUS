@@ -317,7 +317,20 @@ endif()
 
 # The same portable layout is used by local installs and Windows CI artifacts.
 install(TARGETS locus RUNTIME DESTINATION ".")
+install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/COMMUNITY_CONTENT_PERMISSION.md"
+    "${PROJECT_SOURCE_DIR}/cmake/portable/THIRD_PARTY_NOTICES.md" DESTINATION ".")
 install(FILES "${picosha2_SOURCE_DIR}/LICENSE" DESTINATION "licenses" RENAME PicoSHA2.txt)
+install(FILES "${nlohmann_json_SOURCE_DIR}/LICENSE.MIT" DESTINATION "licenses" RENAME nlohmann-json-MIT.txt)
+install(FILES "${utf8proc_SOURCE_DIR}/LICENSE.md" DESTINATION "licenses" RENAME utf8proc.txt)
+install(FILES "${raylib_SOURCE_DIR}/LICENSE" DESTINATION "licenses" RENAME raylib.txt)
+install(FILES "${miniz_SOURCE_DIR}/LICENSE" DESTINATION "licenses" RENAME miniz.txt)
+install(FILES "${soundtouch_source_SOURCE_DIR}/COPYING.TXT" DESTINATION "licenses" RENAME SoundTouch.txt)
+if(LOCUS_ENABLE_RMLUI)
+    install(FILES "${rmlui_SOURCE_DIR}/LICENSE.txt" DESTINATION "licenses" RENAME RmlUi.txt)
+    install(FILES "${freetype_SOURCE_DIR}/LICENSE.TXT" DESTINATION "licenses/FreeType")
+    install(FILES "${freetype_SOURCE_DIR}/docs/FTL.TXT" "${freetype_SOURCE_DIR}/docs/GPLv2.TXT"
+        DESTINATION "licenses/FreeType/docs")
+endif()
 install(DIRECTORY "${LOCUS_UI_SOURCE_DIR}/" DESTINATION "assets/ui")
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/examples/" DESTINATION "examples")
 # Release-selected origins are compiled into the executable, not loaded
@@ -334,10 +347,16 @@ if(NOT LOCUS_RELEASE_ISSUER STREQUAL "" OR NOT LOCUS_RELEASE_API STREQUAL "")
     endif()
 endif()
 target_compile_definitions(locus PRIVATE
+    LOCUS_BUILD_VERSION="${PROJECT_VERSION}"
     LOCUS_RELEASE_ISSUER="${LOCUS_RELEASE_ISSUER}"
     LOCUS_RELEASE_API="${LOCUS_RELEASE_API}")
 if(WIN32)
     install(FILES "${PROJECT_SOURCE_DIR}/cmake/portable/Start LOCUS.bat" DESTINATION ".")
+    install(TARGETS locus_soundtouch RUNTIME DESTINATION ".")
+    install(DIRECTORY "${soundtouch_source_SOURCE_DIR}/" DESTINATION "soundtouch-source/upstream"
+        PATTERN ".git" EXCLUDE)
+    install(FILES "${PROJECT_SOURCE_DIR}/cmake/portable/soundtouch/CMakeLists.txt"
+        "${PROJECT_SOURCE_DIR}/cmake/soundtouch_target.cmake" DESTINATION "soundtouch-source")
     # App-local release CRT. Use the toolchain's redistributable DLLs rather
     # than requiring Visual Studio or a system-wide installation.
     if(MSVC)

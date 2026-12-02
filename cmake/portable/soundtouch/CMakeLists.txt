@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.25)
+project(LOCUS_SoundTouch VERSION 2.3.3 LANGUAGES CXX)
+if(NOT WIN32)
+    message(FATAL_ERROR "This source kit rebuilds the Windows library from the portable package")
+endif()
+set(LOCUS_SOUNDTOUCH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/upstream")
+include("${CMAKE_CURRENT_SOURCE_DIR}/soundtouch_target.cmake")
+install(TARGETS locus_soundtouch RUNTIME DESTINATION ".")

@@ -112,6 +112,11 @@ bool HasArgument(int argc, char** argv, const char* argument) {
 } // namespace
 
 int main(int argc, char** argv) try {
+    if(HasArgument(argc,argv,"--version")){
+        std::cout << "{\"version\":\"" LOCUS_BUILD_VERSION "\",\"issuer\":\"" LOCUS_RELEASE_ISSUER
+            "\",\"apiOrigin\":\"" LOCUS_RELEASE_API "\"}\n";
+        return 0;
+    }
     if (HasArgument(argc, argv, "--loop-check")) {
         if (!locus::app::CheckLoopState()) {
             std::cerr << "LOOP_STATE_FAIL\n";
@@ -154,7 +159,7 @@ int main(int argc, char** argv) try {
     const bool debugScreens = HasArgument(argc, argv, "--debug-screens");
     if (argc != 1 && !smokeWindow && !debugScreens) {
         std::cerr << "Usage: locus.exe [--loop-check | --screen-check | "
-                     "--session-check | --asset-check | --window-smoke | --debug-screens]\n";
+                     "--session-check | --asset-check | --window-smoke | --debug-screens | --version]\n";
         return 2;
     }
 

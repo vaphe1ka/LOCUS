@@ -99,16 +99,5 @@ FetchContent_GetProperties(soundtouch_source)
 if(NOT soundtouch_source_POPULATED)
     FetchContent_Populate(soundtouch_source)
 endif()
-set(LOCUS_SOUNDTOUCH_SOURCES
-    AAFilter.cpp BPMDetect.cpp cpu_detect_x86.cpp FIFOSampleBuffer.cpp
-    FIRFilter.cpp InterpolateCubic.cpp InterpolateLinear.cpp
-    InterpolateShannon.cpp mmx_optimized.cpp PeakFinder.cpp
-    RateTransposer.cpp SoundTouch.cpp sse_optimized.cpp TDStretch.cpp
-)
-list(TRANSFORM LOCUS_SOUNDTOUCH_SOURCES PREPEND
-    "${soundtouch_source_SOURCE_DIR}/source/SoundTouch/")
-add_library(locus_soundtouch STATIC ${LOCUS_SOUNDTOUCH_SOURCES})
-target_include_directories(locus_soundtouch PUBLIC "${soundtouch_source_SOURCE_DIR}/include")
-target_include_directories(locus_soundtouch PRIVATE
-    "${soundtouch_source_SOURCE_DIR}/include/soundtouch")
-target_compile_definitions(locus_soundtouch PRIVATE SOUNDTOUCH_FLOAT_SAMPLES=1)
+set(LOCUS_SOUNDTOUCH_ROOT "${soundtouch_source_SOURCE_DIR}")
+include("${CMAKE_CURRENT_LIST_DIR}/soundtouch_target.cmake")

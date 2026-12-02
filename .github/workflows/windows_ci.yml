@@ -10,6 +10,8 @@ on:
       - "benchmarks/**"
       - "assets/**"
       - "examples/**"
+      - "LICENSE"
+      - "COMMUNITY_CONTENT_PERMISSION.md"
       - "build_and_run.bat"
       - ".github/workflows/windows_ci.yml"
   pull_request:
@@ -21,9 +23,20 @@ on:
       - "benchmarks/**"
       - "assets/**"
       - "examples/**"
+      - "LICENSE"
+      - "COMMUNITY_CONTENT_PERMISSION.md"
       - "build_and_run.bat"
       - ".github/workflows/windows_ci.yml"
   workflow_dispatch:
+    inputs:
+      release_issuer:
+        description: "Optional trusted HTTPS Keycloak realm; both origins or neither"
+        required: false
+        default: ""
+      release_api:
+        description: "Optional trusted HTTPS API origin"
+        required: false
+        default: ""
 
 # No private packages, signing certificates, or personal access tokens.
 # Keep only the newest push/PR run for this workflow and ref.
@@ -51,8 +64,11 @@ jobs:
           persist-credentials: false
 
       - name: Configure pinned dependencies and test targets
+        env:
+          LOCUS_CI_RELEASE_ISSUER: ${{ inputs.release_issuer }}
+          LOCUS_CI_RELEASE_API: ${{ inputs.release_api }}
         run: |
-          cmake -S . -B build/windows -G "Visual Studio 17 2022" -A x64 -DLOCUS_BUILD_TESTS=ON -DLOCUS_BUILD_BENCHMARKS=ON
+          cmake -S . -B build/windows -G "Visual Studio 17 2022" -A x64 -DLOCUS_BUILD_TESTS=ON -DLOCUS_BUILD_BENCHMARKS=ON "-DLOCUS_RELEASE_ISSUER=$env:LOCUS_CI_RELEASE_ISSUER" "-DLOCUS_RELEASE_API=$env:LOCUS_CI_RELEASE_API"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build application and tests (Release)
@@ -181,6 +197,9 @@ jobs:
 
       # A portable install is tested from RUNNER_TEMP, outside the checkout.
       - name: Test standalone portable package outside the repository
+        env:
+          LOCUS_CI_RELEASE_ISSUER: ${{ inputs.release_issuer }}
+          LOCUS_CI_RELEASE_API: ${{ inputs.release_api }}
         run: |
           $package = Join-Path (Get-Location) "build/windows/portable"
           if (Test-Path -LiteralPath $package) { Remove-Item -LiteralPath $package -Recurse -Force }
@@ -230,6 +249,47 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or -not ($assetResult -match "ASSET_CHECK_PASS")) {
             throw "Unicode executable-relative asset check failed: $assetResult"
           }
+          foreach ($relative in @("LICENSE", "COMMUNITY_CONTENT_PERMISSION.md", "THIRD_PARTY_NOTICES.md",
+              "licenses/nlohmann-json-MIT.txt", "licenses/utf8proc.txt", "licenses/PicoSHA2.txt",
+              "licenses/raylib.txt", "licenses/miniz.txt", "licenses/RmlUi.txt",
+              "licenses/FreeType/docs/FTL.TXT", "licenses/SoundTouch.txt", "locus_soundtouch.dll",
+              "soundtouch-source/upstream/COPYING.TXT", "soundtouch-source/soundtouch_target.cmake")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $unpacked $relative) -PathType Leaf)) {
+              throw "Missing distribution notice or source: $relative"
+            }
+          }
+          $versionJson = & (Join-Path $unpacked "locus.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "Portable version query failed" }
+          $version = $versionJson | ConvertFrom-Json
+          if ($version.version -notmatch '^\d+\.\d+\.\d+$' -or
+              [string]$version.issuer -ne [string]$env:LOCUS_CI_RELEASE_ISSUER -or
+              [string]$version.apiOrigin -ne [string]$env:LOCUS_CI_RELEASE_API) {
+            throw "Unexpected portable build identity"
+          }
+          $rebuilt = Join-Path $env:RUNNER_TEMP "LOCUS-soundtouch-rebuild"
+          cmake -S (Join-Path $unpacked "soundtouch-source") -B $rebuilt -G "Visual Studio 17 2022" -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build $rebuilt --config Release --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath (Join-Path $rebuilt "Release/locus_soundtouch.dll") -Destination (Join-Path $unpacked "locus_soundtouch.dll") -Force
+          $replaced = & (Join-Path $unpacked "locus.exe") --screen-check
+          if ($LASTEXITCODE -ne 0 -or -not ($replaced -match "SCREEN_STATE_PASS")) {
+            throw "Rebuilt SoundTouch DLL cannot load"
+          }
+          $commit = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $commit -ne $env:GITHUB_SHA) { throw "Unexpected build checkout" }
+          $manifest = [ordered]@{
+            formatVersion = 1
+            version = $version.version
+            commit = $commit
+            platform = "windows-x64"
+            issuer = [string]$version.issuer
+            apiOrigin = [string]$version.apiOrigin
+            file = "LOCUS-windows-x64.zip"
+            bytes = (Get-Item -LiteralPath $zip).Length
+            sha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          }
+          $manifest | ConvertTo-Json | Set-Content -Encoding utf8 build/windows/dist/LOCUS-windows-x64.manifest.json
           Write-Output "PORTABLE_UI_PACKAGE_PASS"
 
       - name: Verify Windows font fallback prerequisites
@@ -285,7 +345,9 @@ jobs:
         with:
           name: locus-windows-x64
           if-no-files-found: error
-          path: build/windows/dist/LOCUS-windows-x64.zip
+          path: |
+            build/windows/dist/LOCUS-windows-x64.zip
+            build/windows/dist/LOCUS-windows-x64.manifest.json
 
       - name: Upload CI diagnostics
         if: always()

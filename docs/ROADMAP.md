@@ -909,3 +909,12 @@ No credentials, redirect following or insecure certificate option.
 Deterministic contract regression in server CI. Host/domain selection,
 real edge/network/runtime separation and independent external
 two-account acceptance remain open; the dev stand stays private.
+
+W12.4 candidate packaging: explicit version/origins query, manual Windows
+CI origin selection, package manifest binds exact ZIP digest/size to
+checkout and version. Include LOCUS license/creator notice and direct
+dependency license files. Windows SoundTouch is a separate DLL with pinned
+upstream source and exact shared build recipe in the ZIP; CI rebuilds and
+replaces that DLL in the unpacked test copy. No public release, signing or
+claim of legal compliance; review transitive dependencies and real-machine
+acceptance, and verify candidate before tagging.
