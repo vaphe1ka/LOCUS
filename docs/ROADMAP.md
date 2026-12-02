@@ -958,3 +958,11 @@ Historical claimed jobs bind rootful. Explicit offline rebind checks
 expected old mode, clean new daemon/workspace and no running claims;
 old-daemon shutdown is a trusted operator attestation. CI tests refusal
 of mismatched profile and rebind with an interrupted claim.
+
+W11.1 / W11.5 scheduler follow-up: the SIGTERM integration fixture now
+fences publication table writes rather than the shared ingress/ranking advisory
+lock, which had blocked the supervisor before its first claim. Initial daemon
+binding now requires successful daemon validation and no orphan worker containers;
+a failed first selection leaves the binding unset. Regression coverage checks
+that refusal and subsequent clean binding. No schema or public contract change;
+backend CI and real rootless-host acceptance remain pending.
