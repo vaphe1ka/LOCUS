@@ -564,3 +564,11 @@ assets and rejects changed grades/combo; incomplete generations cannot activate.
 Atomic pointer + canonical ranking rebuild, rollback to original or sealed
 generation, and live moderation retained across switches. A new formula/worker
 version, mixed-version deployment and real-player calibration remain open.
+
+W10.1 schema 26: independent administrator/moderator/ranking-reviewer
+capabilities, operator bootstrap with explicit reason, authenticated capability
+management and ranking decisions, paginated private audit. Role and identity
+are checked again in the mutation transaction; positive self-review denied.
+Existing operator ranking CLI also writes the same audit. HTTP integration tests
+cover forged claims, stale states, self-review and live grant/revoke. Native
+moderation surface and remaining privileged actions are not yet complete.
