@@ -73,7 +73,7 @@ public:
     virtual online::ProfileResult FetchProfile(const Session&,std::string_view,const std::atomic_bool&){
         return {online::FetchStatus::Unavailable,{}};
     }
-    virtual online::LeaderboardResult FetchLeaderboard(const Session&,std::string_view,const std::atomic_bool&){
+    virtual online::LeaderboardResult FetchLeaderboard(const Session&,std::string_view,const online::LeaderboardQuery&,const std::atomic_bool&){
         return {online::FetchStatus::Unavailable,{}};
     }
     virtual online::HistoryResult FetchHistory(const Session&,std::string_view,const std::atomic_bool&) {
@@ -159,6 +159,7 @@ struct LeaderboardView {
     online::FetchStatus status=online::FetchStatus::Success;
     std::shared_ptr<const online::LeaderboardPage> page;
     std::uint64_t revision=0;
+    online::LeaderboardQuery query;
 };
 struct HistoryView {
     MapFetchPhase phase=MapFetchPhase::Idle;
@@ -298,7 +299,8 @@ public:
     bool BeginProfile(std::string_view playerId);
     void CancelProfile();
     PublicProfileView ProfileSnapshot() const;
-    bool BeginLeaderboard(std::string_view revisionId,std::uint64_t catalogRevision);
+    bool BeginLeaderboard(std::string_view revisionId,std::uint64_t catalogRevision,
+        online::LeaderboardQuery query={},std::optional<std::uint64_t> nextRevision={});
     void CancelLeaderboard();
     LeaderboardView LeaderboardSnapshot() const;
     bool BeginHistory(bool nextPage=false);

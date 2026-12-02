@@ -39,20 +39,28 @@ struct LeaderboardEntry {
     core::ModFlags modFlags=0;
     bool rankApproved=false;
 };
+struct LeaderboardQuery {
+    std::string after,playerId;
+    std::optional<int> ratePercent;
+    std::optional<core::ModFlags> modFlags;
+};
 struct LeaderboardPage {
     std::string revisionId;
     int performanceVersion=0;
     std::vector<LeaderboardEntry> items;
     bool ranked=false;
     int policyVersion=1;
+    std::uint64_t firstRank=0;
+    std::optional<std::uint64_t> ownRank;
+    std::string next;
 };
 struct LeaderboardResult {
     FetchStatus status=FetchStatus::TransportFailed;
     std::optional<LeaderboardPage> page;
 };
-std::optional<std::string> LeaderboardPath(std::string_view revision);
-std::optional<LeaderboardPage> ParseLeaderboard(const net::HttpResult&,std::string_view revision);
-LeaderboardResult ReadLeaderboard(const net::HttpResult&,std::string_view revision);
+std::optional<std::string> LeaderboardPath(std::string_view revision,const LeaderboardQuery& query={});
+std::optional<LeaderboardPage> ParseLeaderboard(const net::HttpResult&,std::string_view revision,const LeaderboardQuery& query={});
+LeaderboardResult ReadLeaderboard(const net::HttpResult&,std::string_view revision,const LeaderboardQuery& query={});
 inline constexpr std::size_t ProfileResponseLimit=128*1024;
 inline constexpr std::size_t ProfileTopLimit=10;
 struct ProfileScore {

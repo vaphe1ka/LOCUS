@@ -292,15 +292,27 @@ void SessionManager::CancelProfile(){
 PublicProfileView SessionManager::ProfileSnapshot() const{
     std::lock_guard<std::mutex> lock(mutex_);return content_.profile;
 }
-bool SessionManager::BeginLeaderboard(std::string_view id,std::uint64_t catalogRevision){
+bool SessionManager::BeginLeaderboard(std::string_view id,std::uint64_t catalogRevision,
+    online::LeaderboardQuery query,std::optional<std::uint64_t> nextRevision){
     std::lock_guard<std::mutex> lock(mutex_);
     if(!CanBeginUserOperationLocked()||
         content_.catalog.revision!=catalogRevision||!content_.catalog.page||content_.catalog.playerId!=view_.player->id||
         !online::LeaderboardPath(id))return false;
     const auto& rows=content_.catalog.page->items;
     if(std::none_of(rows.begin(),rows.end(),[id](const auto& row){return row.revisionId==id;}))return false;
+    const auto& prior=content_.leaderboard;
+    if(nextRevision){
+        if(prior.revision!=*nextRevision||prior.revisionId!=id||prior.playerId!=view_.player->id||
+            !prior.page||prior.page->next.empty())return false;
+        query=prior.query;query.after=prior.page->next;
+    }else if(!query.after.empty())return false;
+    query.playerId.clear();
+    if(!online::LeaderboardPath(id,query))return false;
+    // The rank lookup only exposes a player's public best position, not
+    // private score history. Bind it to the current session identity.
+    if(online::PackagePath(view_.player->id))query.playerId=view_.player->id;
     content_.leaderboardCancel.store(false);
-    content_.leaderboard={MapFetchPhase::Queued,view_.player->id,std::string(id),online::FetchStatus::Success,{},content_.leaderboard.revision+1};
+    content_.leaderboard={MapFetchPhase::Queued,view_.player->id,std::string(id),online::FetchStatus::Success,{},prior.revision+1,std::move(query)};
     wake_.notify_one();return true;
 }
 void SessionManager::CancelLeaderboard(){
@@ -460,12 +472,13 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
     }
     if (content_.leaderboard.phase==MapFetchPhase::Queued){
         const auto id=content_.leaderboard.revisionId,owner=content_.leaderboard.playerId;
+        const auto query=content_.leaderboard.query;
         content_.leaderboard.phase=MapFetchPhase::Running;++content_.leaderboard.revision;
         lock.unlock();
         online::LeaderboardResult result;
         std::shared_ptr<const online::LeaderboardPage> page;
         try{
-            result=backend_->FetchLeaderboard(session,id,content_.leaderboardCancel);
+            result=backend_->FetchLeaderboard(session,id,query,content_.leaderboardCancel);
             if(result.status==online::FetchStatus::Success&&result.page&&result.page->revisionId==id)
                 page=std::make_shared<const online::LeaderboardPage>(std::move(*result.page));
             else if(result.status==online::FetchStatus::Success)result.status=online::FetchStatus::InvalidDescriptor;

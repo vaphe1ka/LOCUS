@@ -88,6 +88,9 @@
       <div id="online-leaderboard-status" class="meta"></div>
       <div id="online-leaderboard-scroll"><div id="online-leaderboard-rows"></div></div>
       <div id="online-leaderboard-actions">
+        <button id="online-leaderboard-all" data-action="online-leaderboard-all" class="quiet"><span class="button-label">ALL MODS</span></button>
+        <button id="online-leaderboard-filter" data-action="online-leaderboard-filter" class="quiet"><span class="button-label">MATCH MODS</span></button>
+        <button id="online-leaderboard-next" data-action="online-leaderboard-next" class="quiet"><span class="button-label">NEXT</span></button>
         <button id="online-leaderboard-refresh" data-action="online-leaderboard-refresh" class="quiet"><span class="button-label">REFRESH</span></button>
         <button id="online-leaderboard-cancel" data-action="online-leaderboard-cancel" class="quiet" disabled="disabled"><span class="button-label">CANCEL</span></button>
       </div>

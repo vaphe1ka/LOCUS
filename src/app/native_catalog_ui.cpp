@@ -402,11 +402,14 @@ void NativeCatalogUi::LeaderboardDetails(bool allowed,bool ranked){
     disable("online-show-leaderboard",!allowed||selected_.empty()||leaderboardOpen_);
     disable("online-leaderboard-refresh",!allowed||!leaderboardOpen_);
     disable("online-leaderboard-cancel",!busy);
+    disable("online-leaderboard-next",!allowed||!leaderboardOpen_||!leaderboard_.page||leaderboard_.page->next.empty());
+    disable("online-leaderboard-filter",!allowed||!leaderboardOpen_||core::Assisted(mods_.flags));
+    disable("online-leaderboard-all",!allowed||!leaderboardOpen_);
     auto page=leaderboardOpen_&&leaderboard_.revisionId==selected_?leaderboard_.page:nullptr;
     if(leaderboardRows_!=page){
         leaderboardRows_=std::move(page);
         std::string markup;
-        std::size_t rank=0;
+        std::uint64_t rank=leaderboardRows_&&leaderboardRows_->firstRank?leaderboardRows_->firstRank-1:0;
         if(leaderboardRows_)for(const auto& e:leaderboardRows_->items){
             const auto name="#"+std::to_string(++rank)+"  "+e.displayName+(e.playerId==owner_?" (YOU)":"");
             const auto stats=Stars(e.pp)+(leaderboardRows_->ranked&&e.rankApproved?" PP / ":" MAP POINTS / ")+Stars(e.accuracyPercent)+"% / "+
@@ -429,7 +432,12 @@ void NativeCatalogUi::LeaderboardDetails(bool allowed,bool ranked){
         if(leaderboard_.phase==Phase::Failed||leaderboard_.phase==Phase::Cancelled)status=Status(leaderboard_.status);
         else if(leaderboardRows_)status=(leaderboardRows_->ranked?std::string("RANKED / "):std::string("UNRANKED / NO GLOBAL PP / "))+
             (leaderboardRows_->items.empty()?"No public scores yet":
-            "Top "+std::to_string(leaderboardRows_->items.size())+" / best score per player");
+            "#"+std::to_string(leaderboardRows_->firstRank)+"–"+std::to_string(leaderboardRows_->firstRank+leaderboardRows_->items.size()-1)+" / best per player");
+        if(leaderboardRows_){
+            if(leaderboardRows_->ownRank)status+=" / YOU #"+std::to_string(*leaderboardRows_->ownRank);
+            if(leaderboard_.query.ratePercent&&leaderboard_.query.modFlags)
+                status+=" / "+core::FormatMods(*leaderboard_.query.ratePercent,*leaderboard_.query.modFlags);
+        }
     }else if(!ranked)status="UNRANKED / NO GLOBAL PP / Refresh to load";
     UpdateRmlText(document_->GetElementById("online-leaderboard-status"),status);
 }
@@ -677,12 +685,19 @@ void NativeCatalogUi::Click(Rml::Element* target) {
         }
         return;
     }
-    if(action=="online-show-leaderboard"||action=="online-leaderboard-refresh"){
+    if(action=="online-show-leaderboard"||action=="online-leaderboard-refresh"||
+        action=="online-leaderboard-next"||action=="online-leaderboard-filter"||action=="online-leaderboard-all"){
         if(selected_.empty()||!page_)return;
         leaderboardOpen_=true;queueOpen_=historyOpen_=profileOpen_=profileFromBoard_=rankingOpen_=profileFromRanking_=false;Details();
         const auto row=std::find_if(page_->items.begin(),page_->items.end(),[&](const auto& e){return e.revisionId==selected_;});
         if(row!=page_->items.end()){
             pending_.action=CatalogAction::Leaderboard;pending_.revisionId=selected_;pending_.pageRevision=catalog_.revision;
+            if(action=="online-leaderboard-next")pending_.leaderboardNextRevision=leaderboard_.revision;
+            else if(action=="online-leaderboard-refresh"&&leaderboard_.revisionId==selected_){
+                pending_.leaderboardQuery=leaderboard_.query;pending_.leaderboardQuery.after.clear();
+            }else if(action=="online-leaderboard-filter"){
+                pending_.leaderboardQuery.ratePercent=mods_.RatePercent();pending_.leaderboardQuery.modFlags=mods_.flags;
+            }
         }
         return;
     }

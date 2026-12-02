@@ -147,15 +147,15 @@ public:
         return online::ReadPublicProfile(api_->Get(*path,{},online::ProfileResponseLimit,cancel),id);
     }
     online::LeaderboardResult FetchLeaderboard(const Session&,std::string_view id,
-        const std::atomic_bool& cancel) override {
+        const online::LeaderboardQuery& query,const std::atomic_bool& cancel) override {
         if(cancel.load())return {online::FetchStatus::Cancelled,{}};
         if(!leased_)return {online::FetchStatus::Unauthorized,{}};
-        auto path=online::LeaderboardPath(id);
+        auto path=online::LeaderboardPath(id,query);
         if(!path)return {online::FetchStatus::InvalidDescriptor,{}};
         if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
         if(!api_)return {online::FetchStatus::TransportFailed,{}};
         // Public endpoint: never send the account bearer unnecessarily.
-        return online::ReadLeaderboard(api_->Get(*path,{},online::LeaderboardResponseLimit,cancel),id);
+        return online::ReadLeaderboard(api_->Get(*path,{},online::LeaderboardResponseLimit,cancel),id,query);
     }
     online::HistoryResult FetchHistory(const Session& current,std::string_view after,
         const std::atomic_bool& cancel) override {

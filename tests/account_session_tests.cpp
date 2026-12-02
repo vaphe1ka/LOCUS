@@ -175,7 +175,7 @@ public:
         p.displayName="Beta";p.createdAt="2026-01-01T00:00:00Z";p.performanceVersion=1;
         return {online::FetchStatus::Success,std::move(p)};
     }
-    online::LeaderboardResult FetchLeaderboard(const Session& current,std::string_view id,const std::atomic_bool&) override {
+    online::LeaderboardResult FetchLeaderboard(const Session& current,std::string_view id,const online::LeaderboardQuery&,const std::atomic_bool&) override {
         Check(current.player.id=="player-a","leaderboard owner");
         ++c.leaderboardCalls;c.leaderboardEntered=true;
         while(c.blockLeaderboard&&!c.leaderboardRelease.load())std::this_thread::sleep_for(1ms);

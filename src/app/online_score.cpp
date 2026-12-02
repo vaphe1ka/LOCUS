@@ -131,28 +131,46 @@ HistoryResult ReadHistory(const net::HttpResult& response,std::string_view after
     default:return {FetchStatus::TransportFailed,{}};
     }
 }
-std::optional<std::string> LeaderboardPath(std::string_view revision){
-    if(!PackagePath(revision))return {};
-    return "/api/v1/revisions/"+std::string(revision)+"/leaderboard?limit="+std::to_string(LeaderboardLimit);
+std::optional<std::string> LeaderboardPath(std::string_view revision,const LeaderboardQuery& query){
+    if(!PackagePath(revision)||(!query.after.empty()&&!AttemptPath(query.after))||
+        (!query.playerId.empty()&&!PackagePath(query.playerId))||
+        (query.ratePercent&&!core::ValidModRate(*query.ratePercent))||
+        (query.modFlags&&(!core::ValidModFlags(*query.modFlags)||core::Assisted(*query.modFlags))))return {};
+    auto path="/api/v1/revisions/"+std::string(revision)+"/leaderboard?limit="+std::to_string(LeaderboardLimit);
+    if(!query.after.empty())path+="&after="+query.after;
+    if(!query.playerId.empty())path+="&playerId="+query.playerId;
+    if(query.ratePercent)path+="&ratePercent="+std::to_string(*query.ratePercent);
+    if(query.modFlags)path+="&modFlags="+std::to_string(*query.modFlags);
+    return path;
 }
-std::optional<LeaderboardPage> ParseLeaderboard(const net::HttpResult& response,std::string_view revision){
-    if(!LeaderboardPath(revision)||response.error!=net::HttpError::None||response.status!=200||
+std::optional<LeaderboardPage> ParseLeaderboard(const net::HttpResult& response,std::string_view revision,const LeaderboardQuery& query){
+    if(!LeaderboardPath(revision,query)||response.error!=net::HttpError::None||response.status!=200||
         (response.contentType!="application/json"&&response.contentType!="application/json; charset=utf-8")||
         response.body.empty()||response.body.size()>LeaderboardResponseLimit)return {};
     std::string error;
     if(!core::detail::ValidateJsonStructure(response.body,error))return {};
     const auto j=Json::parse(response.body,nullptr,false);
-    if(!j.is_object()||j.size()!=5)return {};
+    if(!j.is_object()||j.size()!=8)return {};
     LeaderboardPage page;
     std::set<std::string> players,attempts;
     try{
         page.revisionId=j.at("revisionId").get<std::string>();
         if(!j.at("ranked").is_boolean()||!Int(j,"policyVersion",1,page.policyVersion)||page.policyVersion!=1)return {};
         page.ranked=j.at("ranked").get<bool>();
+        if(!j.at("firstRank").is_number_unsigned())return {};
+        page.firstRank=j.at("firstRank").get<std::uint64_t>();
+        const auto& own=j.at("ownRank");
+        if(!own.is_null()){
+            if(query.playerId.empty()||!own.is_number_unsigned())return {};
+            page.ownRank=own.get<std::uint64_t>();
+            if(!*page.ownRank||*page.ownRank>std::uint64_t(std::numeric_limits<std::int64_t>::max()))return {};
+        }
         if(page.revisionId!=revision||!Int(j,"performanceVersion",core::kPerformanceVersion,page.performanceVersion)||
             page.performanceVersion!=core::kPerformanceVersion)return {};
         const auto& items=j.at("items");
-        if(!items.is_array()||items.size()>LeaderboardLimit)return {};
+        if(!items.is_array()||items.size()>LeaderboardLimit||
+            (items.empty()!=(page.firstRank==0))||(!items.empty()&&query.after.empty()&&page.firstRank!=1)||
+            page.firstRank>std::uint64_t(std::numeric_limits<std::int64_t>::max())-LeaderboardLimit)return {};
         for(const auto& row:items){
             if(!row.is_object()||row.size()!=9||!row.at("rankApproved").is_boolean())return {};
             LeaderboardEntry e;
@@ -171,6 +189,11 @@ std::optional<LeaderboardPage> ParseLeaderboard(const net::HttpResult& response,
                 !Int(row,"modFlags",511,flags)||!core::ValidModFlags(static_cast<core::ModFlags>(flags))||
                 core::Assisted(static_cast<core::ModFlags>(flags)))return {};
             e.modFlags=static_cast<core::ModFlags>(flags);
+            if(e.attemptId==query.after||(query.ratePercent&&e.ratePercent!=*query.ratePercent)||
+                (query.modFlags&&e.modFlags!=*query.modFlags))return {};
+            const auto position=page.firstRank+page.items.size();
+            if(e.playerId==query.playerId&&(!page.ownRank||*page.ownRank!=position))return {};
+            if(page.ownRank&&*page.ownRank==position&&e.playerId!=query.playerId)return {};
             if(!page.items.empty()){
                 const auto& p=page.items.back();
                 if(std::make_tuple(-p.pp,-p.accuracyPercent,p.attemptId)>=
@@ -178,17 +201,22 @@ std::optional<LeaderboardPage> ParseLeaderboard(const net::HttpResult& response,
             }
             page.items.push_back(std::move(e));
         }
+        const auto& next=j.at("next");
+        if(!next.is_null()){
+            page.next=next.get<std::string>();
+            if(page.items.size()!=LeaderboardLimit||page.next!=page.items.back().attemptId)return {};
+        }
         return page;
     }catch(const Json::exception&){return {};}
 }
-LeaderboardResult ReadLeaderboard(const net::HttpResult& response,std::string_view revision){
+LeaderboardResult ReadLeaderboard(const net::HttpResult& response,std::string_view revision,const LeaderboardQuery& query){
     switch(HttpStatus(response)){
     case S::Cancelled:return {FetchStatus::Cancelled,{}};
     case S::Unauthorized:return {FetchStatus::Unauthorized,{}};
     case S::Unavailable:return {FetchStatus::Unavailable,{}};
     case S::RateLimited:return {FetchStatus::RateLimited,{}};
     case S::Waiting:{
-        auto page=ParseLeaderboard(response,revision);
+        auto page=ParseLeaderboard(response,revision,query);
         return {page?FetchStatus::Success:FetchStatus::InvalidDescriptor,std::move(page)};
     }
     default:return {FetchStatus::TransportFailed,{}};

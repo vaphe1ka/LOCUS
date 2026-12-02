@@ -31,7 +31,7 @@ void OnlineScreenController::Apply(account::SessionManager& session,const Catalo
         case CatalogAction::HistoryNext: session.BeginHistory(true); break;
         case CatalogAction::HistoryCancel: session.CancelHistory(); break;
         case CatalogAction::Leaderboard:
-            session.BeginLeaderboard(command.revisionId,command.pageRevision); break;
+            session.BeginLeaderboard(command.revisionId,command.pageRevision,command.leaderboardQuery,command.leaderboardNextRevision); break;
         case CatalogAction::LeaderboardCancel: session.CancelLeaderboard(); break;
         case CatalogAction::Profile: session.BeginProfile(command.revisionId); break;
         case CatalogAction::ProfileCancel: session.CancelProfile(); break;

@@ -516,5 +516,6 @@ are not retrospectively exposed. Trusted private auto-approval publishes eligibl
 verified scores on Unranked maps without granting global PP; operator `ranking
 score UUID publish` grants board-only visibility, `revoke` removes both approvals.
 The map board API returns explicit ranked/policy/row approval fields; native
-ONLINE supports both ranked and unranked maps. Cursor, own rank, mod categories
-and physical acceptance remain open. Update server/client together.
+ONLINE supports both ranked and unranked maps. Bounded pagination, live category-bound best-score cursor, optional public
+player position and exact rate/mod filters are implemented server/client/UI.
+Physical competition acceptance remains open. Update server/client together.

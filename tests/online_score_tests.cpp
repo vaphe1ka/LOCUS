@@ -60,7 +60,7 @@ int main(){
             {"playerId","20000000-0000-0000-0000-000000000001"},{"displayName","Player"},
             {"pp",12.5},{"accuracyPercent",99.0},{"maxCombo",10},{"ratePercent",100},{"modFlags",0}};
         row["rankApproved"]=true;
-        Json page={{"revisionId",revision},{"performanceVersion",core::kPerformanceVersion},{"policyVersion",1},{"ranked",true},{"items",Json::array({row})}};
+        Json page={{"revisionId",revision},{"performanceVersion",core::kPerformanceVersion},{"policyVersion",1},{"ranked",true},{"items",Json::array({row})},{"firstRank",1},{"ownRank",nullptr},{"next",nullptr}};
         Check(LeaderboardPath(revision)&&!LeaderboardPath("../bad"),"leaderboard request path");
         auto parsed=ParseLeaderboard(Response(page),revision);
         Check(parsed&&parsed->ranked&&parsed->items.size()==1&&parsed->items[0].pp==12.5&&parsed->items[0].rankApproved,"leaderboard contract");
@@ -76,7 +76,12 @@ int main(){
         second["attemptId"]="10000000-0000-0000-0000-000000000002";second["pp"]=13;
         bad["items"].push_back(second);Check(!ParseLeaderboard(Response(bad),revision),"invalid order");
         second["pp"]=12;bad["items"][1]=second;Check(ParseLeaderboard(Response(bad),revision).has_value(),"server order");
-        bad=page;bad["items"]=Json::array();Check(ParseLeaderboard(Response(bad),revision).has_value(),"empty ranked board");
+        bad=page;bad["items"]=Json::array();bad["firstRank"]=0;Check(ParseLeaderboard(Response(bad),revision).has_value(),"empty ranked board");
+        LeaderboardQuery query;query.playerId=row["playerId"].get<std::string>();query.ratePercent=100;query.modFlags=0;
+        bad=page;bad["ownRank"]=1;
+        Check(LeaderboardPath(revision,query)&&ParseLeaderboard(Response(bad),revision,query),"own rank and exact mod filter");
+        bad["ownRank"]=2;Check(!ParseLeaderboard(Response(bad),revision,query),"incorrect own rank");
+        bad["ownRank"]=1;query.ratePercent=125;Check(!ParseLeaderboard(Response(bad),revision,query),"wrong mod category");
         Check(ReadLeaderboard({net::HttpError::None,404,{},{ }},revision).status==FetchStatus::Unavailable,"hidden or missing board unavailable");
     }
     {
