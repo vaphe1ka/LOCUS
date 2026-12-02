@@ -669,3 +669,10 @@ The first Taiko re-audition pass (cc2ecb7) still produced 0/128; the regression
 assertion remains unchanged. Shared recurring inferred accents now contribute
 continuous support-weighted musical evidence to the shared candidate objective,
 without adding mandatory chords or a fixed NPS threshold.
+
+W11.2 `object reference-audit`: bounded read-only filesystem/SQL inventory
+covers all historical archives/assets/thumbnails and retained raw jobs/replays.
+Distinguishes missing required objects from optional failed ingress, conflicting
+lengths and unreferenced bytes. Root writer ownership now spans publication
+and trusted enqueue reference commits, not just individual file writes.
+No committed-object deletion policy has been enabled.
