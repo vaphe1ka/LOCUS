@@ -753,3 +753,7 @@ CI publishes p50/p95/p99/max and target misses as a JSON artifact with
 runner CPU/memory and dataset metadata. Timings are local CI diagnostics,
 not the declared release-host sign-off; transfer, verification/queue latency,
 alerts and real-host measurements remain open.
+
+Portable core CI passed after the Taiko metrical-group change (`5ae422c`,
+run 46910198213); the prior sustained accent and motif regression assertions
+remain unchanged. Windows acceptance and playtesting remain pending.
