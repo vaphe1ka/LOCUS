@@ -276,7 +276,7 @@ std::optional<Revision> ReadDownload(const fs::path& path,const fs::path& root,s
     try{
         const auto j=Json::parse(bytes,nullptr,false);
         if(!j.is_object()||j.size()!=4||j.at("version")!=1||
-            j.at("owner")!=owner||j.at("origin")!=root.filename().u8string())return {};
+            j.at("owner").get<std::string>()!=owner||j.at("origin").get<std::string>()!=root.filename().u8string())return {};
         const auto& value=j.at("revision");
         auto r=Decode(value.dump(),value.at("revisionId").get<std::string>());
         readable=r.has_value();
