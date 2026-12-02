@@ -844,3 +844,10 @@ pre-existing/operator content remains 0. Local outbox v2 rejects v1 records
 rather than inventing consent. Protocol and migration tests exercise the
 new declaration boundary. Legal terms, actual rights review, takedown and
 appeals/erasure acceptance are still open; public uploads remain disabled.
+
+Contract hygiene: repaired pre-existing malformed OpenAPI regex lines and
+duplicated suffixes (including repeated components sections); preserved
+every distinct documented path and the complete latest schema definitions.
+Backend CI now rejects duplicate YAML keys, unresolved local references,
+invalid regex, duplicate operation IDs and invalid path parameters. This
+is a structural contract check, not a substitute for HTTP integration.
