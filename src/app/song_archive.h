@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <filesystem>
 #include <cstdint>
 #include <cstddef>
@@ -19,7 +20,7 @@ bool ExportSongSetArchive(
     const std::filesystem::path& setFolder,
     const std::vector<std::filesystem::path>& chartFiles,
     const std::filesystem::path& archiveFile,
-    std::string& error);
+    std::string& error, const std::atomic<bool>* cancelled = nullptr);
 
 // The caller creates an empty, private staging folder outside Songs and
 // owns its cleanup. All content is validated before publication into Songs.

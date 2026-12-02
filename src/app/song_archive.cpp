@@ -87,12 +87,18 @@ std::uint32_t CrcUpdate(std::uint32_t crc, const char* bytes,
     }
     return crc;
 }
-std::uint32_t CrcFile(const fs::path& path) {
+void CheckExportCancellation(const std::atomic<bool>* cancelled) {
+    if (cancelled && cancelled->load(std::memory_order_relaxed))
+        throw std::runtime_error("Export cancelled.");
+}
+
+std::uint32_t CrcFile(const fs::path& path, const std::atomic<bool>* cancelled) {
     std::ifstream input(path, std::ios::binary);
     if (!input) throw std::runtime_error("Cannot read export file.");
     std::array<char, 65536> block{};
     std::uint32_t crc = 0xffffffffu;
     while (input) {
+        CheckExportCancellation(cancelled);
         input.read(block.data(), static_cast<std::streamsize>(block.size()));
         const auto count = input.gcount();
         if (count > 0)
@@ -103,11 +109,12 @@ std::uint32_t CrcFile(const fs::path& path) {
     return ~crc;
 }
 void Transfer(std::istream& input, std::ostream& output, std::uint32_t bytes,
-              std::uint32_t expectedCrc) {
+              std::uint32_t expectedCrc, const std::atomic<bool>* cancelled = nullptr) {
     std::array<char, 65536> block{};
     std::uint32_t crc = 0xffffffffu;
     std::uint32_t remaining = bytes;
     while (remaining) {
+        CheckExportCancellation(cancelled);
         const auto count = static_cast<std::streamsize>(
             std::min<std::uint32_t>(remaining,
                                    static_cast<std::uint32_t>(block.size())));
@@ -138,9 +145,14 @@ std::string FileUtf8Name(const fs::path& path) {
 
 bool ExportSongSetArchive(const fs::path& setFolder,
                            const std::vector<fs::path>& chartFiles,
-                           const fs::path& archiveFile, std::string& error) {
+                           const fs::path& archiveFile, std::string& error,
+                           const std::atomic<bool>* cancelled) {
     namespace fs = std::filesystem;
     std::error_code ec;
+    if (cancelled && cancelled->load(std::memory_order_relaxed)) {
+        error = "Export cancelled.";
+        return false;
+    }
     const fs::path folder = fs::canonical(setFolder, ec);
     if (ec) { error = "Cannot open Song Set for export."; return false; }
     SongSetManifest metadata;
@@ -197,7 +209,7 @@ bool ExportSongSetArchive(const fs::path& setFolder,
             if (pos < 0 || static_cast<std::uint64_t>(pos) > 0xffffffffu)
                 throw std::runtime_error("Archive exceeds ZIP size limit.");
             entry.offset = static_cast<std::uint32_t>(pos);
-            entry.crc = CrcFile(entry.file);
+            entry.crc = CrcFile(entry.file, cancelled);
             Put32(out, kLocal);
             Put16(out, 20); Put16(out, kUtf8); Put16(out, 0);
             Put16(out, 0); Put16(out, 0);
@@ -209,7 +221,7 @@ bool ExportSongSetArchive(const fs::path& setFolder,
                       static_cast<std::streamsize>(entry.name.size()));
             std::ifstream input(entry.file, std::ios::binary);
             if (!input) throw std::runtime_error("Cannot reopen export file.");
-            Transfer(input, out, entry.size, entry.crc);
+            Transfer(input, out, entry.size, entry.crc, cancelled);
         }
         const auto dirOffsetPos = out.tellp();
         if (dirOffsetPos < 0 ||
@@ -243,6 +255,7 @@ bool ExportSongSetArchive(const fs::path& setFolder,
         if (!out) throw std::runtime_error("Cannot finish writing archive.");
         out.close();
         if (!out) throw std::runtime_error("Cannot close archive.");
+        CheckExportCancellation(cancelled);
 #ifdef _WIN32
         if (!MoveFileExW(staged.c_str(), archiveFile.c_str(),
                          MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
