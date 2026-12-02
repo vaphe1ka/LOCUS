@@ -807,3 +807,11 @@ Kestrel connections/headers/HTTP2 streams/default body, no waiting queue.
 Private integration probes hold a partial JSON request and burst across
 spoofed forwarded IPs, then check recovery. Distributed/per-client edge
 controls and production security acceptance remain open.
+
+W11.4 private operational check: queue status exposes exact timing
+coverage and storage reserve; queues check emits aggregate host load/RAM,
+disk headroom and queue/running-age alerts, with nonzero threshold exit.
+Defaults are 300 s queue / 540 s running; unknown historical clocks and
+clock skew remain visible. Tests force low-capacity and aged-job alerts.
+Stand status invokes the probe. Actual external alert routing and
+production-host monitoring acceptance remain open.
