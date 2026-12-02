@@ -15,3 +15,8 @@ Shared SDK pin in both consumers: `438b4162a03ba2afc74cd6102611d1a32be91d37`.
   existing private data root or Compose project identities.
 
 The W7–W12 manual acceptance gate remains open. See `docs/ACCEPTANCE.md`.
+
+The portable round-trip converts an original multi-tempo OSZ, installs the
+pack with the game library, loads the chart for play and editing, and verifies
+a client replay using the Online worker. The full product workflow and
+Windows/WSL migration commands are documented in LOCUS-Online.

@@ -43,7 +43,20 @@ std::string AudioKey(std::string key) {
 
 LibraryImportBatch SongLibrary::ImportOsuTiming(const fs::path& source,const std::atomic<bool>* cancel) {
     LibraryImportBatch batch;
+    const auto reconcile=[&] {
+        std::string notice;
+        const bool current=Refresh(notice);
+        for (auto& result:batch.files) {
+            if (result.installed.empty()) continue;
+            const auto found=std::find_if(Songs().begin(),Songs().end(),[&](const auto& song) {
+                return song.folder==result.installed && song.charts.size()==1;
+            });
+            result.indexed=current && found!=Songs().end();
+            if (!result.indexed) result.error="Draft saved, but library did not index it: "+notice;
+        }
+    };
     const auto failed=[&](std::string error) {
+        if (!batch.files.empty()) reconcile();
         LibraryImportResult result;
         result.source=source;
         result.package=true;
@@ -141,15 +154,9 @@ LibraryImportBatch SongLibrary::ImportOsuTiming(const fs::path& source,const std
         result.source=source;
         result.installed=target;
         result.package=true;
-        result.indexed=true;
         batch.files.push_back(std::move(result));
     }
-    if (!Refresh(error)) {
-        for (auto& result:batch.files) {
-            result.indexed=false;
-            result.error="Draft saved, but library refresh failed: "+error;
-        }
-    }
+    reconcile();
     return batch;
 }
 } // namespace locus::app

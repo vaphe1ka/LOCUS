@@ -370,7 +370,7 @@ tasks and acceptance only when starting each milestone.
   real attempts (streams, jacks, alternating keys, diagonals, stamina).
   Reading remains a separate diagnostic. W9.4 owns competitive sign-off.
 - Play representative packs exported by [LOCUS-Converter](https://github.com/vaphe1ka/LOCUS-Converter) and improve mapping ergonomics
-  from observed problems. Preserve every original hit and its timestamp.
+  from observed problems.
 - Validate dense route rendering, feedback, HUD, waveform and metronome on
   real recordings and displays. Improve tools and visuals from player and
   mapper feedback, not speculative rewrites.

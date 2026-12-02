@@ -2,6 +2,7 @@
 #include "app/song_library.h"
 #include "core/chart_editor.h"
 #include "core/timed_route.h"
+#include "core/score_verification.h"
 #include "song_fixture.h"
 #include <miniz.h>
 #include <filesystem>
@@ -46,12 +47,13 @@ void Drafts(const SongLibrary& library,int count) {
 
 int main(int argc,char** argv) {
     Temp temp;
-    if (argc==2) {
+    if (argc==2 || argc==3) {
         SongLibrary gameLibrary(temp.path/"Songs");
         fs::path installed;
         std::string error;
         Check(gameLibrary.ImportPackage(fs::u8path(argv[1]),installed,error),error);
         Check(gameLibrary.ChartCount()>0,"converted pack did not install any difficulty");
+        if (argc==3) Check(gameLibrary.ChartCount()==1,"replay fixture needs exactly one difficulty");
         for (const auto& set:gameLibrary.Songs()) for (const auto& difficulty:set.charts) {
             locus::core::LoadedChart chart;
             Check(difficulty.CopyPayload(chart,error),error);
@@ -63,6 +65,27 @@ int main(int argc,char** argv) {
             editor.Load(chart);
             Check(editor.SetSongDuration(4.0) && editor.SelectTurnAtTimeMs(chart.route.turns.front().timeMs),
                   "cannot open converted route for editing");
+            if (argc==3) {
+                using namespace locus::core;
+                ReplayTrace trace;
+                trace.judgementVersion=kJudgementRulesVersion;
+                trace.offsetSeconds=chart.offsetSeconds;
+                for (const auto& event:chart.route.turns) {
+                    const unsigned keys=HeadingArrowMask(event.direction);
+                    for (unsigned key=0;key<4;++key)
+                        if (keys & (1u<<key))
+                            trace.events.push_back({static_cast<ReplayAction>(key),event.timeMs/1000.0});
+                }
+                const auto score=EvaluateOnlineReplay(chart.route,chart.offsetSeconds,trace,{4000,100,0,0});
+                Check(score && score->grades.perfect==trace.events.size(),"client scored a non-perfect fixture replay");
+                std::string bytes;
+                Check(EncodeReplay(trace,bytes),"cannot encode fixture replay");
+                std::ofstream out(fs::u8path(argv[2]),std::ios::binary);
+                out.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+                out.close();
+                Check(out.good(),"cannot write fixture replay");
+                std::cout<<score->grades.perfect<<'\n';
+            }
         }
         return 0;
     }
