@@ -594,3 +594,11 @@ W10.2 moderation holds (schema 28): independent hold/release authorization,
 publication/version preconditions, held-set queue and both audit journals;
 release restores owner visibility but not rank. Native hold administration
 and archival remain open.
+
+W10.3 schema 29: durable private reports against visible map revisions, players
+and scores; request UUID idempotency, one unresolved case per reporter/target,
+rolling 24h admission limit, moderator queue, versioned decisions and one
+reporter appeal. Immutable evidence references are captured by the server.
+Reviewer-only verified score evidence and pending score queue expose a replay
+reuse indicator, not a cheating verdict. Case resolution is separate from
+punitive actions. Native reports/evidence UI and richer risk assessment remain open.
