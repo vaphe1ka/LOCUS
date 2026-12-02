@@ -27,6 +27,19 @@ int main() {
     Check(!account::AccountManagementUrl(badConsole),"unsafe realm path");
     badConsole.issuer="http://id.example/realms/locus";
     Check(!account::AccountManagementUrl(badConsole),"insecure account console");
+    using CS=account::ConfigState;
+    auto selection=account::SelectConfig("","",nullptr,nullptr);
+    Check(selection.state==CS::Offline&&!selection.config,"default offline");
+    selection=account::SelectConfig("","",config.issuer.c_str(),config.apiOrigin.c_str());
+    Check(selection.state==CS::Ready&&selection.config&&selection.config->apiOrigin==config.apiOrigin,"developer configuration");
+    Check(account::SelectConfig("","",nullptr,config.apiOrigin.c_str()).state==CS::Invalid,"partial developer configuration");
+    Check(account::SelectConfig("","", "", "").state==CS::Invalid,"explicit empty developer configuration");
+    selection=account::SelectConfig(config.issuer,config.apiOrigin,"https://other.example/realms/test","https://other-api.example");
+    Check(selection.state==CS::Ready&&selection.config&&selection.config->issuer==config.issuer&&
+        selection.config->apiOrigin==config.apiOrigin,"release origins override developer environment");
+    Check(account::SelectConfig(config.issuer,"",config.issuer.c_str(),config.apiOrigin.c_str()).state==CS::Invalid,
+        "partial release configuration cannot fall back");
+    Check(account::SelectConfig("http://id.example/realms/locus",config.apiOrigin,nullptr,nullptr).state==CS::Invalid,"insecure release issuer");
     const auto target = account::DiscoveryTarget(config);
     Check(target && target->origin == "https://id.example" &&
         target->discoveryPath == "/realms/locus/.well-known/openid-configuration", "discovery target");

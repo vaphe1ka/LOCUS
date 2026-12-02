@@ -33,6 +33,16 @@ constexpr std::size_t DiscoveryLimit = 64 * 1024;
 constexpr std::size_t TokenLimit = 64 * 1024;
 constexpr std::size_t PlayerLimit = 16 * 1024;
 
+enum class ConfigState { Offline, Ready, Invalid };
+struct ConfigSelection {
+    ConfigState state=ConfigState::Offline;
+    std::optional<Config> config;
+};
+// Build-selected release origins have precedence and never fall back to
+// environment on invalid configuration. Developer overrides exist only in
+// builds without a selected release pair.
+ConfigSelection SelectConfig(std::string_view releaseIssuer,std::string_view releaseApi,
+    const char* devIssuer,const char* devApi);
 std::optional<Provider> DiscoveryTarget(const Config& config);
 // Keycloak's realm account console, derived only from trusted configuration.
 std::optional<std::string> AccountManagementUrl(const Config& config);

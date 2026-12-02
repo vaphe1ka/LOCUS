@@ -129,6 +129,16 @@ std::optional<Provider> DiscoveryTarget(const Config& config) {
     return Provider{origin, path + "/.well-known/openid-configuration", {}, {}, {}};
 }
 
+ConfigSelection SelectConfig(std::string_view releaseIssuer,std::string_view releaseApi,
+    const char* devIssuer,const char* devApi) {
+    const bool release=!releaseIssuer.empty()||!releaseApi.empty();
+    if(!release&&!devIssuer&&!devApi)return {};
+    Config config{release?std::string(releaseIssuer):std::string(devIssuer?devIssuer:""),
+        release?std::string(releaseApi):std::string(devApi?devApi:""),"locus-desktop"};
+    if(!DiscoveryTarget(config)||!AccountManagementUrl(config))
+        return {ConfigState::Invalid,{}};
+    return {ConfigState::Ready,std::move(config)};
+}
 std::optional<std::string> AccountManagementUrl(const Config& config) {
     const auto target=DiscoveryTarget(config);
     if(!target)return {};

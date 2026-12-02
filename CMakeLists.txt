@@ -320,6 +320,22 @@ install(TARGETS locus RUNTIME DESTINATION ".")
 install(FILES "${picosha2_SOURCE_DIR}/LICENSE" DESTINATION "licenses" RENAME PicoSHA2.txt)
 install(DIRECTORY "${LOCUS_UI_SOURCE_DIR}/" DESTINATION "assets/ui")
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/examples/" DESTINATION "examples")
+# Release-selected origins are compiled into the executable, not loaded
+# from maps, user data or environment. Default builds remain offline.
+set(LOCUS_RELEASE_ISSUER "" CACHE STRING "Trusted HTTPS Keycloak realm for a release build")
+set(LOCUS_RELEASE_API "" CACHE STRING "Trusted HTTPS API origin for a release build")
+if(NOT LOCUS_RELEASE_ISSUER STREQUAL "" OR NOT LOCUS_RELEASE_API STREQUAL "")
+    if(NOT WIN32)
+        message(FATAL_ERROR "Release online origins are supported by the Windows application")
+    endif()
+    if(NOT LOCUS_RELEASE_ISSUER MATCHES "^https://[A-Za-z0-9.-]+(:[1-9][0-9]*)?/realms/[A-Za-z0-9._~-]+$"
+       OR NOT LOCUS_RELEASE_API MATCHES "^https://[A-Za-z0-9.-]+(:[1-9][0-9]*)?$")
+        message(FATAL_ERROR "Select both trusted HTTPS release origins; issuer must be a Keycloak realm")
+    endif()
+endif()
+target_compile_definitions(locus PRIVATE
+    LOCUS_RELEASE_ISSUER="${LOCUS_RELEASE_ISSUER}"
+    LOCUS_RELEASE_API="${LOCUS_RELEASE_API}")
 if(WIN32)
     install(FILES "${PROJECT_SOURCE_DIR}/cmake/portable/Start LOCUS.bat" DESTINATION ".")
     # App-local release CRT. Use the toolchain's redistributable DLLs rather

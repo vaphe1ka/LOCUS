@@ -374,22 +374,21 @@ int main(int argc, char** argv) try {
     bool onlineLibraryDirty=false;
 #ifdef _WIN32
     if (!smokeWindow && !debugScreens) {
-        const auto* issuer = std::getenv("LOCUS_ONLINE_ISSUER");
-        const auto* api = std::getenv("LOCUS_ONLINE_API");
-        if (issuer || api) {
-            locus::app::account::Config config{issuer ? issuer : "", api ? api : "", "locus-desktop"};
-            if (locus::app::account::DiscoveryTarget(config)) {
-                try {
-                    editorPublication.Configure(config.apiOrigin);
-                    const auto originKey=locus::app::online::StoreKeyForOrigin(config.apiOrigin).value_or(std::string{});
-                    onlineAccount = std::make_unique<locus::app::account::SessionManager>(
-                        locus::app::account::CreateWindowsSessionBackend(std::move(config), userData),originKey);
-                    onlineAccount->BeginRestore();
-                } catch (...) {
-                    homeUi.account = {true, locus::app::account::Action::None, "OFFLINE", "ACCOUNT WORKER UNAVAILABLE"};
-                }
-            } else {
-                homeUi.account = {true, locus::app::account::Action::None, "OFFLINE", "INVALID ONLINE CONFIGURATION"};
+        using namespace locus::app::account;
+        auto selected=SelectConfig(LOCUS_RELEASE_ISSUER,LOCUS_RELEASE_API,
+            std::getenv("LOCUS_ONLINE_ISSUER"),std::getenv("LOCUS_ONLINE_API"));
+        if(selected.state==ConfigState::Invalid) {
+            homeUi.account={true,Action::None,"OFFLINE","INVALID ONLINE CONFIGURATION"};
+        }else if(selected.config){
+            try {
+                auto config=std::move(*selected.config);
+                editorPublication.Configure(config.apiOrigin);
+                const auto originKey=locus::app::online::StoreKeyForOrigin(config.apiOrigin).value_or(std::string{});
+                onlineAccount=std::make_unique<SessionManager>(
+                    CreateWindowsSessionBackend(std::move(config),userData),originKey);
+                onlineAccount->BeginRestore();
+            }catch(...){
+                homeUi.account={true,Action::None,"OFFLINE","ACCOUNT WORKER UNAVAILABLE"};
             }
         }
     }

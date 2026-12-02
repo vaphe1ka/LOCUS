@@ -884,3 +884,11 @@ email and provider sessions remain provider-owned. Real-provider refresh
 revocation test added. SMTP/verified email, actual recovery delivery and
 immediate per-session access-token invalidation remain open; the fixture
 realm stays invite-only without password reset enabled.
+
+W12.3 client release trust: Windows CMake accepts explicit
+LOCUS_RELEASE_ISSUER / LOCUS_RELEASE_API as a pair, compiles them into
+the executable and rejects invalid configured origins without a fallback
+to environment. Ordinary developer builds still start offline unless the
+explicit development environment is set. No public defaults, certificate
+bypass, endpoint discovery from maps or embedded credentials. Portable
+tests cover absent/partial/unsafe pairs and release precedence.
