@@ -28,6 +28,9 @@ public:
     virtual online::PrepareResult PrepareMap(const Session&,std::string_view,const std::atomic_bool&) {
         return {online::FetchStatus::Unavailable,{}};
     }
+    virtual online::SpectatorPrepareResult PreparePublicReplay(const Session&,const online::SpectatorSelection&,const std::atomic_bool&) {
+        return {online::FetchStatus::Unavailable,{}};
+    }
     virtual std::optional<std::string> NewAttemptRequestId() { return {}; }
     virtual online::AttemptResult Issue(const Session&,const online::AttemptRequest&,const std::atomic_bool&) {
         return {online::AttemptStatus::Unavailable,{}};

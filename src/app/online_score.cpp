@@ -425,7 +425,7 @@ std::optional<PublicScoreDetail> ParsePublicScore(const net::HttpResult& respons
     }catch(const Json::exception&){return {};}
 }
 bool VerifyPublicReplay(const PublicScoreDetail& d,const Revision& map,const core::LoadedChart& chart,
-    std::string_view bytes,core::ReplayTrace& trace){
+    std::string_view bytes,core::ReplayTrace& trace,core::RunStatistics* statistics){
     if(d.revisionId!=map.revisionId||d.gameplaySha256!=map.gameplaySha256||
         d.audioDurationMs!=map.audioDurationMs||d.difficultyVersion!=map.difficultyVersion||
         d.judgementVersion!=core::kJudgementRulesVersion||d.performanceVersion!=core::kPerformanceVersion||
@@ -448,7 +448,61 @@ bool VerifyPublicReplay(const PublicScoreDetail& d,const Revision& map,const cor
         std::abs(g.AccuracyPercent()-d.accuracyPercent)>1e-9)return false;
     // The server PP is presentation data. Do not compare platform-dependent
     // floating point rating calculations or submit a new score.
+    if(statistics)*statistics=score->statistics;
     trace=std::move(candidate);return true;
+}
+SpectatorPrepareResult PrepareSpectator(RevisionSource& source,const std::filesystem::path& root,
+    const SpectatorSelection& selection,const std::atomic_bool& cancel){
+    using F=FetchStatus;
+    const auto detailPath=PublicScorePath(selection.attemptId);
+    const auto replayPath=PublicReplayPath(selection.attemptId);
+    if(!detailPath||!replayPath||!PackagePath(selection.playerId)||
+        (!selection.revisionId.empty()&&!PackagePath(selection.revisionId)))return {F::InvalidDescriptor,{}};
+    const auto describe=[&](std::optional<PublicScoreDetail>& out){
+        if(cancel.load())return F::Cancelled;
+        const auto response=source.Describe(*detailPath,cancel);
+        switch(HttpStatus(response)){
+        case S::Cancelled:return F::Cancelled;
+        case S::Unauthorized:return F::Unauthorized;
+        case S::Unavailable:return F::Unavailable;
+        case S::RateLimited:return F::RateLimited;
+        case S::Waiting:break;
+        default:return F::TransportFailed;
+        }
+        out=ParsePublicScore(response,selection.attemptId);
+        if(!out||out->playerId!=selection.playerId||
+            (!selection.revisionId.empty()&&out->revisionId!=selection.revisionId))return F::InvalidDescriptor;
+        return F::Success;
+    };
+    std::optional<PublicScoreDetail> detail;
+    auto status=describe(detail);
+    if(status!=F::Success)return {status,{}};
+    auto map=PrepareRevision(source,root,detail->revisionId,cancel);
+    if(map.status!=F::Success||!map.lease)return {map.status==F::Success?F::LocalFailure:map.status,{}};
+    const auto& identity=map.lease->Identity();
+    if(identity.gameplaySha256!=detail->gameplaySha256||identity.audioDurationMs!=detail->audioDurationMs||
+        identity.difficultyVersion!=detail->difficultyVersion)return {F::IntegrityFailed,{}};
+    std::string bytes;
+    status=DownloadReplayBytes(source,root,*replayPath,detail->replay,cancel,bytes);
+    if(status!=F::Success)return {status,{}};
+    auto result=std::make_unique<PreparedSpectator>();
+    if(!VerifyPublicReplay(*detail,identity,map.lease->Chart(),bytes,result->trace,&result->statistics))
+        return {F::IntegrityFailed,{}};
+    // Reauthorize after the potentially expensive package/score verification.
+    std::optional<PublicScoreDetail> confirmed;
+    status=describe(confirmed);
+    if(status!=F::Success)return {status,{}};
+    if(confirmed->revisionId!=detail->revisionId||confirmed->gameplaySha256!=detail->gameplaySha256||
+        confirmed->replay.sha256!=detail->replay.sha256||confirmed->replay.bytes!=detail->replay.bytes||
+        confirmed->ratePercent!=detail->ratePercent||confirmed->modFlags!=detail->modFlags||
+        confirmed->modSeed!=detail->modSeed||confirmed->audioDurationMs!=detail->audioDurationMs||
+        confirmed->keyPresses!=detail->keyPresses||confirmed->grades.perfect!=detail->grades.perfect||
+        confirmed->grades.good!=detail->grades.good||confirmed->grades.bad!=detail->grades.bad||
+        confirmed->grades.miss!=detail->grades.miss||confirmed->maxCombo!=detail->maxCombo)
+        return {F::IntegrityFailed,{}};
+    if(cancel.load())return {F::Cancelled,{}};
+    result->map=std::move(map.lease);result->detail=std::move(*confirmed);
+    return {F::Success,std::move(result)};
 }
 
 std::optional<VerifiedScore> ParseVerifiedScore(const net::HttpResult& response,

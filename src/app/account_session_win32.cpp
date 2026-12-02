@@ -18,6 +18,21 @@ SignInStatus Error(const net::HttpResult& result, SignInStatus fallback) {
     return fallback;
 }
 
+class AuthenticatedRevisionSource final : public online::RevisionSource {
+public:
+    AuthenticatedRevisionSource(net::HttpsTransport& transport,const std::string& bearer):transport_(transport),bearer_(bearer){}
+    net::HttpResult Describe(std::string_view path,const std::atomic_bool& stop) override {
+        return transport_.Get(path,bearer_,online::DescriptorLimit,stop);
+    }
+    net::HttpResult Download(std::string_view path,const net::DownloadIdentity& expected,
+        const std::filesystem::path& target,const std::atomic_bool& stop,const net::TransferProgress& progress) override {
+        return transport_.Download(path,bearer_,expected,target,stop,progress);
+    }
+private:
+    net::HttpsTransport& transport_;
+    const std::string& bearer_;
+};
+
 class WindowsBackend final : public SessionBackend {
 public:
     explicit WindowsBackend(Config config, std::filesystem::path directory)
@@ -204,6 +219,17 @@ public:
                                      const std::atomic_bool& cancel) override {
         return Map(current,id,cancel,true);
     }
+    online::SpectatorPrepareResult PreparePublicReplay(const Session& current,const online::SpectatorSelection& selection,
+        const std::atomic_bool& cancel) override {
+        if(cancel.load())return {online::FetchStatus::Cancelled,{}};
+        if(!leased_)return {online::FetchStatus::Unauthorized,{}};
+        const auto root=online::StoreForOrigin(directory_,config_.apiOrigin);
+        if(!root)return {online::FetchStatus::LocalFailure,{}};
+        if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
+        if(!api_)return {online::FetchStatus::TransportFailed,{}};
+        AuthenticatedRevisionSource source(*api_,current.tokens.access);
+        return online::PrepareSpectator(source,*root,selection,cancel);
+    }
     bool SupportsReplayOutbox() const noexcept override {return !directory_.empty();}
     online::OutboxStatus SaveReplay(std::string_view owner,const online::AttemptReceipt& attempt,
         double offset,const core::ReplayTrace& trace,std::string& error) override {
@@ -311,20 +337,7 @@ private:
         // is independent of discovery/refresh and always uses trusted origin.
         if (!api_) api_=net::HttpsTransport::Open(config_.apiOrigin);
         if (!api_) return {online::FetchStatus::TransportFailed,{}};
-        class Source final : public online::RevisionSource {
-        public:
-            Source(net::HttpsTransport& transport,const std::string& bearer):transport_(transport),bearer_(bearer){}
-            net::HttpResult Describe(std::string_view path,const std::atomic_bool& stop) override {
-                return transport_.Get(path,bearer_,online::DescriptorLimit,stop);
-            }
-            net::HttpResult Download(std::string_view path,const net::DownloadIdentity& expected,
-                const std::filesystem::path& target,const std::atomic_bool& stop,const net::TransferProgress& progress) override {
-                return transport_.Download(path,bearer_,expected,target,stop,progress);
-            }
-        private:
-            net::HttpsTransport& transport_;
-            const std::string& bearer_;
-        } source(*api_,current.tokens.access);
+        AuthenticatedRevisionSource source(*api_,current.tokens.access);
         if(prepare)return online::PrepareRevision(source,*root,id,cancel);
         return {online::FetchRevision(source,*root,id,cancel,progress,current.player.id),{}};
     }

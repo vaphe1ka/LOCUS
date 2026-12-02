@@ -544,3 +544,7 @@ score parser with replay format/size/digest and attempt/revision binding;
 replays re-evaluate the authoritative prepared chart through the shared judge,
 matching grades, combo and accuracy before spectator activation. No attempt
 receipt or submission capability is created. Native download/activation remains open.
+
+Spectator worker now streams to a disposable origin stage, verifies the exact
+map and replay, reauthorizes the detail after verification, and returns a
+credential-free prepared spectator payload without attempt issuance.

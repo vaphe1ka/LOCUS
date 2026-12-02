@@ -6,6 +6,7 @@
 #include "app/song_archive.h"
 #include "core/chart_difficulty.h"
 #include "core/chart_revision.h"
+#include "core/replay.h"
 #include "core/utf8.h"
 #include <array>
 #include "core/strict_json.h"
@@ -606,6 +607,31 @@ PrepareResult PrepareRevision(RevisionSource& source,const fs::path& root,std::s
     result.status=FetchRevisionImpl(source,root,id,cancel,&result.lease,{},{});
     if (result.status!=FetchStatus::Success) result.lease.reset();
     return result;
+}
+FetchStatus DownloadReplayBytes(RevisionSource& source,const fs::path& root,
+    std::string_view path,const net::DownloadIdentity& expected,const std::atomic_bool& cancel,std::string& bytes){
+    if(cancel.load())return FetchStatus::Cancelled;
+    if(!net::ValidRequestPath(path)||!net::ValidDownloadIdentity(expected)||
+        expected.bytes>core::kMaxReplayBytes||expected.bytes<core::kReplayHeaderBytes+core::kReplayEventBytes)
+        return FetchStatus::InvalidDescriptor;
+    std::string error;
+    if(!Store(root,false,error))return FetchStatus::LocalFailure;
+    Stage stage;
+    if(!stage.Open(root/"staging","replay-"))return FetchStatus::LocalFailure;
+    const auto target=stage.path/"score.replay";
+    const auto status=TransportStatus(source.Download(path,expected,target,cancel,{}));
+    if(status!=FetchStatus::Success)return status;
+    if(cancel.load())return FetchStatus::Cancelled;
+    std::error_code ec;
+    if(!Plain(target,fs::file_type::regular)||fs::file_size(target,ec)!=expected.bytes||ec)
+        return FetchStatus::IntegrityFailed;
+    std::ifstream in(target,std::ios::binary);
+    std::string candidate(static_cast<std::size_t>(expected.bytes),'\0');
+    if(!in.read(candidate.data(),static_cast<std::streamsize>(candidate.size()))||
+        in.peek()!=std::char_traits<char>::eof()||in.bad())return FetchStatus::LocalFailure;
+    if(HashContentBytes(candidate)!=expected.sha256)return FetchStatus::IntegrityFailed;
+    if(cancel.load())return FetchStatus::Cancelled;
+    bytes=std::move(candidate);return FetchStatus::Success;
 }
 std::optional<Revision> FindCachedRevision(const fs::path& root,std::string_view id) {
     std::string error;

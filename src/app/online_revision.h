@@ -103,6 +103,13 @@ FetchStatus FetchRevision(RevisionSource& source, const std::filesystem::path& r
                           std::string_view id, const std::atomic_bool& cancel,const MapProgress& progress={},
                           std::string_view owner={});
 
+// Stream a small bounded immutable replay into a private disposable stage.
+// Returns bytes only after exact file size and hash verification. No cache
+// receipt, no Songs write and no attempt authorization.
+FetchStatus DownloadReplayBytes(RevisionSource& source,const std::filesystem::path& root,
+    std::string_view path,const net::DownloadIdentity& expected,
+    const std::atomic_bool& cancel,std::string& bytes);
+
 struct PrepareResult {
     FetchStatus status=FetchStatus::TransportFailed;
     std::unique_ptr<PreparedRevision> lease;

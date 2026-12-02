@@ -132,7 +132,25 @@ std::optional<PublicScoreDetail> ParsePublicScore(const net::HttpResult&,std::st
 // and reproduced score. Never manufacture an AttemptReceipt. On failure
 // the caller's trace is unchanged.
 bool VerifyPublicReplay(const PublicScoreDetail&,const Revision&,const core::LoadedChart&,
-    std::string_view bytes,core::ReplayTrace& trace);
+    std::string_view bytes,core::ReplayTrace& trace,core::RunStatistics* statistics=nullptr);
+
+struct SpectatorSelection {
+    std::string attemptId,playerId,revisionId; // revision optional on a competition board
+};
+struct PreparedSpectator {
+    std::unique_ptr<PreparedRevision> map;
+    PublicScoreDetail detail;
+    core::ReplayTrace trace;
+    core::RunStatistics statistics;
+};
+struct SpectatorPrepareResult {
+    FetchStatus status=FetchStatus::TransportFailed;
+    std::unique_ptr<PreparedSpectator> prepared;
+};
+// One worker operation: authenticate detail, prepare exact archive, stream
+// replay, verify and reauthorize the descriptor. No score issuance.
+SpectatorPrepareResult PrepareSpectator(RevisionSource&,const std::filesystem::path& root,
+    const SpectatorSelection&,const std::atomic_bool& cancel);
 
 struct VerifiedScore {
     std::string attemptId;
