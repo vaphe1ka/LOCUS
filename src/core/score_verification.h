@@ -20,4 +20,18 @@ std::optional<VerifiedReplayScore> EvaluateCompletedReplay(
     const Chart& chart, double authoritativeOffsetSeconds,
     const ReplayTrace& trace);
 
+// Shared online policy, independent of transport, account or rank approval.
+inline constexpr int kOnlineReplayPolicyVersion=1;
+struct OnlineReplaySettings {
+    std::uint64_t audioDurationMs=0;
+    int ratePercent=100;
+    ModFlags modFlags=0;
+    std::uint32_t modSeed=0;
+};
+bool ValidOnlineReplaySettings(const OnlineReplaySettings& settings) noexcept;
+bool OnlineReplayMatchesSettings(const ReplayTrace& trace,const OnlineReplaySettings& settings) noexcept;
+std::optional<VerifiedReplayScore> EvaluateOnlineReplay(
+    const Chart& chart,double authoritativeOffsetSeconds,const ReplayTrace& trace,
+    const OnlineReplaySettings& settings);
+
 } // namespace locus::core

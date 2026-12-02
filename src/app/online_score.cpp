@@ -432,15 +432,9 @@ bool VerifyPublicReplay(const PublicScoreDetail& d,const Revision& map,const cor
         bytes.size()!=d.replay.bytes||bytes.size()>core::kMaxReplayBytes||
         HashContentBytes(bytes)!=d.replay.sha256)return false;
     core::ReplayTrace candidate;
-    if(!core::DecodeReplay(bytes,candidate)||candidate.events.empty()||
-        candidate.judgementVersion!=d.judgementVersion||candidate.ratePercent!=d.ratePercent||
-        candidate.modFlags!=d.modFlags||candidate.modSeed!=d.modSeed||
-        candidate.offsetSeconds!=chart.offsetSeconds)return false;
-    const double duration=d.audioDurationMs/1000.0,margin=d.ratePercent/100.0+1.0;
-    for(const auto& event:candidate.events)
-        if(event.action==core::ReplayAction::Finish||event.songSeconds< -margin||
-            event.songSeconds>duration+margin)return false;
-    const auto score=core::EvaluateCompletedReplay(chart.route,chart.offsetSeconds,candidate);
+    if(!core::DecodeReplay(bytes,candidate))return false;
+    const auto score=core::EvaluateOnlineReplay(chart.route,chart.offsetSeconds,candidate,
+        {static_cast<std::uint64_t>(d.audioDurationMs),d.ratePercent,d.modFlags,d.modSeed});
     if(!score)return false;
     const auto& g=score->grades;
     if(g.Resolved()!=d.keyPresses||g.perfect!=d.grades.perfect||g.good!=d.grades.good||

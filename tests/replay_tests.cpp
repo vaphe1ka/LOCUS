@@ -65,6 +65,36 @@ int main() {
                 !EvaluateCompletedReplay(chart,0.25,partial) &&
                 !EvaluateCompletedReplay(chart,std::numeric_limits<double>::infinity(),decoded),
                 "portable verification rejects mismatched timing and incomplete attempts");
+    const OnlineReplaySettings online{4000,125,0,0};
+    ok &= Check(EvaluateOnlineReplay(chart,0.25,decoded,online).has_value() &&
+                !EvaluateOnlineReplay(chart,0.0,decoded,online) &&
+                !EvaluateOnlineReplay(chart,0.25,partial,online),
+                "online replay preserves dispatch order and rejects incomplete/mismatched runs");
+    auto invalid=decoded;
+    invalid.events.back().action=ReplayAction::Finish;
+    ok &= Check(!OnlineReplayMatchesSettings(invalid,online),"online finish must be timestamped");
+    invalid=decoded;
+    invalid.events.back().songSeconds=6.251;
+    ok &= Check(!OnlineReplayMatchesSettings(invalid,online),"online late bound");
+    invalid.events.back().songSeconds=-2.251;
+    ok &= Check(!OnlineReplayMatchesSettings(invalid,online),"online early bound");
+    invalid=decoded;
+    invalid.ratePercent=100;
+    ok &= Check(!OnlineReplayMatchesSettings(invalid,online),"online fixed rate binding");
+    invalid=decoded;
+    invalid.modSeed=1;
+    ok &= Check(!OnlineReplayMatchesSettings(invalid,online),"online seed binding");
+    bool matrix=true;
+    for (int rate=49;rate<=151;++rate) {
+        for (ModFlags flags=0;flags<=512;++flags) {
+            const bool expected=rate>=50&&rate<=150&&flags<512&&!(flags&64u)&&
+                (flags&3u)!=3u&&(flags&12u)!=12u&&(flags&48u)!=48u&&(flags&384u)!=384u;
+            matrix &= ValidOnlineReplaySettings({4000,rate,flags,0})==expected;
+            matrix &= ValidOnlineReplaySettings({4000,rate,flags,123})==(expected&&bool(flags&32u));
+        }
+    }
+    ok &= Check(matrix && !ValidOnlineReplaySettings({0,100,0,0}) &&
+                !ValidOnlineReplaySettings({86400001,100,0,0}),"online eligibility matrix");
     ReplayCursor cursor;
     TurnJudge spectator(chart);
     spectator.SetOffsetSeconds(decoded.offsetSeconds);

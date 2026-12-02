@@ -181,6 +181,7 @@ Depends on W7 identity semantics; native presentation builds on W8.
   revision when permitted; replay never submits a new result; unauthorized,
   withdrawn, malformed or unsupported replay handled safely.
 - [ ] **W9.4 — Calibrate competition rules and versioned recalculation.**
+  Current eligibility matrix: [competition policy V1](ONLINE_COMPETITION_POLICY.md).
   Collect real attempts covering speed, rhythm, jacks, diagonals, stamina and
   rates. Publish eligibility matrix for every mod/rate/calibration and score
   format, excluding assisted/failed/test runs and never ranking offline runs
