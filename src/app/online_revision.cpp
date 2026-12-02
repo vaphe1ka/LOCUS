@@ -750,6 +750,27 @@ std::unique_ptr<PreparedOfflineChart> PrepareInstalledChart(
     error.clear();
     return lease;
 }
+bool ReadInstalledCharts(const fs::path& root,std::string_view id,
+    std::map<std::string,core::LoadedChart>& charts,std::string& error,
+    const std::atomic_bool* cancel) {
+    if(cancel&&cancel->load())return Fail(error,"Installed chart read cancelled.");
+    if(!Uuid(id)||!Store(root,false,error))return Fail(error,"Invalid installed publication.");
+    ExclusiveFileLock lock;
+    if(!lock.Open(root/"transfer.lock"))return Fail(error,"Online transfer already active.");
+    const auto saved=ReadReceipt(root/"revisions"/(std::string(id)+".json"),id);
+    if(!saved)return Fail(error,"Missing or invalid installed revision receipt.");
+    if(!AdmitArchive(root,*saved,true,error))return false;
+    Stage stage;
+    if(!stage.Open(root/"staging"))return Fail(error,"Cannot allocate installed chart stage.");
+    ValidatedPackage package;
+    if(!ExtractVerified(ArchivePath(root,*saved),*saved,stage.path,package,error))return false;
+    std::map<std::string,core::LoadedChart> result;
+    for(auto& [authoringId,entry]:package.difficulties){
+        if(cancel&&cancel->load())return Fail(error,"Installed chart read cancelled.");
+        result.emplace(authoringId,std::move(entry.chart));
+    }
+    charts=std::move(result);error.clear();return true;
+}
 bool MaterializeRevision(const fs::path& root,std::string_view id,const fs::path& stage,
                          Revision& revision,ValidatedPackage& package,std::string& error) {
     if (!Uuid(id)||!Store(root,false,error)||!stage.is_absolute()||

@@ -12,6 +12,7 @@ namespace locus::app {
 bool AsyncLibraryRefresh::Start(const SongLibrary& current,
                                 std::string& status) {
     const auto root = current.Root();
+    const auto onlineParent=current.OnlineParent();
     const auto revision = current.Revision();
     const auto diskEpoch = current.DiskMutationEpoch();
     const auto ticket = requested_;
@@ -22,14 +23,14 @@ bool AsyncLibraryRefresh::Start(const SongLibrary& current,
     auto seed = std::move(reuseIndex_);
     try {
         worker_ = std::async(std::launch::async,
-            [root, revision, diskEpoch, ticket, stop,
+            [root, onlineParent, revision, diskEpoch, ticket, stop,
              seed = std::move(seed)]() mutable -> Outcome {
                 Outcome result;
                 result.launchedRevision = revision;
                 result.launchedDiskEpoch = diskEpoch;
                 result.ticket = ticket;
-                result.index = seed && seed->Root() == root
-                    ? std::move(seed) : std::make_unique<SongLibrary>(root);
+                result.index = seed && seed->Root() == root && seed->OnlineParent()==onlineParent
+                    ? std::move(seed) : std::make_unique<SongLibrary>(root,onlineParent);
                 try {
                     result.success = result.index->Refresh(
                         result.status, stop.get(),true);

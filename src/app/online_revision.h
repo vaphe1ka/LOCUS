@@ -185,6 +185,12 @@ std::unique_ptr<PreparedOfflineChart> PrepareInstalledChart(
     const std::filesystem::path& root,std::string_view representativeRevision,
     std::string_view authoringId,std::string& error,const std::atomic_bool* cancel=nullptr);
 
+// Batch payload read for modified ratings. One verified extraction per
+// publication, no persistent expanded archive or audio lease.
+bool ReadInstalledCharts(const std::filesystem::path& root,std::string_view representativeRevision,
+    std::map<std::string,core::LoadedChart>& charts,std::string& error,
+    const std::atomic_bool* cancel=nullptr);
+
 // Materialize into an exclusively owned, empty directory outside the store
 // and Songs. Caller cleans it even on failure. Revalidates archive identity
 // and effective gameplay identity; does not decode audio or authorize play.

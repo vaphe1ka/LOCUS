@@ -1,5 +1,6 @@
 #include "app/library_difficulty.h"
 #include "app/song_library_internal.h"
+#include "app/online_revision.h"
 #include "app/song_set_manifest.h"
 
 #include <algorithm>
@@ -17,6 +18,14 @@ DifficultyModifiers DifficultyModifiers::From(const core::PlayMods& mods) noexce
 }
 
 namespace {
+std::optional<core::ChartDifficulty> RatePayload(const core::LoadedChart& payload,DifficultyModifiers modifiers) {
+    const auto calculate=[&](const core::Chart& route) {
+        return core::CalculateChartDifficulty(route,payload.offsetSeconds,nullptr,0.0,modifiers.rate/100.0);
+    };
+    auto rating=modifiers.transforms?
+        calculate(core::TransformModChart(payload.route,modifiers.transforms,modifiers.seed)):calculate(payload.route);
+    return std::isfinite(rating.overall)?std::optional<core::ChartDifficulty>(rating):std::nullopt;
+}
 std::optional<core::ChartDifficulty> Calculate(const LibraryChart* selected,bool demo,
                                                DifficultyModifiers modifiers,
                                                const SongSetManifest* manifest=nullptr) {
@@ -29,12 +38,7 @@ std::optional<core::ChartDifficulty> Calculate(const LibraryChart* selected,bool
                                   :selected->CopyPayload(payload,error);
         if (!loaded) return std::nullopt;
     }
-    const auto calculate=[&](const core::Chart& route) {
-        return core::CalculateChartDifficulty(route,payload.offsetSeconds,nullptr,0.0,modifiers.rate/100.0);
-    };
-    auto rating=modifiers.transforms?
-        calculate(core::TransformModChart(payload.route,modifiers.transforms,modifiers.seed)):calculate(payload.route);
-    return std::isfinite(rating.overall)?std::optional<core::ChartDifficulty>(rating):std::nullopt;
+    return RatePayload(payload,modifiers);
 }
 }
 
@@ -158,6 +162,25 @@ bool LibraryDifficultyWorker::Sync(const SongLibrary& library,SongSelectUi& ui) 
                 const auto& charts=records[i];
                 values.reserve(charts.size());
                 if (charts.empty()) continue;
+                if(charts.front().installed){
+                    // One verified extraction for the complete immutable pack.
+                    std::map<std::string,core::LoadedChart> payloads;
+                    std::string error;
+                    const auto& ref=*charts.front().installed;
+                    if(!online::ReadInstalledCharts(ref.root,ref.representativeRevision,payloads,error,stop.get())){
+                        values.resize(charts.size());outcome.failed+=charts.size();continue;
+                    }
+                    for(const auto& chart:charts){
+                        if(stop->load(std::memory_order_relaxed))return outcome;
+                        const auto found=payloads.find(chart.metadata.difficultyId);
+                        try{
+                            values.push_back(found!=payloads.end()&&chart.MatchesInstalledPayload(found->second)?
+                                RatePayload(found->second,modifiers):std::nullopt);
+                        }catch(...){values.push_back(std::nullopt);}
+                        if(!values.back())++outcome.failed;
+                    }
+                    continue;
+                }
                 // The scanner groups by parent directory. Load the authoritative
                 // manifest once, but retain each chart's independent fingerprint
                 // and gameplay revision checks in MaterializeIndexedChart.

@@ -1,6 +1,7 @@
 #include "app/song_library.h"
 #include "app/song_library_internal.h"
 #include "app/song_library_cache.h"
+#include "app/online_revision.h"
 #include "app/chart_file.h"
 #include "app/chart_file_fingerprint.h"
 #include "app/song_set_storage.h"
@@ -57,9 +58,9 @@ bool SongLibrary::Refresh(std::string& message,
     struct PriorChart { const LibraryChart* chart; const LibrarySong* song; };
     std::unordered_map<fs::path,PriorChart> previous;
     std::size_t knownChartCount = 0;
-    for (const auto& song : priorSongs) knownChartCount += song.charts.size();
+    for (const auto& song : priorSongs) if(!song.installed)knownChartCount += song.charts.size();
     previous.reserve(knownChartCount);
-    for (const auto& song : priorSongs)
+    for (const auto& song : priorSongs) if(!song.installed)
         for (const auto& chart : song.charts)
             previous.emplace(chart.file,PriorChart{&chart,&song});
     LibraryRefreshStats stats;
@@ -327,18 +328,68 @@ bool SongLibrary::Refresh(std::string& message,
         message = "Library scan cancelled.";
         return false;
     }
-    auto lookup=BuildLookup(next);
+    std::size_t localChartCount=0;
+    for(const auto& song:next)localChartCount+=song.charts.size();
     if (persistentCache && !(cancelled && cancelled->load(std::memory_order_relaxed))) {
         // A fully reused cold cache already represents these exact chart
         // summaries. Avoid allocating JSON and flushing an unchanged file.
         const bool coldCacheUnchanged=!cached.empty() && stats.parsedCharts==0 &&
-            knownChartCount==lookup.files.size();
+            knownChartCount==localChartCount;
         if (!coldCacheUnchanged) WriteLibraryCache(root,next);
     }
     if (cancelled && cancelled->load(std::memory_order_relaxed)) {
         message="Library scan cancelled.";
         return false;
     }
+    std::string onlineNotice;
+    if(!onlineParent_.empty()){
+        std::vector<online::InstalledOrigin> origins;
+        std::size_t rejected=0;
+        const auto parent=fs::canonical(onlineParent_,ec);
+        std::string reason;
+        if(ec||!online::ListInstalledOrigins(parent,origins,rejected,reason,cancelled))
+            onlineNotice="ONLINE CACHE SCAN FAILED";
+        else {
+            for(const auto& origin:origins)for(const auto& publication:origin.publications){
+                const auto& r=publication.representative;
+                LibrarySong song;
+                song.id="online:"+origin.root.filename().u8string()+":"+r.publicationId;
+                // Authored IDs have no reserved prefix in old manifests. Never
+                // let a downloaded snapshot replace an existing authored set.
+                if(setIdOwners.count(song.id)){++rejected;continue;}
+                song.installed=std::make_shared<const InstalledSetRef>(
+                    InstalledSetRef{origin.root,r.setId,r.publicationId,r.revisionId});
+                song.title=publication.title;song.artist=publication.artist;
+                song.mapper=publication.mapper;song.tags=publication.tags;song.bpm=publication.bpm;
+                song.charts.reserve(publication.difficulties.size());
+                for(const auto& d:publication.difficulties){
+                    LibraryChart chart;
+                    chart.metadata={d.title,d.authoringId,d.notes};
+                    chart.songSetId=song.id;
+                    chart.gameplayRevision=d.localGameplayRevision;
+                    chart.difficulty=d.rating;
+                    chart.installed=song.installed;
+                    chart.onlineRevisionId=d.revisionId;
+                    chart.onlineGameplaySha256=d.gameplaySha256;
+                    song.charts.push_back(std::move(chart));
+                }
+                SortChartDifficulties(song.charts);
+                setIdOwners.emplace(song.id,origin.root);
+                next.push_back(std::move(song));
+            }
+            if(rejected)onlineNotice="ONLINE CACHE: "+std::to_string(rejected)+" UNAVAILABLE ENTRIES / RESCAN";
+        }
+        ec.clear();
+        std::sort(next.begin(),next.end(),[](const LibrarySong& a,const LibrarySong& b){
+            if(a.title!=b.title)return a.title<b.title;
+            if(a.audioFile!=b.audioFile)return a.audioFile<b.audioFile;
+            return a.id<b.id;
+        });
+    }
+    if(cancelled&&cancelled->load(std::memory_order_relaxed)){
+        message="Library scan cancelled.";return false;
+    }
+    auto lookup=BuildLookup(next);
     songs_ = std::move(next);
     lookup_=std::move(lookup);
     ++revision_;
@@ -346,6 +397,7 @@ bool SongLibrary::Refresh(std::string& message,
     message = "LIBRARY: " + std::to_string(songs_.size()) + " SONGS / " +
               std::to_string(ChartCount()) + " CHARTS";
     if (skipped) message += " (" + std::to_string(skipped) + " SKIPPED)";
+    if(!onlineNotice.empty())message=onlineNotice+" / "+message;
     return true;
 }
 

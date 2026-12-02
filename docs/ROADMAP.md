@@ -490,3 +490,8 @@ not separate roadmaps. For each completed task record in this section (or link
 to its GitHub issue with evidence): task ID, commit, CI/test command and result,
 manual scenario/environment/result, unresolved defects. Keep the checklist
 current; do not duplicate finished history in future plans.
+
+The opt-in SongLibrary projection now merges immutable cached publications by
+origin and publication ID, with typed read-only references rather than fake
+chart files. Modified ratings read each pack once. Desktop activation remains
+pending before enabling this source in the production library.

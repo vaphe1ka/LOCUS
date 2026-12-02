@@ -9,11 +9,13 @@
 #include <cstdint>
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 #include <unordered_map>
 #include <utility>
 
+namespace locus::app::online { class PreparedOfflineChart; }
 namespace locus::app {
 
 // LOCUS local user data survives executable rebuilds, working-directory
@@ -33,13 +35,19 @@ struct LibraryChartMetadata {
     std::size_t noteCount = 0;
 };
 
+// Shared typed identity for an immutable downloaded snapshot. It has no
+// writable Songs path; server identities never replace local authoring IDs.
+struct InstalledSetRef {
+    std::filesystem::path root;
+    std::string setId,publicationId,representativeRevision;
+};
 struct LibraryChart {
     LibraryChartMetadata metadata;
     std::filesystem::path file;
     // Catalog records contain no authored note storage.
     bool CopyPayload(core::LoadedChart& result,std::string& error) const;
     bool HasPayload() const noexcept {
-        return !songSetId.empty() && indexedFingerprintValid && !gameplayRevision.empty();
+        return !songSetId.empty() && (installed||indexedFingerprintValid) && !gameplayRevision.empty();
     }
     void RefreshMetadata(const core::LoadedChart& chart) {
         metadata = {chart.title,chart.difficultyId,chart.route.turns.size()};
@@ -55,6 +63,11 @@ struct LibraryChart {
     std::filesystem::file_time_type indexedWriteTime{};
     std::uint64_t indexedContentFingerprint = 0;
     bool indexedFingerprintValid = false;
+    std::shared_ptr<const InstalledSetRef> installed;
+    std::string onlineRevisionId,onlineGameplaySha256;
+    bool MatchesInstalledPayload(const core::LoadedChart& chart) const;
+    std::unique_ptr<online::PreparedOfflineChart> OpenInstalled(
+        std::string& error,const std::atomic_bool* cancel=nullptr) const;
 };
 
 struct LibrarySong {
@@ -72,6 +85,7 @@ struct LibrarySong {
     int offsetMs = 0; // Shared beat-zero position.
     std::vector<core::TempoMarker> tempoMap;
     std::filesystem::path backgroundImage; // Optional Song Set art (not chart timing).
+    std::shared_ptr<const InstalledSetRef> installed; // read-only downloaded publication
 };
 
 // Reuse compact summaries only when file signatures and authoritative
@@ -120,7 +134,8 @@ struct CreatedDifficulty {
 // Notes and audio are materialized only for the selected difficulty.
 class SongLibrary {
 public:
-    explicit SongLibrary(std::filesystem::path root) : root_(std::move(root)) {}
+    explicit SongLibrary(std::filesystem::path root,std::filesystem::path onlineParent={})
+        : root_(std::move(root)),onlineParent_(std::move(onlineParent)) {}
 
     bool Refresh(std::string& message,
                  const std::atomic<bool>* cancelled = nullptr,
@@ -209,6 +224,7 @@ public:
                        int& songIndex,int& chartIndex) const;
 
     const std::filesystem::path& Root() const noexcept { return root_; }
+    const std::filesystem::path& OnlineParent() const noexcept { return onlineParent_; }
     const std::vector<LibrarySong>& Songs() const noexcept { return songs_; }
     const LibraryRefreshStats& LastRefreshStats() const noexcept { return lastRefreshStats_; }
     // Monotonically changes whenever the in-memory library index is modified.
@@ -236,10 +252,11 @@ private:
         std::unordered_map<std::filesystem::path,std::pair<int,int>> files;
         std::unordered_map<std::string,int> sets;
         std::vector<std::unordered_map<std::string,int>> difficulties;
+        std::size_t chartCount=0;
     };
     static CatalogLookup BuildLookup(const std::vector<LibrarySong>& songs);
     void UpdateSongPositions(int songIndex);
-    std::filesystem::path root_;
+    std::filesystem::path root_,onlineParent_;
     std::vector<LibrarySong> songs_;
     CatalogLookup lookup_;
     LibraryRefreshStats lastRefreshStats_{};

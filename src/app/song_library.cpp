@@ -99,7 +99,7 @@ std::filesystem::path UserDataDirectory() {
 }
 
 bool SongLibrary::PublishScannedIndex(SongLibrary&& scanned) {
-    if (root_ != scanned.root_) return false;
+    if (root_ != scanned.root_ || onlineParent_!=scanned.onlineParent_) return false;
     songs_.swap(scanned.songs_);
     std::swap(lookup_,scanned.lookup_);
     lastRefreshStats_ = scanned.lastRefreshStats_;
@@ -111,6 +111,7 @@ SongLibrary::CatalogLookup SongLibrary::BuildLookup(const std::vector<LibrarySon
     CatalogLookup lookup;
     std::size_t count=0;
     for (const auto& song:songs) count+=song.charts.size();
+    lookup.chartCount=count;
     lookup.files.reserve(count);
     lookup.sets.reserve(songs.size());
     lookup.difficulties.resize(songs.size());
@@ -121,7 +122,7 @@ SongLibrary::CatalogLookup SongLibrary::BuildLookup(const std::vector<LibrarySon
         ids.reserve(song.charts.size());
         for (std::size_t c=0;c<song.charts.size();++c) {
             const auto& chart=song.charts[c];
-            lookup.files.emplace(chart.file,std::make_pair(static_cast<int>(s),static_cast<int>(c)));
+            if(!chart.installed)lookup.files.emplace(chart.file,std::make_pair(static_cast<int>(s),static_cast<int>(c)));
             ids.emplace(chart.metadata.difficultyId,static_cast<int>(c));
         }
     }
@@ -185,7 +186,7 @@ void SongLibrary::UpdateSongPositions(int songIndex) {
 }
 
 std::size_t SongLibrary::ChartCount() const noexcept {
-    return lookup_.files.size();
+    return lookup_.chartCount;
 }
 
 bool SongLibrary::FindChart(const fs::path& path,int& songIndex,int& chartIndex) const {
