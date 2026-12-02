@@ -825,3 +825,13 @@ p95 205.520 ms and queue wait p95 542.388 ms. CI failed subsequently
 in the HTTP concurrency test: the first probe won admission before
 the holding PUT. Synchronize on the actual HTTP 100 Continue before
 probing saturation. No limiter assertion or threshold relaxed.
+
+W12.1 schema 34: closed-beta operator-issued, seven-day invitations bound
+to the configured issuer and exact signed subject. Explicit native sign-in
+redeems the invite with one atomic player/binding/consumption transaction.
+No new player on refresh, expiry, revocation, suspension or unlink of a
+consumed invitation. Case-insensitive ASCII handle policy remains shared
+with trusted provisioning. Real Keycloak second-account login and synthetic
+expiry/reissue/concurrent redemption fixtures cover the boundary.
+Disabled by default; SMTP, recovery, account settings and privacy
+workflow remain open. No public registration is enabled.

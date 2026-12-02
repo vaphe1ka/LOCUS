@@ -64,6 +64,25 @@ SignInResult SignInWithBrowser(const Config& config, const std::atomic_bool& can
     Session pending{{}, std::move(*tokens), expiresAt};
     const auto profile = api->Get("/api/v1/me", pending.tokens.access, PlayerLimit, cancel);
     auto player = ParsePlayer(profile);
+    // Explicit interactive sign-in is also closed-beta onboarding. The
+    // provider subject must own a live operator invite; no email matching.
+    // Restore/refresh never attempt registration.
+    if(!player&&profile.error==net::HttpError::None&&profile.status==403&&!cancel.load()){
+        const auto status=api->Get("/api/v1/account/status",pending.tokens.access,PlayerLimit,cancel);
+        if(auto reason=ParseSuspension(status);reason&&!cancel.load())
+            return {SignInStatus::Suspended,std::move(pending),std::move(*reason)};
+        if(status.error==net::HttpError::None&&status.status==403&&!cancel.load()){
+            const auto joined=api->PutJson("/api/v1/account/register",pending.tokens.access,
+                R"({"acceptInvite":true})",PlayerLimit,cancel);
+            player=ParsePlayer(joined);
+            if(!player&&!cancel.load()){
+                if(joined.error==net::HttpError::None&&joined.status==409)
+                    return {SignInStatus::InviteConflict,std::move(pending)};
+                if(joined.error!=net::HttpError::None||joined.status==429||joined.status>=500)
+                    return {NetworkStatus(joined,SignInStatus::TransportFailed),std::move(pending)};
+            }
+        }
+    }
     if (!player || cancel.load(std::memory_order_relaxed)) {
         if(profile.error==net::HttpError::None&&profile.status==403&&!cancel.load(std::memory_order_relaxed)){
             auto reason=ParseSuspension(api->Get("/api/v1/account/status",pending.tokens.access,PlayerLimit,cancel));

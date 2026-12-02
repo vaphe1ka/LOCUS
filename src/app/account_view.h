@@ -36,7 +36,8 @@ inline HomeView Present(const SessionView& view) {
             return {true, Action::SignIn, "SIGN IN", "REMOTE LOGOUT UNCONFIRMED"};
         switch (view.error) {
         case E::SessionBusy: return {true, Action::SignIn, "SIGN IN", "ACCOUNT IN ANOTHER INSTANCE"};
-        case E::PlayerRejected: return {true, Action::SignIn, "SIGN IN", "ACCOUNT NOT AUTHORIZED"};
+        case E::PlayerRejected: return {true, Action::SignIn, "SIGN IN", "ACCOUNT NOT AUTHORIZED / INVITE REQUIRED"};
+        case E::InviteConflict: return {true, Action::SignIn, "SIGN IN", "INVITED NAME UNAVAILABLE / CONTACT OPERATOR"};
         case E::Denied: return {true, Action::SignIn, "SIGN IN", "SIGN IN DENIED"};
         case E::TimedOut: return {true, Action::SignIn, "SIGN IN", "SIGN IN TIMED OUT"};
         case E::BrowserFailed: return {true, Action::SignIn, "SIGN IN", "BROWSER UNAVAILABLE"};

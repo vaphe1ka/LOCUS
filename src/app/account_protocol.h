@@ -48,7 +48,7 @@ std::optional<std::string> ParseSuspension(const net::HttpResult& response);
 
 enum class SignInStatus { Success, InvalidConfiguration, DiscoveryFailed, BrowserFailed,
     Denied, Cancelled, TimedOut, ExchangeFailed, PlayerRejected, TransportFailed,
-    NoSavedSession, CredentialStorageFailed, SessionBusy, Suspended };
+    NoSavedSession, CredentialStorageFailed, SessionBusy, Suspended, InviteConflict };
 struct Session {
     Player player;
     Tokens tokens;
