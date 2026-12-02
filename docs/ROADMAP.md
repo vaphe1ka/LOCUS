@@ -619,3 +619,7 @@ W10.3 native player reporting: map/profile/score selection is bound to the
 rendered generation, reason entry and worker-generated request UUID; own
 report list and appeal are supported. Transport ambiguity is reconciled by
 GET, with server-side idempotency. Physical acceptance remains open.
+
+W10.4 hardening: suspension retires queued/retryable jobs, upload finalization
+serializes with account changes, and reconciled running work rejects stale
+epochs. Existing active workspace owners are never replaced during a ban.
