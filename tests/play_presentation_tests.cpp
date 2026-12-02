@@ -195,6 +195,63 @@ int main() {
                     "diagonal break waits until marker clears the square");
     }
 
-    if (ok) std::cout << "PLAY_PRESENTATION_PASS camera=1 outro=1 modal=1 retry=1 breaks=1\n";
+    // Compare actual projected marker displacement in real seconds, not
+    // just the gap scheduler's estimated travel duration. During the
+    // stationary-camera phases even screen-relative speed must match.
+    for (const auto heading : {core::Heading::Right, core::Heading::UpLeft}) {
+        core::Chart gapChart;
+        gapChart.bpm = 120.0;
+        gapChart.lengthBeats = 96;
+        gapChart.turns = {{4,heading},{84,core::Heading::Down}};
+        core::TurnJudge gapJudge(gapChart);
+        const core::TempoProjection timing(gapChart,0.0);
+        for (const double rate : {0.75,1.0,1.5}) {
+            for (const float speed : {135.0f,250.0f}) {
+                app::PlayPresentation p;
+                app::Skin style;
+                style.baseSpeedPxPerSecond = speed;
+                p.EnterPlay();
+                const auto lead = app::MeasureLeadStartSeconds(timing,1,42.0,rate);
+                if (!lead) {
+                    ok &= Check(false,"speed test requires a valid musical lead");
+                    continue;
+                }
+                struct Snapshot {
+                    core::GridPoint marker, camera;
+                    float step;
+                    bool visible;
+                };
+                const auto sample = [&](double song) {
+                    const auto frame = p.Prepare(app::GameplayView{
+                        gapChart,gapJudge,flash,title,song,0.0,false,false,false,
+                        rate,"PLAYING",true,settings,style},true,false,song/rate);
+                    return Snapshot{frame.routePreview->marker,frame.cameraAnchor,
+                        app::StepForTimedRoute(speed,*frame.timedRoute,rate),
+                        frame.routePreview->markerVisible};
+                };
+                constexpr double dt = 0.1;
+                const auto checkSpeed = [&](double song, bool stationary) {
+                    const auto a = sample(song);
+                    const auto b = sample(song+dt*rate);
+                    const double dx = b.marker.x-a.marker.x;
+                    const double dy = b.marker.y-a.marker.y;
+                    ok &= Check(a.visible && b.visible &&
+                        Near(std::hypot(dx,dy)*a.step/dt,speed),
+                        "departure, return and ordinary world speed match skin px/s");
+                    if (stationary)
+                        ok &= Check(Near(a.camera.x,b.camera.x) &&
+                            Near(a.camera.y,b.camera.y) &&
+                            Near(std::hypot(dx-(b.camera.x-a.camera.x),
+                                            dy-(b.camera.y-a.camera.y))*a.step/dt,speed),
+                            "stationary break camera preserves exact screen speed");
+                };
+                checkSpeed(2.0+0.5*rate,true);
+                checkSpeed(*lead-0.5*rate,true);
+                checkSpeed(*lead+0.25*rate,false);
+            }
+        }
+    }
+
+    if (ok) std::cout << "PLAY_PRESENTATION_PASS camera=1 outro=1 modal=1 retry=1 breaks=1 break_speed=1\n";
     return ok ? 0 : 1;
 }
