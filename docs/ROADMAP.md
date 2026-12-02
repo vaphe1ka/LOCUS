@@ -692,3 +692,11 @@ The private stand exposes this snapshot and object maintenance commands.
 Real queue integration tests assert depths and bytes during admission and
 recovery. Exact queue latency, metrics export, alerts, load testing and
 physical acceptance remain open.
+
+W11.2 reference audit also protects historical replay digest identities without
+recorded byte lengths; unknown sizes are not reported as mismatches. Missing
+legacy objects are optional. The regression fixture exercises present and
+missing legacy bytes. CI remains pending.
+
+CI scheduling now supersedes older runs of the same workflow and push/PR ref;
+manual dispatches remain independent. Test coverage and path filters are unchanged.
