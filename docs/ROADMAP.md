@@ -977,3 +977,10 @@ escalation, and runs public/authenticated/Keycloak HTTP integration using
 the dedicated API login. These follow-up checks await CI. Operators use
 separate trusted credentials. Shared game-table DML and same-UID object
 storage remain outside this partial isolation boundary. Schema stays 37.
+
+W12.4 candidate verification: a standalone bounded manifest/ZIP verifier
+requires independently supplied commit, version and offline/online origins;
+checks SHA-256, exact length, required distribution files and rejects ambiguous
+Windows archive paths and links. Backend fixture tests malformed manifests,
+corruption and unsafe layouts; Windows CI verifies the generated ZIP before
+upload. Not a signature or malware scan. New CI acceptance pending.

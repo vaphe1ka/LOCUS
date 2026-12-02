@@ -13,6 +13,7 @@ on:
       - "LICENSE"
       - "COMMUNITY_CONTENT_PERMISSION.md"
       - "build_and_run.bat"
+      - "infra/release/verify_candidate.py"
       - ".github/workflows/windows_ci.yml"
   pull_request:
     paths:
@@ -26,6 +27,7 @@ on:
       - "LICENSE"
       - "COMMUNITY_CONTENT_PERMISSION.md"
       - "build_and_run.bat"
+      - "infra/release/verify_candidate.py"
       - ".github/workflows/windows_ci.yml"
   workflow_dispatch:
     inputs:
@@ -290,6 +292,15 @@ jobs:
             sha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           }
           $manifest | ConvertTo-Json | Set-Content -Encoding utf8 build/windows/dist/LOCUS-windows-x64.manifest.json
+          $verifyArgs = @("infra/release/verify_candidate.py", "build/windows/dist/LOCUS-windows-x64.manifest.json", $zip,
+              "--commit=$commit", "--version=$($version.version)")
+          if ([string]::IsNullOrEmpty($env:LOCUS_CI_RELEASE_ISSUER)) {
+            $verifyArgs += "--offline"
+          } else {
+            $verifyArgs += @("--issuer=$env:LOCUS_CI_RELEASE_ISSUER", "--api=$env:LOCUS_CI_RELEASE_API")
+          }
+          python @verifyArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Output "PORTABLE_UI_PACKAGE_PASS"
 
       - name: Verify Windows font fallback prerequisites
