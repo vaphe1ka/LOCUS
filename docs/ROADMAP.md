@@ -1141,3 +1141,12 @@ textfile read/parse errors. Actual promtool rule evaluation covers healthy,
 missing, down, stale and breached hosts, including absence of all targets.
 Private receiver selection and real notification/recovery delivery are
 acceptance tasks; CI result pending.
+
+W11.3 production provider backup: actual dedicated PostgreSQL identity
+dump inside the existing identity.tar envelope, with immutable provider
+image, version, realm/user counts and digest. Capture rejects active
+clients/game database; restore requires empty database and matching
+major, uses transactional pg_restore and validates restored counts.
+Production separated backup verifies the typed provider snapshot.
+Real PostgreSQL fixture preserves a stable user ID; actual Keycloak
+credentials/signing-key continuity on a fresh host remains acceptance.
