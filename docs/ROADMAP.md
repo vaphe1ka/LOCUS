@@ -30,7 +30,7 @@ Concrete regressions live in GitHub Issues; see [engineering status](REFACTORING
 ## 2. Online baseline (implemented, not fully accepted)
 
 The private native vertical slice includes Keycloak sign-in, PostgreSQL schema
-24, searchable catalog, immutable package download, server-issued attempts, replay upload
+30, searchable catalog, immutable package download, server-issued attempts, replay upload
 and C++ verification, editor publication, private score history, ranked revision
 leaderboards, public profile and global Ranking V1. Windows/WSL sign-in →
 download → HD play → verified 10.7 PP was confirmed once. It is not proof of
@@ -683,3 +683,12 @@ root writer lease so ordinary writes remain possible. Failed digests are
 reported without deleting or repairing content. Storage integration tests
 cover same-size corruption, cursor continuation and maintenance exclusion.
 Periodic sweep orchestration and CI acceptance remain open.
+
+W11.4 first operator diagnostics: `queues status` returns a single SQL
+snapshot of publication/replay work by active state, logical reserved bytes
+and oldest activity timestamp, ranking refresh timestamp and local volume
+capacity. It has no job or player identities and does not lock the scheduler.
+The private stand exposes this snapshot and object maintenance commands.
+Real queue integration tests assert depths and bytes during admission and
+recovery. Exact queue latency, metrics export, alerts, load testing and
+physical acceptance remain open.
