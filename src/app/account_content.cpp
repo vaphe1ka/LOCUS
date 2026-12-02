@@ -272,12 +272,20 @@ void SessionManager::CancelRanking(){
 RankingView SessionManager::RankingSnapshot() const{
     std::lock_guard<std::mutex> lock(mutex_);return content_.ranking;
 }
-bool SessionManager::BeginProfile(std::string_view id){
+bool SessionManager::BeginProfile(std::string_view id,bool history,std::optional<std::uint64_t> nextRevision){
     std::lock_guard<std::mutex> lock(mutex_);
     if(!CanBeginUserOperationLocked()||
         !online::ProfilePath(id))return false;
+    const auto& prior=content_.profile;
+    online::ProfileQuery query{history,{}};
+    if(nextRevision){
+        if(!history||prior.revision!=*nextRevision||prior.playerId!=view_.player->id||
+            prior.targetId!=id||!prior.profile||!prior.profile->history||prior.profile->next.empty())return false;
+        query.after=prior.profile->next;
+    }
+    if(!online::ProfilePath(id,query))return false;
     content_.profileCancel.store(false);
-    content_.profile={MapFetchPhase::Queued,view_.player->id,std::string(id),online::FetchStatus::Success,{},content_.profile.revision+1};
+    content_.profile={MapFetchPhase::Queued,view_.player->id,std::string(id),online::FetchStatus::Success,{},prior.revision+1,std::move(query)};
     wake_.notify_one();return true;
 }
 void SessionManager::CancelProfile(){
@@ -450,13 +458,14 @@ void SessionManager::ServiceContentLocked(std::unique_lock<std::mutex>& lock,con
     }
     if (content_.profile.phase==MapFetchPhase::Queued){
         const auto id=content_.profile.targetId,owner=content_.profile.playerId;
+        const auto query=content_.profile.query;
         content_.profile.phase=MapFetchPhase::Running;++content_.profile.revision;
         lock.unlock();
         online::ProfileResult result;
         std::shared_ptr<const online::PublicProfile> profile;
         try{
-            result=backend_->FetchProfile(session,id,content_.profileCancel);
-            if(result.status==online::FetchStatus::Success&&result.profile&&result.profile->id==id)
+            result=backend_->FetchProfile(session,id,query,content_.profileCancel);
+            if(result.status==online::FetchStatus::Success&&result.profile&&result.profile->id==id&&result.profile->history==query.history)
                 profile=std::make_shared<const online::PublicProfile>(std::move(*result.profile));
             else if(result.status==online::FetchStatus::Success)result.status=online::FetchStatus::InvalidDescriptor;
         }catch(...){result.status=online::FetchStatus::TransportFailed;}

@@ -70,7 +70,7 @@ public:
     virtual online::RankingResult FetchRanking(const Session&,const std::atomic_bool&){
         return {online::FetchStatus::Unavailable,{}};
     }
-    virtual online::ProfileResult FetchProfile(const Session&,std::string_view,const std::atomic_bool&){
+    virtual online::ProfileResult FetchProfile(const Session&,std::string_view,const online::ProfileQuery&,const std::atomic_bool&){
         return {online::FetchStatus::Unavailable,{}};
     }
     virtual online::LeaderboardResult FetchLeaderboard(const Session&,std::string_view,const online::LeaderboardQuery&,const std::atomic_bool&){
@@ -152,6 +152,7 @@ struct PublicProfileView {
     online::FetchStatus status=online::FetchStatus::Success;
     std::shared_ptr<const online::PublicProfile> profile;
     std::uint64_t revision=0;
+    online::ProfileQuery query;
 };
 struct LeaderboardView {
     MapFetchPhase phase=MapFetchPhase::Idle;
@@ -296,7 +297,7 @@ public:
     bool BeginRanking();
     void CancelRanking();
     RankingView RankingSnapshot() const;
-    bool BeginProfile(std::string_view playerId);
+    bool BeginProfile(std::string_view playerId,bool history=false,std::optional<std::uint64_t> nextRevision={});
     void CancelProfile();
     PublicProfileView ProfileSnapshot() const;
     bool BeginLeaderboard(std::string_view revisionId,std::uint64_t catalogRevision,

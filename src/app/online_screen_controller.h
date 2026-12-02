@@ -18,6 +18,8 @@ struct CatalogCommand {
     std::uint64_t downloadRevision=0;
     online::LeaderboardQuery leaderboardQuery;
     std::optional<std::uint64_t> leaderboardNextRevision;
+    bool profileHistory=false;
+    std::optional<std::uint64_t> profileNextRevision;
 };
 
 // View-independent screen commands. The controller does not own threads,

@@ -222,21 +222,26 @@ LeaderboardResult ReadLeaderboard(const net::HttpResult& response,std::string_vi
     default:return {FetchStatus::TransportFailed,{}};
     }
 }
-std::optional<std::string> ProfilePath(std::string_view id){
-    if(!PackagePath(id))return {};
-    return "/api/v1/players/"+std::string(id)+"/profile";
+std::optional<std::string> ProfilePath(std::string_view id,const ProfileQuery& query){
+    if(!PackagePath(id)||(!query.after.empty()&&(!query.history||!AttemptPath(query.after))))return {};
+    auto path="/api/v1/players/"+std::string(id)+"/profile";
+    if(query.history)path+="?history=true";
+    if(!query.after.empty())path+="&after="+query.after;
+    return path;
 }
-std::optional<PublicProfile> ParsePublicProfile(const net::HttpResult& response,std::string_view id){
-    if(!ProfilePath(id)||response.error!=net::HttpError::None||response.status!=200||
+std::optional<PublicProfile> ParsePublicProfile(const net::HttpResult& response,std::string_view id,const ProfileQuery& query){
+    if(!ProfilePath(id,query)||response.error!=net::HttpError::None||response.status!=200||
         (response.contentType!="application/json"&&response.contentType!="application/json; charset=utf-8")||
         response.body.empty()||response.body.size()>ProfileResponseLimit)return {};
     std::string error;
     if(!core::detail::ValidateJsonStructure(response.body,error))return {};
     const auto j=Json::parse(response.body,nullptr,false);
-    if(!j.is_object()||j.size()!=9)return {};
+    if(!j.is_object()||j.size()!=11)return {};
     PublicProfile profile;
     std::set<std::string> revisions,attempts;
     try{
+        if(!j.at("history").is_boolean()||j.at("history").get<bool>()!=query.history)return {};
+        profile.history=query.history;
         profile.id=j.at("id").get<std::string>();
         profile.displayName=j.at("displayName").get<std::string>();
         profile.createdAt=j.at("createdAt").get<std::string>();
@@ -257,7 +262,8 @@ std::optional<PublicProfile> ParsePublicProfile(const net::HttpResult& response,
             if(*profile.rank==0)return {};
         }
         const auto& items=j.at("items");
-        if(!items.is_array()||items.size()!=std::min<std::uint64_t>(profile.rankedRevisions,ProfileTopLimit))return {};
+        if(!items.is_array()||items.size()>ProfileTopLimit||(!query.history&&
+            items.size()!=std::min<std::uint64_t>(profile.rankedRevisions,ProfileTopLimit)))return {};
         for(const auto& row:items){
             if(!row.is_object()||row.size()!=10)return {};
             ProfileScore e;
@@ -266,7 +272,7 @@ std::optional<PublicProfile> ParsePublicProfile(const net::HttpResult& response,
             e.difficulty=row.at("difficulty").get<std::string>();
             int flags=0;
             if(!AttemptPath(e.attemptId)||!PackagePath(e.revisionId)||
-                !revisions.insert(e.revisionId).second||!attempts.insert(e.attemptId).second||
+                (!query.history&&!revisions.insert(e.revisionId).second)||!attempts.insert(e.attemptId).second||e.attemptId==query.after||
                 !core::utf8::ValidName(e.title,256,1024)||
                 (!e.artist.empty()&&!core::utf8::ValidName(e.artist,256,1024))||
                 !core::utf8::ValidName(e.difficulty,1024,1024)||
@@ -284,17 +290,23 @@ std::optional<PublicProfile> ParsePublicProfile(const net::HttpResult& response,
             }
             profile.items.push_back(std::move(e));
         }
+        const auto& next=j.at("next");
+        if(!next.is_null()){
+            if(!query.history||profile.items.size()!=ProfileTopLimit)return {};
+            profile.next=next.get<std::string>();
+            if(profile.next!=profile.items.back().attemptId)return {};
+        }
         return profile;
     }catch(const Json::exception&){return {};}
 }
-ProfileResult ReadPublicProfile(const net::HttpResult& response,std::string_view id){
+ProfileResult ReadPublicProfile(const net::HttpResult& response,std::string_view id,const ProfileQuery& query){
     switch(HttpStatus(response)){
     case S::Cancelled:return {FetchStatus::Cancelled,{}};
     case S::Unauthorized:return {FetchStatus::Unauthorized,{}};
     case S::Unavailable:return {FetchStatus::Unavailable,{}};
     case S::RateLimited:return {FetchStatus::RateLimited,{}};
     case S::Waiting:{
-        auto profile=ParsePublicProfile(response,id);
+        auto profile=ParsePublicProfile(response,id,query);
         return {profile?FetchStatus::Success:FetchStatus::InvalidDescriptor,std::move(profile)};
     }
     default:return {FetchStatus::TransportFailed,{}};

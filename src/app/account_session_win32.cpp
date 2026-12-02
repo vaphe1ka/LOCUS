@@ -137,14 +137,14 @@ public:
         if(!api_)return {online::FetchStatus::TransportFailed,{}};
         return online::ReadRanking(api_->Get(online::RankingPath(),{},online::RankingResponseLimit,cancel));
     }
-    online::ProfileResult FetchProfile(const Session&,std::string_view id,const std::atomic_bool& cancel) override {
+    online::ProfileResult FetchProfile(const Session&,std::string_view id,const online::ProfileQuery& query,const std::atomic_bool& cancel) override {
         if(cancel.load())return {online::FetchStatus::Cancelled,{}};
         if(!leased_)return {online::FetchStatus::Unauthorized,{}};
-        const auto path=online::ProfilePath(id);
+        const auto path=online::ProfilePath(id,query);
         if(!path)return {online::FetchStatus::InvalidDescriptor,{}};
         if(!api_)api_=net::HttpsTransport::Open(config_.apiOrigin);
         if(!api_)return {online::FetchStatus::TransportFailed,{}};
-        return online::ReadPublicProfile(api_->Get(*path,{},online::ProfileResponseLimit,cancel),id);
+        return online::ReadPublicProfile(api_->Get(*path,{},online::ProfileResponseLimit,cancel),id,query);
     }
     online::LeaderboardResult FetchLeaderboard(const Session&,std::string_view id,
         const online::LeaderboardQuery& query,const std::atomic_bool& cancel) override {

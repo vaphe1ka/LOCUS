@@ -110,6 +110,9 @@
       <div id="online-profile-scroll"><div id="online-profile-rows"></div></div>
       <div id="online-profile-actions">
         <button id="online-profile-back" data-action="online-profile-back" class="secondary"><span id="online-profile-back-label" class="button-label">LEADERBOARD</span></button>
+        <button id="online-profile-best" data-action="online-profile-best" class="quiet"><span class="button-label">BEST</span></button>
+        <button id="online-profile-history" data-action="online-profile-history" class="quiet"><span class="button-label">HISTORY</span></button>
+        <button id="online-profile-next" data-action="online-profile-next" class="quiet"><span class="button-label">NEXT</span></button>
         <button id="online-profile-refresh" data-action="online-profile-refresh" class="quiet"><span class="button-label">REFRESH</span></button>
         <button id="online-profile-cancel" data-action="online-profile-cancel" class="quiet"><span class="button-label">CANCEL</span></button>
       </div>

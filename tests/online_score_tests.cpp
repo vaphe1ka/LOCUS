@@ -43,7 +43,7 @@ int main(){
             {"difficulty","Hard"},{"pp",20.0},{"accuracyPercent",99.0},{"maxCombo",10},{"ratePercent",100},{"modFlags",0}};
         Json profile={{"id",id},{"displayName","Alpha"},{"createdAt","2026-01-01T00:00:00Z"},
             {"performanceVersion",core::kPerformanceVersion},{"rankedRevisions",1},{"items",Json::array({score})},
-            {"rankingVersion",1},{"totalPp",20.0},{"rank",1}};
+            {"rankingVersion",1},{"totalPp",20.0},{"rank",1},{"history",false},{"next",nullptr}};
         auto parsed=ParsePublicProfile(Response(profile),id);
         Check(parsed&&parsed->rankedRevisions==1&&parsed->items.front().pp==20.0&&parsed->rank==1&&parsed->totalPp==20.0,"public ranked profile");
         Check(ProfilePath(id)&&!ProfilePath("../bad"),"profile path");
@@ -57,6 +57,15 @@ int main(){
         bad=profile;bad["rankingVersion"]=2;Check(!ParsePublicProfile(Response(bad),id),"unsupported ranking version");
         bad=profile;bad["items"]=Json::array();bad["rankedRevisions"]=0;bad["rank"]=nullptr;bad["totalPp"]=0;
         Check(ParsePublicProfile(Response(bad),id).has_value(),"empty profile");
+        auto publicHistory=profile;publicHistory["history"]=true;
+        auto repeat=score;repeat["attemptId"]="10000000-0000-0000-0000-000000000002";repeat["pp"]=19.0;
+        publicHistory["items"].push_back(repeat);
+        ProfileQuery history{true,{}};
+        Check(ParsePublicProfile(Response(publicHistory),id,history).has_value(),"public history retains multiple scores per map");
+        Check(!ParsePublicProfile(Response(publicHistory),id),"history mode bound to request");
+        history.after=repeat["attemptId"].get<std::string>();
+        Check(!ParsePublicProfile(Response(publicHistory),id,history),"cursor cannot repeat");
+        Check(!ProfilePath(id,{false,history.after}),"best profile has no cursor");
         Check(ReadPublicProfile({net::HttpError::None,404,{},{}},id).status==FetchStatus::Unavailable,"missing profile");
     }
     {

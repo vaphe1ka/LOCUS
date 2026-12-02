@@ -492,6 +492,9 @@ void NativeCatalogUi::ProfileDetails(bool available){
     disable("online-show-profile",!available);
     disable("online-profile-refresh",!available||!profileOpen_||profileTarget_.empty());
     disable("online-profile-cancel",!busy);
+    disable("online-profile-best",!available||!profileOpen_);
+    disable("online-profile-history",!available||!profileOpen_);
+    disable("online-profile-next",!available||!profileOpen_||!profile_.profile||profile_.profile->next.empty());
     disable("online-profile-back",!available||(!profileFromRanking_&&(!profileFromBoard_||selected_.empty())));
     if(auto* back=document_->GetElementById("online-profile-back"))
         back->SetProperty("display",profileFromBoard_||profileFromRanking_?"block":"none");
@@ -502,7 +505,7 @@ void NativeCatalogUi::ProfileDetails(bool available){
         std::string markup;
         if(profileRows_)for(const auto& e:profileRows_->items){
             const auto title=core::utf8::Truncate(e.artist+" / "+e.title+" / "+e.difficulty,160);
-            const auto stats=Stars(e.pp)+" PP / "+Stars(e.accuracyPercent)+"% / "+
+            const auto stats=Stars(e.pp)+(profileRows_->history?" MAP POINTS / ":" PP / ")+Stars(e.accuracyPercent)+"% / "+
                 std::to_string(e.maxCombo)+"x / "+core::FormatMods(e.ratePercent,e.modFlags);
             markup+="<div class='online-history-row'><div class='online-history-title'>"+EscapeRml(title)+
                 "</div><div class='online-history-stats'>"+EscapeRml(stats)+"</div></div>";
@@ -519,7 +522,9 @@ void NativeCatalogUi::ProfileDetails(bool available){
     if(busy)status="Loading player profile...";
     else if(profile_.targetId==profileTarget_){
         if(profile_.phase==Phase::Failed||profile_.phase==Phase::Cancelled)status=Status(profile_.status);
-        else if(profileRows_)status=profileRows_->items.empty()?"No rank-approved scores yet":"Best ranked results / PP V4";
+        else if(profileRows_)status=profileRows_->history?
+            (profileRows_->items.empty()?"No public scores on this page":"Public score history / current formula"):
+            (profileRows_->items.empty()?"No rank-approved scores yet":"Best ranked results / PP V4");
     }
     text("online-profile-status",status);
 }
@@ -654,7 +659,7 @@ void NativeCatalogUi::Click(Rml::Element* target) {
         if(rankingOpen_)pending_.action=CatalogAction::RankingCancel;
         return;
     }
-    if(action=="online-show-profile"||action=="online-player-profile"||action=="online-ranking-profile"||action=="online-profile-refresh"){
+    if(action=="online-show-profile"||action=="online-player-profile"||action=="online-ranking-profile"||action=="online-profile-refresh"||action=="online-profile-best"||action=="online-profile-history"||action=="online-profile-next"){
         std::string id=profileTarget_;
         if(action=="online-show-profile"){id=owner_;profileFromBoard_=profileFromRanking_=false;}
         else if(action=="online-player-profile"){
@@ -673,7 +678,11 @@ void NativeCatalogUi::Click(Rml::Element* target) {
         if(!online::ProfilePath(id))return;
         profileTarget_=std::move(id);profileOpen_=true;
         queueOpen_=historyOpen_=leaderboardOpen_=rankingOpen_=false;confirmDiscard_.clear();Details();
-        pending_.action=CatalogAction::Profile;pending_.revisionId=profileTarget_;return;
+        pending_.action=CatalogAction::Profile;pending_.revisionId=profileTarget_;
+        pending_.profileHistory=action=="online-profile-history"||action=="online-profile-next"||
+            (action=="online-profile-refresh"&&profile_.query.history);
+        if(action=="online-profile-next")pending_.profileNextRevision=profile_.revision;
+        return;
     }
     if(action=="online-profile-cancel"){
         if(profileOpen_)pending_.action=CatalogAction::ProfileCancel;

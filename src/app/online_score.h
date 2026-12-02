@@ -69,6 +69,10 @@ struct ProfileScore {
     int maxCombo=0,ratePercent=100;
     core::ModFlags modFlags=0;
 };
+struct ProfileQuery {
+    bool history=false;
+    std::string after;
+};
 struct PublicProfile {
     std::string id,displayName,createdAt;
     int performanceVersion=0;
@@ -77,14 +81,16 @@ struct PublicProfile {
     int rankingVersion=0;
     double totalPp=0;
     std::optional<std::uint64_t> rank;
+    bool history=false;
+    std::string next;
 };
 struct ProfileResult {
     FetchStatus status=FetchStatus::TransportFailed;
     std::optional<PublicProfile> profile;
 };
-std::optional<std::string> ProfilePath(std::string_view id);
-std::optional<PublicProfile> ParsePublicProfile(const net::HttpResult&,std::string_view id);
-ProfileResult ReadPublicProfile(const net::HttpResult&,std::string_view id);
+std::optional<std::string> ProfilePath(std::string_view id,const ProfileQuery& query={});
+std::optional<PublicProfile> ParsePublicProfile(const net::HttpResult&,std::string_view id,const ProfileQuery& query={});
+ProfileResult ReadPublicProfile(const net::HttpResult&,std::string_view id,const ProfileQuery& query={});
 inline constexpr std::size_t RankingLimit=50;
 inline constexpr std::size_t RankingResponseLimit=128*1024;
 struct RankingEntry {

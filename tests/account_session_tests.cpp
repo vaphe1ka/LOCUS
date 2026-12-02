@@ -166,13 +166,14 @@ public:
         page.items.push_back({"20000000-0000-0000-0000-000000000001","Beta",39.5,2});
         return {online::FetchStatus::Success,std::move(page)};
     }
-    online::ProfileResult FetchProfile(const Session& current,std::string_view id,const std::atomic_bool&) override {
+    online::ProfileResult FetchProfile(const Session& current,std::string_view id,const online::ProfileQuery& query,const std::atomic_bool&) override {
         Check(current.player.id=="player-a","profile requesting owner");
         c.profileEntered=true;
         while(c.blockProfile&&!c.profileRelease.load())std::this_thread::sleep_for(1ms);
         online::PublicProfile p;
         p.id=c.wrongProfile?"20000000-0000-0000-0000-000000000099":std::string(id);
-        p.displayName="Beta";p.createdAt="2026-01-01T00:00:00Z";p.performanceVersion=1;
+        p.displayName="Beta";p.createdAt="2026-01-01T00:00:00Z";p.performanceVersion=1;p.history=query.history;
+        if(query.history&&query.after.empty())p.next="10000000-0000-0000-0000-000000000002";
         return {online::FetchStatus::Success,std::move(p)};
     }
     online::LeaderboardResult FetchLeaderboard(const Session& current,std::string_view id,const online::LeaderboardQuery&,const std::atomic_bool&) override {
@@ -686,6 +687,7 @@ int main() {
         Check(manager.BeginSignIn(),"profile login");
         Wait(manager,SessionPhase::SignedIn);
         Check(!manager.BeginProfile("../bad"),"invalid profile target");
+        Check(!manager.BeginProfile(id,true,0),"no unbound profile cursor");
         Check(manager.BeginProfile(id),"profile request");
         Until([&]{return c.profileEntered.load();},"profile started");
         if(mode==1){
