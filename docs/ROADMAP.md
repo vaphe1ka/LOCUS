@@ -791,3 +791,11 @@ references after seven terminal days. Migration starts grace conservatively
 for existing failed replays. No score or successful publication is released;
 quarantine/sweep still checks all live references. Private policy only;
 legal holds, account erasure and real-host operational acceptance remain open.
+
+W11.2/W11.4 schema 33: scheduler processes bounded raw expiry/release
+hourly without physical GC, retry admission enforces the map age deadline,
+and exact new queued/running timestamps distinguish upload time, queue
+wait and execution. Historical timing is nullable. Structured stderr job
+events retain unchanged stdout CLI contracts; real verifier integration
+reports execution p50/p95 and queue-wait p95 as a separate artifact.
+Representative verification load and operational alerting remain open.
