@@ -627,3 +627,9 @@ epochs. Existing active workspace owners are never replaced during a ban.
 Native account status now distinguishes a confirmed suspension from a generic
 403 and shows the bounded server reason on the account view, with ordinary
 credential cleanup and no session activation.
+
+W11.1 ownership hardening: the single-host scheduler locks the private input
+folder inode for the entire workspace lifetime, independently of PostgreSQL
+connection loss. Publication commits now use the same nonpooled advisory-lock
+connection as their claim and check the exact run counter. An interrupted or
+superseded scheduler cannot reconnect on a pooled connection to commit.

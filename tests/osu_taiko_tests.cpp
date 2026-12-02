@@ -105,7 +105,12 @@ void Playability() {
     for (int i=0;i<128;++i) sustained.notes.push_back({125*i,i%4>=2,false});
     const auto layout=Convert(sustained);
     Check(layout==Convert(sustained));
-    Check(chords(layout)>0 && chords(layout)<=layout.size()/4);
+    const auto inferredChords=chords(layout);
+    if (!(inferredChords>0 && inferredChords<=layout.size()/4))
+        throw std::runtime_error("sustained Taiko accent count: "+
+            std::to_string(inferredChords)+" / "+std::to_string(layout.size())+
+            " (expected 1.."+std::to_string(layout.size()/4)+")");
+    Check(inferredChords>0 && inferredChords<=layout.size()/4);
     for (std::size_t i=0;i<layout.size();++i)
         if (IsDiagonal(layout[i])) Check(i%4==0);
     TaikoOptions disabled;
