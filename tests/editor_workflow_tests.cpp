@@ -1021,6 +1021,7 @@ int main() {
     }
     ok &= Check(locus::test::WriteSilentWav(sources/"timing.wav"),"timing import WAV");
     const auto countBefore=library.ChartCount();
+    const bool expectAutoOpen=!files.AnyDirty();
     sets.Request(app::EditorSetAction::Import);
     app::FrameInput importApproval;
     importApproval.editorTest=true;
@@ -1029,11 +1030,16 @@ int main() {
                 sets.ImportBusy() && sets.HasPending() && library.ChartCount()==countBefore,
                 "import does not publish on the UI call");
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
-    while (sets.ImportBusy() && std::chrono::steady_clock::now()<deadline) {
+    while ((sets.ImportBusy() || files.Loading()) && std::chrono::steady_clock::now()<deadline) {
         sets.PollImport();
+        files.PollOpen();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    ok &= Check(!sets.ImportBusy() && !sets.HasPending(),"import completion retires modal");
+    ok &= Check(!sets.ImportBusy() && !sets.HasPending() && !files.Busy(),
+                "import and subsequent editor open retire their modals");
+    if (expectAutoOpen)
+        ok &= Check(editor.Data().title=="Draft" && editor.Data().route.turns.empty(),
+                    "a clean workspace opens the imported timing draft");
     bool importedDraft=false;
     for (const auto& set:library.Songs()) for (const auto& chart:set.charts) {
         core::LoadedChart payload;
