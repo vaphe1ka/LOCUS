@@ -8,59 +8,23 @@ option(LOCUS_BUILD_APP "Build the desktop game and application-side tests" ON)
 option(LOCUS_BUILD_BENCHMARKS "Build optional headless route preview profiler" OFF)
 option(LOCUS_ENABLE_RMLUI "Required RmlUi desktop interface" ON)
 
-# The core configuration never fetches graphics, font or audio libraries.
-include(cmake/core_dependencies.cmake)
-
-add_library(locus_core STATIC
-    src/core/route.cpp
-    src/core/route_view.cpp
-    src/core/timed_route.cpp
-    src/core/judgement.cpp
-    src/core/replay.cpp
-    src/core/score_verification.cpp
-    src/core/song_clock.cpp
-    src/core/demo_audio.cpp
-    src/core/music_file.cpp
-    src/core/chart_json.cpp
-    src/core/taiko_patterns.cpp
-    src/core/osu_taiko.cpp
-    src/core/chart_editor.cpp
-    src/core/chart_difficulty.cpp
-    src/core/performance.cpp
-    src/core/unicode_search.cpp
-)
-target_compile_features(locus_core PUBLIC cxx_std_17)
-target_link_libraries(locus_core PRIVATE nlohmann_json::nlohmann_json utf8proc::utf8proc)
-set_target_properties(locus_core PROPERTIES
-    CXX_EXTENSIONS OFF
-)
-target_include_directories(locus_core PUBLIC
-    "${PROJECT_SOURCE_DIR}/src"
-)
+include(FetchContent)
+set(LOCUS_SDK_OSU_SOURCE ${LOCUS_BUILD_APP})
+set(LOCUS_SDK_MEDIA ${LOCUS_BUILD_APP})
+add_subdirectory(sdk)
+# Keep dependency source paths available to the license installer.
+FetchContent_GetProperties(nlohmann_json SOURCE_DIR nlohmann_json_SOURCE_DIR)
+FetchContent_GetProperties(utf8proc SOURCE_DIR utf8proc_SOURCE_DIR)
+FetchContent_GetProperties(picosha2 SOURCE_DIR picosha2_SOURCE_DIR)
+FetchContent_GetProperties(miniz SOURCE_DIR miniz_SOURCE_DIR)
 
 if(MSVC)
-    # UTF-8 must also apply to the core-only test targets.
     add_compile_options(/utf-8)
-    target_compile_options(locus_core PRIVATE /W4 /permissive- /utf-8)
-else()
-    target_compile_options(locus_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-# Portable package codec/validation; no desktop or audio dependencies.
-add_library(locus_package STATIC
-    src/app/song_set_manifest.cpp
-    src/app/song_archive.cpp
-    src/app/package_validation.cpp
-    src/app/publication_revision.cpp
-)
-target_link_libraries(locus_package PUBLIC locus_core PRIVATE nlohmann_json::nlohmann_json)
-target_include_directories(locus_package SYSTEM PRIVATE "${picosha2_SOURCE_DIR}")
-set_target_properties(locus_package PROPERTIES CXX_EXTENSIONS OFF)
-if(MSVC)
-    target_compile_options(locus_package PRIVATE /W4 /permissive- /utf-8)
-else()
-    target_compile_options(locus_package PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+# Transitional target for the game until the converter is published.
+add_library(locus_legacy_converter STATIC src/core/taiko_patterns.cpp src/core/osu_taiko.cpp)
+target_link_libraries(locus_legacy_converter PUBLIC locus_core)
 
 # Portable local attempt model; persistence and account identity remain adapters.
 add_library(locus_result_model STATIC src/app/run_result_model.cpp)

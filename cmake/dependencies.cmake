@@ -11,15 +11,10 @@ set(BUILD_EXAMPLES OFF CACHE BOOL "Do not build raylib examples" FORCE)
 set(BUILD_GAMES OFF CACHE BOOL "Do not build raylib games" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build static raylib" FORCE)
 
-# Tag 6.0: https://github.com/raysan5/raylib/tree/6.0
-# Verified tag target: dbc56a87da87d973a9c5baa4e7438a9d20121d28
-FetchContent_Declare(
-    raylib
-    GIT_REPOSITORY https://github.com/raysan5/raylib.git
-    GIT_TAG dbc56a87da87d973a9c5baa4e7438a9d20121d28
-)
-
-FetchContent_MakeAvailable(raylib)
+FetchContent_GetProperties(raylib SOURCE_DIR raylib_SOURCE_DIR BINARY_DIR raylib_BINARY_DIR)
+add_subdirectory("${raylib_SOURCE_DIR}" "${raylib_BINARY_DIR}")
+target_compile_definitions(raylib PRIVATE STB_VORBIS_HEADER_ONLY)
+target_link_libraries(raylib PRIVATE $<BUILD_INTERFACE:locus_vorbis>)
 
 # raylib 6.0 destroys the mixer mutex before joining the device callback.
 # Backport upstream's corrected teardown order. LOCUS also owns default
@@ -32,27 +27,6 @@ include("${CMAKE_CURRENT_LIST_DIR}/raylib_audio_lifecycle.cmake")
 # Set this on the decoder's actual library target, not just our game executable.
 target_compile_definitions(raylib PRIVATE SUPPORT_FILEFORMAT_JPG=1 SUPPORT_FILEFORMAT_OGG=1)
 
-# Share the pinned Vorbis implementation between native playback and the
-# CPU-only decoder. stb's header-only switch is a supported upstream API;
-# no source patch or duplicate externally visible codec symbols is needed.
-add_library(locus_vorbis STATIC "${raylib_SOURCE_DIR}/src/external/stb_vorbis.c")
-if(UNIX AND NOT APPLE)
-    target_link_libraries(locus_vorbis PRIVATE m)
-endif()
-target_compile_definitions(raylib PRIVATE STB_VORBIS_HEADER_ONLY)
-target_link_libraries(raylib PRIVATE $<BUILD_INTERFACE:locus_vorbis>)
-
-# Decoder configuration uses the pinned codec headers, but does not link
-# the raylib graphics/device target.
-add_library(locus_pcm_decoder STATIC src/app/pcm_decoder.cpp)
-target_include_directories(locus_pcm_decoder SYSTEM PRIVATE "${raylib_SOURCE_DIR}/src/external")
-target_link_libraries(locus_pcm_decoder PUBLIC locus_core PRIVATE locus_vorbis)
-set_target_properties(locus_pcm_decoder PROPERTIES CXX_EXTENSIONS OFF)
-if(MSVC)
-    target_compile_options(locus_pcm_decoder PRIVATE /W4 /permissive- /utf-8)
-else()
-    target_compile_options(locus_pcm_decoder PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 # The platform emits Unicode scalars, including multi-character IME commits.
 # Raylib's default 16-entry queue silently drops the rest of a single frame.
 # Keep a bounded queue larger than the longest metadata edit (4224 scalars).
