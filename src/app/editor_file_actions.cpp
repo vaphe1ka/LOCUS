@@ -604,9 +604,9 @@ bool EditorFileActions::QueueSave(SaveBatch requests) {
         saveCompletion_.reset();
         saveSuccessTab_.reset();
         saveJob_=std::async(std::launch::async,
-            [requests=std::move(requests),root=context_.library.Root()]() mutable {
+            [requests=std::move(requests),root=context_.library.Root(),onlineParent=context_.library.OnlineParent()]() mutable {
                 BatchSaveOutcome batch;
-                auto index=std::make_unique<SongLibrary>(root);
+                auto index=std::make_unique<SongLibrary>(root,onlineParent);
                 bool diskChanged=false;
                 batch.writes.reserve(requests.size());
                 for (auto& entry:requests) {

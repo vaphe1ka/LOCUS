@@ -130,7 +130,7 @@ SongLibrary::CatalogLookup SongLibrary::BuildLookup(const std::vector<LibrarySon
 }
 
 SongLibrary SongLibrary::SnapshotSet(int songIndex) const {
-    SongLibrary snapshot(root_);
+    SongLibrary snapshot(root_,onlineParent_);
     if (songIndex>=0 && static_cast<std::size_t>(songIndex)<songs_.size()) {
         snapshot.songs_.push_back(songs_[static_cast<std::size_t>(songIndex)]);
         snapshot.lookup_=BuildLookup(snapshot.songs_);

@@ -350,7 +350,7 @@ bool EditorSetController::StartStructuralMutation(const EditorSetRequest& reques
                 if (!result.committed) return result;
                 // Start with the derived persistent cache, not a full copy
                 // of the UI catalog or a one-set index missing other sets.
-                SongLibrary scanned(library.Root());
+                SongLibrary scanned(library.Root(),library.OnlineParent());
                 std::string notice;
                 if (!scanned.Refresh(notice,nullptr,true)) {
                     result.error="OPERATION COMMITTED; LIBRARY RESCAN FAILED: "+notice;
