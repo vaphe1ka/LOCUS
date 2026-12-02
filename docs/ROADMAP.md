@@ -1200,3 +1200,12 @@ hidden for other roles. Retirement and offline backup now reject all
 other database backend PIDs, without broad monitoring grants.
 A separate-role held-connection regression supplements the live API
 test. Full new backend CI pending.
+
+Backend 46982377405 progressed past the cross-role retirement guard
+and failed only when starting the separate-UID authenticated HTTP
+broker fixture. Give that process a private writable HOME and explicit
+copied application content root instead of the runner's inherited
+working directory. Retain bounded, credential-redacted startup
+diagnostics and check the real separate-UID API/DB/broker readiness
+early in runtime-role tests. The exact startup failure was not visible
+in the old fixture; new CI is needed to confirm this fix.
