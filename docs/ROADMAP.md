@@ -799,3 +799,11 @@ wait and execution. Historical timing is nullable. Structured stderr job
 events retain unchanged stdout CLI contracts; real verifier integration
 reports execution p50/p95 and queue-wait p95 as a separate artifact.
 Representative verification load and operational alerting remain open.
+
+W11.5 first HTTP resource boundary: fixed-memory process-wide concurrency
+and token-bucket admission before JWT/database authorization, bounded
+Kestrel connections/headers/HTTP2 streams/default body, no waiting queue.
+429 includes Retry-After; liveness remains available within transport limits.
+Private integration probes hold a partial JSON request and burst across
+spoofed forwarded IPs, then check recovery. Distributed/per-client edge
+controls and production security acceptance remain open.
