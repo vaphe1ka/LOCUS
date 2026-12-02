@@ -589,3 +589,8 @@ account-worker cancellation and refresh-only recovery after ambiguous writes.
 Protocol and account-worker tests cover capabilities, stale selection and
 logout. Hold/archival, native audit/account/report operations and physical
 acceptance remain open.
+
+W10.2 moderation holds (schema 28): independent hold/release authorization,
+publication/version preconditions, held-set queue and both audit journals;
+release restores owner visibility but not rank. Native hold administration
+and archival remain open.
