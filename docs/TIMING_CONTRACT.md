@@ -59,8 +59,9 @@ every transition between two frames.
 - **Built-in demo:** `DemoTransport::SongSeconds()` supplies the authoritative
   audio-time domain.
 - **Visuals:** `ChartPlayback::Snapshot()` samples the judge cursor first,
-  then may interpolate only `visualSeconds` with
-  `PlaybackCursorSmoother`. NEVER feed the interpolated visual position to
+  then interpolates only `visualSeconds` with
+  `PlaybackCursorSmoother` at non-native rates (HT/DT, including DC/NC).
+  Its audio-quantization allowance scales up for faster playback. NEVER feed the interpolated visual position to
   `TurnJudge`.
 - **Output latency compensation:** positive effective device offset (fallback `globalOffsetMs`) subtracts
   `effectiveOffsetMs / 1000 * practiceRate` from raw song time; it must never mutate

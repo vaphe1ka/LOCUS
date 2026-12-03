@@ -98,7 +98,7 @@ ChartClockFrame ChartPlayback::Snapshot(double monotonicSeconds) const noexcept 
     // Sample the consumed audio cursor ONCE. A second independent query
     // could cross a decoder-buffer boundary between judge and presentation.
     // Never feed interpolation back to gameplay scoring.
-    if (!playing_ || !audioStarted_ || finished_ || speed_ >= 0.999) {
+    if (!playing_ || !audioStarted_ || finished_ || std::abs(speed_ - 1.0) <= 0.001) {
         visualCursor_.Reset();
     } else {
         frame.visualSeconds = visualCursor_.Sample(

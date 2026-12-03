@@ -73,6 +73,24 @@ int main() {
         }
     }
 
+    // Faster playback covers more song seconds per fixed wall-time audio
+    // period. At all render rates the display follows continuous time.
+    for (const int fps : {60, 120, 240}) {
+        for (const double rate : {1.01, 1.25, 1.5}) {
+            PlaybackCursorSmoother smoother;
+            double previous = 0.0;
+            for (int i = 0; i <= fps * 4; ++i) {
+                const double t = static_cast<double>(i) / fps;
+                const double raw = std::floor((t + 1e-9) / 0.060) * 0.060 * rate;
+                const double display = smoother.Sample(raw, t, rate);
+                ok &= Check(Near(display, t * rate) &&
+                            (i == 0 || Near(display - previous, rate / fps)),
+                            "DT visual position advances uniformly between audio packets");
+                previous = display;
+            }
+        }
+    }
+
     PlaybackCursorSmoother clock;
     clock.Sample(1.0, 10.0, 0.5);
     const double moving = clock.Sample(1.5, 11.0, 0.5);
@@ -118,6 +136,6 @@ int main() {
     ok &= Check(Near(clock.Sample(7.0, 100.0, 0.5), 7.0),
                 "fresh song or retry uses a new audio cursor anchor");
 
-    if (ok) std::cout << "PLAYBACK_CURSOR_PASS rates=0.1-0.5 speed=200-600 fps=60-240\n";
+    if (ok) std::cout << "PLAYBACK_CURSOR_PASS rates=0.1-1.5 speed=200-600 fps=60-240\n";
     return ok ? 0 : 1;
 }

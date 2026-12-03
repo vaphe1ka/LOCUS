@@ -317,6 +317,31 @@ int main() {
     ok &= Check(cursorPlay.Finished() && Close(cursorPlay.AudioSeconds(212.0),4.0),
                 "rate change at EOF cannot restart the chart clock at zero");
 
+    // DT (including pitch-following NC and the DSP fallback) can expose
+    // buffer-stepped audio time just like HT. The public transport must
+    // advance the visual cursor each frame without changing judge time.
+    for (const double rate : {1.01, 1.25, 1.5}) {
+        for (const auto mode : {app::MusicRateMode::PreservePitch,
+                               app::MusicRateMode::FollowPitch}) {
+            cursorPlay.SetSpeed(rate, 250.0, mode);
+            ok &= Check(cursorPlay.StartAtAudioSeconds(0.0, 250.0),
+                        "DT transport starts");
+            double previousVisual = 0.0;
+            for (int i = 0; i <= 240; ++i) {
+                const double elapsed = i / 120.0;
+                const double raw = std::floor((elapsed + 1e-9) / 0.060) * 0.060 * rate;
+                cursorDevice.state->position = raw;
+                const auto frame = cursorPlay.Snapshot(250.0 + elapsed);
+                ok &= Check(Close(frame.judgeSeconds, raw) &&
+                            Close(frame.visualSeconds, elapsed * rate) &&
+                            (i == 0 || Close(frame.visualSeconds - previousVisual, rate / 120.0)),
+                            "DT interpolates between audio packets without moving judge cursor");
+                previousVisual = frame.visualSeconds;
+            }
+            cursorPlay.Stop();
+        }
+    }
+
     // Integration regression: the real GameSession must NOT ask the slow
     // device cursor separately for each historical key press. Both lookups
     // would return 1.054 and produce Good + Good, losing the 7ms skew.

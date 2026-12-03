@@ -9,7 +9,7 @@ namespace locus::app {
 // The real consumed-audio timestamp remains authoritative for judgement;
 // this class is used only by visual playback (player, route and camera).
 //
-// A slow stream can report identical positions across several render frames,
+// A rate-modified stream can report identical positions across several render frames,
 // then jump forward at the next decoded audio buffer. Predict the position
 // from elapsed wall time and playback rate *between* those observations.
 // Treat small differences as cursor quantization, not as transport drift.
@@ -59,9 +59,10 @@ public:
         const double error = sourceSeconds - expected;
         // Audio buffering normally produces a ~20-60ms staircase in source
         // time. Following its raw error recreates that staircase visually.
-        constexpr double kQuantizationSeconds = 0.060;
+        // At faster rates a fixed wall-time audio period spans more song time.
+        const double quantizationSeconds = 0.060 * std::max(1.0, rate);
         constexpr double kCorrectionSeconds = 0.16;
-        const double excess = std::max(0.0, std::abs(error) - kQuantizationSeconds);
+        const double excess = std::max(0.0, std::abs(error) - quantizationSeconds);
         double correction = std::copysign(
             excess * (-std::expm1(-dt / kCorrectionSeconds)), error);
         // Corrections may speed up or slow down movement, but never cause a

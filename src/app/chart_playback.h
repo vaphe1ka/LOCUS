@@ -47,7 +47,7 @@ public:
     bool Finished() const noexcept { return finished_; }
     double AudioSeconds(double monotonicSeconds) const noexcept;
     double Beat(double monotonicSeconds) const noexcept;
-    // Smooth only the rendered position at slow practice rates. Judgement
+    // Smooth only the rendered position at non-native playback rates. Judgement
     // continues to use AudioSeconds() from the real played audio stream.
     double VisualAudioSeconds(double monotonicSeconds) const noexcept;
     ChartClockFrame Snapshot(double monotonicSeconds) const noexcept;

@@ -107,7 +107,7 @@ PlayTransportView PlayScreenActions::Transport(double now) const {
             context_.demo.Speed(), context_.demo.Status(), song
         };
     }
-    // The audio device exposes a stepped cursor at reduced pitch. The
+    // The audio device exposes a stepped cursor at non-native playback rates. The
     // visual beat is interpolated for camera/marker rendering only; the
     // judge still reads raw consumed-audio timestamps from ChartPlayback.
     const ChartClockFrame clock = context_.local.Snapshot(now);
