@@ -95,8 +95,7 @@ EditorUiAction ApplyEditorControls(core::ChartEditor& draft, EditorUiState& ui,
         return action;
     }
     if (ui.tab == EditorTab::Route && input.rotateStartHeading) {
-        draft.RotateHeading45(input.rotateStartHeading > 0 ? 1 : -1);
-        action.changedChart = true;
+        action.changedChart = draft.RotateHeading45(input.rotateStartHeading > 0 ? 1 : -1);
         return action;
     }
 

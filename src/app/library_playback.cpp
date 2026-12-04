@@ -1,4 +1,5 @@
 #include "app/library_playback.h"
+#include "app/chart_playability.h"
 #include "app/online_revision.h"
 
 #include "app/chart_playback.h"
@@ -43,7 +44,8 @@ bool PrepareLibraryDifficulty(const LibraryChart& selected, double audioDuration
     }
     core::LoadedChart candidate;
     if (!selected.CopyPayload(candidate,error)) return false;
-    if (!core::PrepareChartForSong(candidate, audioDuration, error))
+    if (!ValidatePlayableRoute(candidate.route,error) ||
+        !core::PrepareChartForSong(candidate, audioDuration, error))
         return false;
     prepared = std::move(candidate);
     error.clear();
@@ -285,6 +287,7 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
                     outcome.offline=std::move(lease);
                 }else if (!request.chart.CopyPayload(outcome.chart,outcome.error)) return outcome;
                 if (stop->load(std::memory_order_relaxed)) return outcome;
+                if (!ValidatePlayableRoute(outcome.chart.route,outcome.error)) return outcome;
                 if (request.replay) {
                     core::ReplayTrace trace;
                     const auto& replay=*request.replay;
@@ -315,6 +318,7 @@ std::optional<PreparedOnlineDifficulty> PrepareOnlineDifficulty(
         const online::PreparedRevision& selected,bool preservePitch,std::string& error,
         const std::atomic_bool* cancelled) {
     PreparedOnlineDifficulty prepared;
+    if (!ValidatePlayableRoute(selected.Chart().route,error)) return {};
     prepared.path=selected.Audio().wstring();
     prepared.revisionId=selected.Identity().revisionId;
     prepared.preservePitch=preservePitch;
@@ -339,6 +343,7 @@ bool ActivatePreparedOnlineDifficulty(const online::PreparedRevision& selected,
         error="Prepared audio belongs to another online revision.";
         return false;
     }
+    if (!ValidatePlayableRoute(prepared.chart.route,error)) return false;
     LocalMusic replacement(context.song.Backend());
     replacement.SetVolume(context.song.Volume());
     if (!replacement.LoadPrepared(prepared.path,std::move(prepared.audio))) {

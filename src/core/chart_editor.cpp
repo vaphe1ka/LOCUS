@@ -575,20 +575,46 @@ void ChartEditor::RotateHeading(int quarterTurns) {
     RotateHeading45(quarterTurns * 2);
 }
 
-void ChartEditor::RotateHeading45(int eighthTurns) {
+bool ChartEditor::RejectEdge(Heading incoming, Heading outgoing) noexcept {
+    if (!rejectReversals_ || !IsOppositeHeading(incoming,outgoing)) return false;
+    reversalRejected_=true;
+    return true;
+}
+
+bool ChartEditor::RejectSplice(std::size_t first, std::size_t last,
+        const TurnEvent* replacement, std::size_t count) noexcept {
+    if (!rejectReversals_) return false;
+    const auto& route=chart_.route;
+    Heading incoming=first==0?route.initialHeading:route.turns[first-1].direction;
+    for (std::size_t i=0;i<count;++i) {
+        if (RejectEdge(incoming,replacement[i].direction)) return true;
+        incoming=replacement[i].direction;
+    }
+    return last<route.turns.size() && RejectEdge(incoming,route.turns[last].direction);
+}
+
+bool ChartEditor::RejectRoute(const std::vector<TurnEvent>& turns) noexcept {
+    if (!rejectReversals_ || !FirstReversal(chart_.route.initialHeading,turns)) return false;
+    reversalRejected_=true;
+    return true;
+}
+
+bool ChartEditor::RotateHeading45(int eighthTurns) {
     const int steps = (eighthTurns % 8 + 8) % 8;
-    if (steps == 0) return;
+    if (steps == 0) return false;
+    const auto heading=locus::core::RotateHeading(chart_.route.initialHeading, steps);
+    if (!chart_.route.turns.empty() && RejectEdge(heading,chart_.route.turns.front().direction))
+        return false;
     SaveUndo();
-    chart_.route.initialHeading =
-        locus::core::RotateHeading(chart_.route.initialHeading, steps);
+    chart_.route.initialHeading=heading;
     MarkDirty();
+    return true;
 }
 
 bool ChartEditor::SetOutgoingHeading(Heading heading) {
     if (!ValidHeading(heading)) return false;
     if (SelectedTurn() && SelectedTurn()->direction == heading) return false;
-    PutTurn(heading);
-    return true;
+    return PutTurn(heading);
 }
 
 const TurnEvent* ChartEditor::SelectedTurn() const noexcept {
@@ -614,21 +640,28 @@ const TurnEvent* ChartEditor::SelectedTurn() const noexcept {
         ? &*first : nullptr;
 }
 
-void ChartEditor::PutTurn(Heading heading) {
+bool ChartEditor::PutTurn(Heading heading) {
+    if (!ValidHeading(heading)) return false;
     auto& events = chart_.route.turns;
     auto found = std::lower_bound(
         events.begin(), events.end(), selectedBeat_,
         [](const TurnEvent& event, int beat) { return event.beat < beat; });
     if (selectedTurnTimeMs_) {
         const auto* selected = SelectedTurn();
-        if (!selected) return; // stale identity: never edit a neighbor
+        if (!selected) return false; // stale identity: never edit a neighbor
         found = events.begin() + (selected - events.data());
     }
-    if (found != events.end() && found->beat == selectedBeat_) {
-        if (found->direction == heading) return;
+    const bool replacing=found!=events.end() && found->beat==selectedBeat_;
+    const auto index=static_cast<std::size_t>(found-events.begin());
+    const TurnEvent replacement{selectedBeat_,heading};
+    if (replacing && found->direction==heading) return false;
+    if (RejectSplice(index,index+(replacing?1:0),&replacement,1)) return false;
+    if (replacing) {
         SaveUndo(selectedBeat_, selectedBeat_);
         found->direction = heading;
-        if (!selectedTurnTimeMs_) {
+        // Restricted authoring keeps the existing exact time so a heading
+        // edit cannot reorder two notes in the same projected cell.
+        if (!selectedTurnTimeMs_ && !rejectReversals_) {
             found->timeMs = static_cast<std::int64_t>(
                 std::llround(AudioSecondsAtBeat(selectedBeat_) * 1000.0));
         }
@@ -639,6 +672,7 @@ void ChartEditor::PutTurn(Heading heading) {
                 std::llround(AudioSecondsAtBeat(selectedBeat_) * 1000.0))});
     }
     MarkDirty();
+    return true;
 }
 
 bool ChartEditor::PutTurnAtTimeMs(std::int64_t timeMs, Heading heading) {
@@ -657,12 +691,15 @@ bool ChartEditor::PutTurnAtTimeMs(std::int64_t timeMs, Heading heading) {
         [&](const TurnEvent& event, std::int64_t ms) {
             return EventTimeMs(route, event, chart_.offsetSeconds) < ms;
         });
-    if (at != notes.end() &&
-        EventTimeMs(route, *at, chart_.offsetSeconds) == timeMs) {
-        if (at->direction == heading) {
-            SelectTurnAtTimeMs(timeMs);
-            return false;
-        }
+    const bool replacing=at!=notes.end() && EventTimeMs(route,*at,chart_.offsetSeconds)==timeMs;
+    const auto index=static_cast<std::size_t>(at-notes.begin());
+    const TurnEvent replacement{tick,heading,timeMs};
+    if (replacing && at->direction==heading) {
+        SelectTurnAtTimeMs(timeMs);
+        return false;
+    }
+    if (RejectSplice(index,index+(replacing?1:0),&replacement,1)) return false;
+    if (replacing) {
         SaveUndo(tick, tick);
         at->direction = heading;
     } else {
@@ -686,6 +723,8 @@ bool ChartEditor::RemoveTurn() {
         found = events.begin() + (selected - events.data());
     }
     if (found == events.end() || found->beat != selectedBeat_) return false;
+    const auto index=static_cast<std::size_t>(found-events.begin());
+    if (RejectSplice(index,index+1,nullptr,0)) return false;
     SaveUndo(selectedBeat_, selectedBeat_);
     events.erase(found);
     selectedTurnTimeMs_.reset();
@@ -729,6 +768,16 @@ bool ChartEditor::MoveTurn(int beats) {
             return false;
 
     const Heading direction = selected->direction;
+    if (rejectReversals_) {
+        auto updated=turns;
+        updated.erase(updated.begin()+static_cast<std::ptrdiff_t>(index));
+        const auto slot=std::lower_bound(updated.begin(),updated.end(),timestamp,
+            [&](const TurnEvent& note,std::int64_t ms) {
+                return EventTimeMs(route,note,chart_.offsetSeconds)<ms;
+            });
+        updated.insert(slot,{destination,direction,timestamp});
+        if (RejectRoute(updated)) return false;
+    }
     SaveUndo(std::min(selectedBeat_, destination),
              std::max(selectedBeat_, destination));
     turns.erase(turns.begin() + static_cast<std::ptrdiff_t>(index));
@@ -882,6 +931,8 @@ bool ChartEditor::PasteTurns(int destinationBeat, const Pattern& pattern) {
             EventTimeMs(route,*end,chart_.offsetSeconds))
         return false;
 
+    if (RejectSplice(index,index+replaced,merged.data(),merged.size())) return false;
+
     // Commit a single range splice and one history entry. Overwrite the
     // common prefix and shift the untouched suffix at most once (the
     // merged range never shrinks). No per-note insertion into the chart.
@@ -945,6 +996,8 @@ bool ChartEditor::ShiftTurns(int firstBeat, int lastBeat, int deltaBeats) {
             EventTimeMs(route, updated[i], chart_.offsetSeconds))
             return false; // Exact timestamp collision; nothing committed.
 
+    if (RejectRoute(updated)) return false;
+
     // Moving a dense group must remain a single reversible transaction.
     // Snapshot the complete touched cell range, including any pre-existing
     // neighbor events at the destination; unchanged events are not copied.
@@ -968,6 +1021,10 @@ bool ChartEditor::MirrorTurnsHorizontal(int firstBeat, int lastBeat) {
         return MirrorHeadingHorizontal(event.direction) != event.direction;
     });
     if (!changed) return false;
+    const auto incoming=first==turns.begin()?chart_.route.initialHeading:(first-1)->direction;
+    if (RejectEdge(incoming,MirrorHeadingHorizontal(first->direction)) ||
+        (last!=turns.end() && RejectEdge(MirrorHeadingHorizontal((last-1)->direction),last->direction)))
+        return false;
     SaveUndo(firstBeat, lastBeat);
     for (auto it = first; it != last; ++it)
         it->direction = MirrorHeadingHorizontal(it->direction);
@@ -988,6 +1045,10 @@ bool ChartEditor::MirrorTurnsVertical(int firstBeat, int lastBeat) {
         return MirrorHeadingVertical(event.direction) != event.direction;
     });
     if (!changed) return false;
+    const auto incoming=first==turns.begin()?chart_.route.initialHeading:(first-1)->direction;
+    if (RejectEdge(incoming,MirrorHeadingVertical(first->direction)) ||
+        (last!=turns.end() && RejectEdge(MirrorHeadingVertical((last-1)->direction),last->direction)))
+        return false;
     SaveUndo(firstBeat, lastBeat);
     for (auto it = first; it != last; ++it)
         it->direction = MirrorHeadingVertical(it->direction);
@@ -1005,7 +1066,10 @@ bool ChartEditor::RotateTurns(int firstBeat, int lastBeat, int quarterTurns) {
     const auto last = std::upper_bound(first, turns.end(), lastBeat,
         [](int beat, const TurnEvent& event) { return beat < event.beat; });
     if (first == last) return false;
-
+    const auto incoming=first==turns.begin()?chart_.route.initialHeading:(first-1)->direction;
+    if (RejectEdge(incoming,locus::core::RotateHeading(first->direction,steps*2)) ||
+        (last!=turns.end() && RejectEdge(locus::core::RotateHeading((last-1)->direction,steps*2),last->direction)))
+        return false;
     SaveUndo(firstBeat, lastBeat);
     for (auto it = first; it != last; ++it)
         it->direction = locus::core::RotateHeading(it->direction, steps * 2);
@@ -1022,6 +1086,8 @@ bool ChartEditor::DeleteTurns(int firstBeat, int lastBeat) {
     const auto finish = std::upper_bound(events.begin(), events.end(), lastBeat,
         [](int beat, const TurnEvent& event) { return beat < event.beat; });
     if (start == finish) return false;
+    if (RejectSplice(static_cast<std::size_t>(start-events.begin()),
+        static_cast<std::size_t>(finish-events.begin()),nullptr,0)) return false;
     SaveUndo(firstBeat, lastBeat);
     events.erase(start, finish);
     MarkDirty();

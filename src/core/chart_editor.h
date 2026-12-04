@@ -81,10 +81,15 @@ public:
     bool SetGridSize(int width, int height);
     bool SetStart(Cell cell);
     void RotateHeading(int quarterTurns); // 90-degree steps.
-    void RotateHeading45(int eighthTurns);
+    bool RotateHeading45(int eighthTurns);
+    // Desktop authoring policy is opt-in: legacy SDK consumers and codecs
+    // may still inspect old routes. Set before dispatching editor commands.
+    void SetRejectReversals(bool enabled) noexcept { rejectReversals_ = enabled; }
+    void ClearReversalRejection() noexcept { reversalRejected_ = false; }
+    bool ReversalRejected() const noexcept { return reversalRejected_; }
     bool SetOutgoingHeading(Heading heading); // compass authoring on ROUTE
     bool SetTitle(const std::string& title);
-    void PutTurn(Heading heading);
+    bool PutTurn(Heading heading);
     // Timestamp-keyed authoring: one tick can hold multiple distinct events.
     bool PutTurnAtTimeMs(std::int64_t timeMs, Heading heading);
     bool RemoveTurn();
@@ -152,6 +157,12 @@ private:
     bool TurnRangeFits(int firstBeat, int endBeat) const noexcept;
     static constexpr std::size_t kMaxHistory = 64;
 
+    bool RejectEdge(Heading incoming, Heading outgoing) noexcept;
+    bool RejectSplice(std::size_t first, std::size_t last,
+                      const TurnEvent* replacement, std::size_t count) noexcept;
+    bool RejectRoute(const std::vector<TurnEvent>& turns) noexcept;
+    bool rejectReversals_ = false;
+    bool reversalRejected_ = false;
     LoadedChart chart_;
     double songDurationSeconds_ = 0.0;
     int selectedBeat_ = 0;

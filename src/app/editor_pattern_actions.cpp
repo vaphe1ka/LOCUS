@@ -61,12 +61,14 @@ void Apply(core::ChartEditor& draft, EditorUiState& ui,
             ui.rangeFirst = lower->beat;
             ui.rangeLast = (upper - 1)->beat;
         }
-        if (commands.cut && any)
-            action.changedChart |= preciseSingle
-                ? draft.RemoveTurn() : draft.DeleteTurns(first, last);
-        notice(any ? (commands.cut ? "TURNS CUT - CTRL+V TO PASTE"
+        bool cutOk=true;
+        if (commands.cut && any) {
+            cutOk=preciseSingle ? draft.RemoveTurn() : draft.DeleteTurns(first, last);
+            action.changedChart |= cutOk;
+        }
+        notice(any && !cutOk ? "CUT BLOCKED - NOTES COPIED" : any ? (commands.cut ? "TURNS CUT - CTRL+V TO PASTE"
                           : "TURNS COPIED - NO LEADING/TRAILING GAPS")
-                   : "NO TURNS IN SELECTION", !any);
+                   : "NO TURNS IN SELECTION", !any || !cutOk);
     }
     if (commands.paste) {
         const int destination = draft.SelectedBeat();
@@ -93,8 +95,7 @@ void Apply(core::ChartEditor& draft, EditorUiState& ui,
                     ? core::MirrorHeadingHorizontal(selected->direction)
                     : core::MirrorHeadingVertical(selected->direction);
                 if (outgoing != selected->direction) {
-                    draft.PutTurn(outgoing);
-                    ok = true;
+                    ok = draft.PutTurn(outgoing);
                 }
             }
         } else if (valid) {
@@ -114,8 +115,7 @@ void Apply(core::ChartEditor& draft, EditorUiState& ui,
                 const auto outgoing = core::RotateHeading(
                     selected->direction, commands.rotateCW ? 2 : -2);
                 if (outgoing != selected->direction) {
-                    draft.PutTurn(outgoing);
-                    ok = true;
+                    ok = draft.PutTurn(outgoing);
                 }
             }
         } else if (valid) {

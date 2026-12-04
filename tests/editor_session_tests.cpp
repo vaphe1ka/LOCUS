@@ -40,6 +40,11 @@ int main() {
                 plan.audioSeconds == 2.0,
                 "TEST maps audio timestamp to next scored turn without rounding audio");
     const auto validPlan = plan.chart.title;
+    auto legacy=source;
+    legacy.route.turns.front().direction=core::Heading::Left;
+    ok &= Check(!app::PrepareEditorTest(legacy,2.0,24.0,plan,error) &&
+                error.find("180-DEGREE")!=std::string::npos && plan.chart.title==validPlan,
+                "TEST rejects legacy direct reversals without replacing active plan");
     ok &= Check(!app::PrepareEditorTest(
                     source, 2.0, 0.0, plan, error) &&
                 !error.empty() && plan.chart.title == validPlan,

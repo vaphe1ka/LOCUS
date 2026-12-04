@@ -1,4 +1,5 @@
 #include "app/editor_session.h"
+#include "app/chart_playability.h"
 #include "app/editor_waveform.h"
 #include <chrono>
 #include "core/tempo_map.h"
@@ -44,7 +45,8 @@ bool PrepareEditorTest(core::LoadedChart source, double audioSeconds,
                        double durationSeconds, EditorTestPlan& plan,
                        std::string& error) {
     core::LoadedChart checked=std::move(source);
-    if (!core::PrepareChartForSong(checked, durationSeconds, error))
+    if (!ValidatePlayableRoute(checked.route,error) ||
+        !core::PrepareChartForSong(checked, durationSeconds, error))
         return false;
     if (!std::isfinite(audioSeconds) || audioSeconds >= durationSeconds) {
         error = "SELECT A POSITION BEFORE SONG END";
@@ -84,7 +86,13 @@ EditorUiAction EditorSession::ApplyControls(const EditorControls& input,
             editor_.Data().offsetSeconds, songSeconds) *
             editor_.Data().route.ticksPerBeat
         : static_cast<double>(beforeBeat);
+    editor_.SetRejectReversals(true);
+    editor_.ClearReversalRejection();
     const EditorUiAction action = ApplyEditorControls(editor_, ui_, controls);
+    if (editor_.ReversalRejected()) {
+        ui_.feedback="EDIT BLOCKED - 180-DEGREE REVERSALS ARE NOT ALLOWED";
+        ui_.feedbackError=true;
+    }
 
     if (editor_.Data().route.ticksPerBeat != beforeTicks) {
         // Snap resolution is a coordinate change, not an authored time edit.

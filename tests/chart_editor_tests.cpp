@@ -20,6 +20,34 @@ bool Check(bool ok, const char* name) {
 
 int main() {
     bool ok = true;
+    {
+        ChartEditor restricted;
+        restricted.SetRejectReversals(true);
+        restricted.SelectBeat(2);
+        const auto revision=restricted.RouteRevision();
+        ok &= Check(!restricted.PutTurn(Heading::Left) && restricted.ReversalRejected() &&
+            restricted.RouteRevision()==revision && !restricted.CanUndo(),"reject initial cardinal reversal transactionally");
+        ok &= Check(restricted.PutTurn(Heading::UpRight),"allow 45-degree turn");
+        restricted.SelectBeat(4);
+        ok &= Check(!restricted.PutTurnAtTimeMs(2000,Heading::DownLeft),"reject exact diagonal reversal");
+        ok &= Check(restricted.PutTurn(Heading::Left),"allow 135-degree turn");
+        restricted.SelectBeat(2);
+        ok &= Check(!restricted.RemoveTurn(),"reject deletion that joins opposite neighbors");
+        ok &= Check(!restricted.SetOutgoingHeading(Heading::Right),"reject replacement opposite to next turn");
+        restricted.SelectBeat(1);
+        ChartEditor::Pattern pattern;
+        pattern.span=1;
+        pattern.notes={{0,Heading::Left}};
+        ok &= Check(!restricted.PasteTurns(1,pattern),"reject opposite paste boundary");
+        ok &= Check(!FirstReversal(restricted.Data().route),"valid authored route remains unchanged");
+        LoadedChart legacy;
+        legacy.route.turns={{2,Heading::Left},{4,Heading::Up}};
+        restricted.Load(legacy);
+        ok &= Check(FirstReversal(restricted.Data().route)==0,"legacy routes remain readable");
+        restricted.SelectBeat(2);
+        ok &= Check(restricted.SetOutgoingHeading(Heading::DownRight) &&
+            !FirstReversal(restricted.Data().route),"repair a legacy reversal in place");
+    }
     ChartEditor draft;
     ok &= Check(draft.Data().route.lengthBeats == 32 &&
                 draft.Data().route.turns.empty() && !draft.Dirty() &&

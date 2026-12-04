@@ -51,6 +51,11 @@ before the shared audio device; GPU textures before the window.
   agree on the number of physical inputs.
 - An authored chart remains unchanged on miss or wrong input. No artificial
   coordinate offsets for reversals; the route is infinite and eight-way.
+  The desktop client rejects immediate 180-degree heading changes (including
+  diagonal opposites) in authoring commands and before PLAY, TEST, replay and
+  online/offline activation. Old charts remain readable and editable for repair;
+  the shared codec, geometry and chart format are unchanged. The restriction
+  is a client policy until the converter and server are migrated separately.
 - Editor draft, active gameplay chart and library cache have different
   lifetimes. Library refresh may invalidate indexed song/chart pointers;
   comparison selection stores filesystem identities, never raw pointers

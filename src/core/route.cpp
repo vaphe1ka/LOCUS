@@ -206,6 +206,20 @@ std::vector<PreviewTurnPoint> PreviewTurnPoints(
     return points;
 }
 
+std::optional<std::size_t> FirstReversal(Heading initial,
+        const std::vector<TurnEvent>& turns) noexcept {
+    Heading incoming=initial;
+    for (std::size_t i=0; i<turns.size(); ++i) {
+        if (IsOppositeHeading(incoming,turns[i].direction)) return i;
+        incoming=turns[i].direction;
+    }
+    return std::nullopt;
+}
+
+std::optional<std::size_t> FirstReversal(const Chart& chart) noexcept {
+    return FirstReversal(chart.initialHeading,chart.turns);
+}
+
 Chart MakeDemoChart() {
     Chart chart;
     chart.bpm = 120.0;

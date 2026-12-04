@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -85,6 +86,12 @@ struct Chart {
     int lengthBeats = 32;
     std::vector<TurnEvent> turns;
 };
+
+// First direct reversal in authored chronological order, including the
+// initial heading. Geometry/codec remain able to represent legacy charts.
+std::optional<std::size_t> FirstReversal(const Chart& chart) noexcept;
+std::optional<std::size_t> FirstReversal(Heading initial,
+    const std::vector<TurnEvent>& turns) noexcept;
 
 // Exact stored time if supplied; otherwise derive from authoring tick.
 std::int64_t EventTimeMs(const Chart& chart, const TurnEvent& note,
