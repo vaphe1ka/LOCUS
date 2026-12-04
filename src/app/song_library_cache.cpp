@@ -13,8 +13,9 @@ namespace locus::app::detail {
 namespace {
 namespace fs=std::filesystem;
 using Json=nlohmann::json;
-// Bump on chart parsing/gameplay revision or cache schema changes.
-constexpr int kCacheVersion=1;
+// Bump on chart parsing/gameplay revision, diagnostic formulas or cache schema changes.
+// v2 invalidates cached READ values; competitive Difficulty V7 is unchanged.
+constexpr int kCacheVersion=2;
 constexpr std::size_t kMaxCacheBytes=32U*1024U*1024U;
 constexpr std::size_t kMaxCachedCharts=100000;
 constexpr const wchar_t* kFilename=L".locus-index";

@@ -61,7 +61,14 @@ eight history gaps and 256 timeline bins bound representation/work.
 Section maxima and percentile telemetry are discrete measurements, not
 difficulty thresholds. The separate reading diagnostic now uses continuous
 age/proximity and urgency decay; active-time coverage and peak telemetry
-have soft shoulders. These diagnostics still have no effect on stars.
+have soft shoulders. The desktop rule now forbids direct 180-degree
+reversals. READ normalizes its angular component to the largest supported
+turn, 135 degrees: min(eighthTurns,3)/3 times urgency, plus the existing
+continuous local overlap component. Legacy reversals remain inspectable
+at the same angular ceiling without a special surcharge. The catalog
+cache is invalidated on this diagnostic change. These diagnostics still
+have no effect on stars or PP; V7 and Performance V4 remain compatible
+with previously stored competitive results.
 
 ## Calibration
 
@@ -70,7 +77,12 @@ Initial heuristic, not a measured model of human motor skill. Synthetic
 chordjack 8.3 stars. Slow 1000ms patterns are below one star.
 The two calibration charts supplied for development evaluate to about 1.73
 and 2.60 stars; no chart-specific adjustment or authored labels enter the
-formula. Broader real-player calibration remains necessary.
+formula. Matched-density legal patterns also compare shared-key 45-degree
+chord/single transitions with disjoint 135-degree transitions, and
+90-degree alternating diagonal anchors with a four-diagonal roll at
+75–150% rates. Physical key reuse, not turn angle, determines the rating.
+Older fixtures with reversals are retained for SDK/legacy compatibility.
+Broader real-player calibration remains necessary.
 
 HT/DT recompute exact time; NC/DC do not change strain independently.
 Mirror preserves physical rating, Random is evaluated on the transformed

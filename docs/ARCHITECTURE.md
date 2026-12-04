@@ -77,7 +77,7 @@ projected onto the nearest editor tick. `PositionAt` is logarithmic in
 the number of events and `Window` visits only visible runs. `PlayPresentation`
 compiles once per chart activation and lends the immutable route to camera,
 path mesh and junction renderer. The outro captures the completion timestamp without recompiling the chart. The visible tail has a fixed endpoint and fade origin; the camera settles independently at the final click, while the avatar follows the remaining exact-time route and fades with the ribbon at unchanged marker radius and marker-side stroke width before the results blackout.
-Difficulty V7 uses exact timestamps, weighted execution density and continuous rhythm/recovery strain; its independent READ diagnostic approximates local geometry and never contributes to overall.
+Difficulty V7 uses exact timestamps, weighted execution density and continuous rhythm/recovery strain; its independent READ diagnostic approximates local geometry (135-degree supported angular ceiling and overlap) and never contributes to overall.
 
 The world-space scale still uses ticks-per-beat as a *unit conversion*:
 the camera applies its inverse, so screen motion is based on real elapsed
@@ -183,7 +183,7 @@ The `LOCUS_BUILD_APP=OFF` build supplies the portable chart/judge/replay/difficu
 
 ## Difficulty and runtime ownership
 
-V5 maintains independent histories of the four keys, short/slow decay states,
+V7 maintains independent histories of the four keys, short/slow decay states,
 rhythm history and sorted section peaks. The editor caches ratings by route
 revision; the catalog caches verified summaries. See [formulas](CHART_DIFFICULTY.md).
 READ is purely diagnostic. The renderer reuses PathRibbonWorkspace across

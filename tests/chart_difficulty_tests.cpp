@@ -248,6 +248,40 @@ int main() {
                 sharedChordToChord.overall > freshChordToChord.overall,
                 "rapid overlapping diagonal doubles carry extra coordination strain");
 
+    // All of these transitions are playable without direct reversals.
+    // Equal-density 45/135 degree chord-to-single patterns already have
+    // a physically meaningful ordering: rapid shared-key reuse is harder.
+    for (double rate : {0.75,1.0,1.25,1.5}) {
+        const auto shared=Sequence(120,{125},{Heading::UpRight,Heading::Right});
+        const auto fresh=Sequence(120,{125},{Heading::UpRight,Heading::Down});
+        const auto adjacentChords=Sequence(120,{125},{Heading::UpRight,Heading::DownRight});
+        const auto chordRoll=Sequence(120,{125},{Heading::UpRight,Heading::DownRight,
+            Heading::DownLeft,Heading::UpLeft});
+        ok &= Check(!FirstReversal(shared) && !FirstReversal(fresh) &&
+                    !FirstReversal(adjacentChords) && !FirstReversal(chordRoll),
+                    "calibration patterns satisfy the new authoring rule");
+        const auto a=CalculateChartDifficulty(shared,0,nullptr,0,rate);
+        const auto b=CalculateChartDifficulty(fresh,0,nullptr,0,rate);
+        const auto c=CalculateChartDifficulty(adjacentChords,0,nullptr,0,rate);
+        const auto d=CalculateChartDifficulty(chordRoll,0,nullptr,0,rate);
+        ok &= Check(a.keyPresses==b.keyPresses && a.overall>b.overall &&
+                    c.keyPresses==d.keyPresses && c.overall>d.overall,
+                    "legal shared-key patterns and repeated chord anchors remain harder at every rate");
+    }
+    {
+        // Two notes isolate angle from crossing/clutter history.
+        const auto read=[&](Heading h) {
+            return CalculateChartDifficulty(Sequence(2,{125},{Heading::Right,h})).reading;
+        };
+        const double r0=read(Heading::Right),r45=read(Heading::UpRight),
+            r90=read(Heading::Up),r135=read(Heading::UpLeft),r180=read(Heading::Left);
+        ok &= Check(r0==0 && r45>r0 && r90>r45 && r135>r90 &&
+                    std::abs(r135-r180)<1e-12 && std::abs(r135-3*r45)<1e-12,
+                    "READ uses the supported 135-degree scale without a reversal surcharge");
+        ok &= Check(std::abs(read(Heading::DownLeft)-r135)<1e-12,
+                    "left and right 135-degree turns have identical isolated READ");
+    }
+
     const auto relaxedChordReuse = CalculateChartDifficulty(
         Sequence(80, {650}, {Heading::UpRight, Heading::Right}));
     ok &= Check(sharedChordToSingle.coordination >

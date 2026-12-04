@@ -18,7 +18,7 @@ struct ChartDifficulty {
     double fingerStrain = 0.0; // individual retrigger and anchor pressure
     double rhythm = 0.0;
     double coordination = 0.0;
-    double reading = 0.0;
+    double reading = 0.0; // READ: valid turn angles up to 135 degrees and local overlap
     double stamina = 0.0;
     double peak = 0.0;
     double notesPerSecondPeak = 0.0;

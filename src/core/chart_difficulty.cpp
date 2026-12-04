@@ -345,7 +345,11 @@ ChartDifficulty CalculateChartDifficulty(const Chart& chart,
         const int angle = std::abs(HeadingIndex(cur.heading) - HeadingIndex(prev->heading));
         const int eighths = std::min(angle, 8-angle);
         const double urgency = 1.0 + 0.8 * Decay(dt,0.40);
-        cur.reading = (static_cast<double>(eighths) / 4.0) * urgency;
+        // 135 degrees is now the largest supported authored turn. Keep
+        // legacy reversals inspectable, but do not grant them a special
+        // reading bonus or let them set the scale for playable charts.
+        const double turnLoad=std::min(eighths,3)/3.0;
+        cur.reading = turnLoad * urgency;
         double clutter = 0.0;
         for (std::size_t back = 2; back <= 12 && back < i; ++back) {
             const auto j = i - back;
@@ -355,7 +359,7 @@ ChartDifficulty CalculateChartDifficulty(const Chart& chart,
             const double age=(cur.timeMs-notes[j].timeMs)/1000.0;
             clutter += 0.77*Decay(age,1.5)/(1.0+proximity*proximity);
         }
-        cur.reading += 1.9*clutter/(1.9+clutter) + (eighths == 4 ? 0.40 : 0.0);
+        cur.reading += 1.9*clutter/(1.9+clutter);
     }
     const auto physical=peaks.Finish();
     result.overall=Nonnegative(1.8*std::pow(physical.combined,0.85));
