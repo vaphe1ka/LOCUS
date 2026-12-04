@@ -1,4 +1,5 @@
 #include "app/song_library.h"
+#include "app/chart_playability.h"
 #include "app/song_library_internal.h"
 #include "app/song_archive.h"
 #include "app/package_validation.h"
@@ -36,7 +37,7 @@ bool SongLibrary::ExportPackage(const fs::path& setFolder,
 }
 
 bool ExportSavedSongSet(const fs::path& libraryRoot,const fs::path& setFolder,
-    const std::string& expectedSetId,const fs::path& archive,std::string& error) {
+    const std::string& expectedSetId,const fs::path& archive,std::string& error,bool requirePlayable) {
     std::error_code ec;
     const fs::path root = fs::canonical(libraryRoot, ec);
     if (ec) { error = "Cannot access Songs folder."; return false; }
@@ -85,6 +86,10 @@ bool ExportSavedSongSet(const fs::path& libraryRoot,const fs::path& setFolder,
             return false;
         }
         if (!ApplySongTiming(parsed,published.tempoMap,error)) {
+            error=file.filename().u8string()+": "+error;
+            return false;
+        }
+        if (requirePlayable && !ValidatePlayableRoute(parsed.route,error)) {
             error=file.filename().u8string()+": "+error;
             return false;
         }

@@ -897,6 +897,30 @@ int main(int argc,char** argv) {
             Read(staged)==Read(packageFile),"publication and ordinary export share exact saved archive");
         fs::remove(staged,ec);
         ec.clear();
+        // Mutate only this temporary fixture, not the indexed metadata.
+        // Publication must validate actual saved bytes under its locks.
+        locus::core::LoadedChart legacy;
+        std::string legacyBytes;
+        const bool parsedLegacy=locus::core::ParseChartJson(originalExportChart,legacy,error) &&
+                  !legacy.route.turns.empty();
+        ok &= Check(parsedLegacy,"legacy publication fixture parsed");
+        if (parsedLegacy) {
+            legacy.route.initialHeading=locus::core::RotateHeading(legacy.route.turns.front().direction,4);
+            const bool encodedLegacy=locus::core::SerializeChartJson(legacy,legacyBytes,error);
+            ok &= Check(encodedLegacy,"legacy fixture serialized");
+            if (encodedLegacy) {
+                Write(easyInstalled,legacyBytes);
+                ok &= Check(!ExportSavedSongSet(library.Root(),saved,selected.id,staged,error,true) &&
+                    error.find("180-DEGREE")!=std::string::npos && !fs::exists(staged),
+                    "publication blocks a legacy reversal in live saved bytes");
+                ok &= Check(ExportSavedSongSet(library.Root(),saved,selected.id,staged,error) &&
+                    fs::exists(staged),"ordinary export preserves legacy charts for backup");
+                Write(easyInstalled,originalExportChart);
+                fs::last_write_time(easyInstalled,oldExportTime,ec);
+                fs::remove(staged,ec);
+                ec.clear();
+            }
+        }
     }
     ok &= Check(copiedLibrary.Refresh(note) &&
                 copiedLibrary.ImportPackage(packageFile, importedFolder, error) &&

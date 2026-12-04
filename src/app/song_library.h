@@ -22,9 +22,11 @@ namespace locus::app {
 std::filesystem::path UserDataDirectory();
 
 // Disk-only export of an explicitly selected saved set. Safe to call
-// off the frame thread: no borrowed catalog or editor state.
+// off the frame thread: no borrowed catalog or editor state. Publication
+// requires playable charts; an ordinary backup export may preserve old charts.
 bool ExportSavedSongSet(const std::filesystem::path& root,const std::filesystem::path& setFolder,
-    const std::string& expectedSetId,const std::filesystem::path& archive,std::string& error);
+    const std::string& expectedSetId,const std::filesystem::path& archive,std::string& error,
+    bool requirePlayable=false);
 
 // UI-facing catalog record, owned independently of the heavy gameplay payload.
 // This boundary allows lazy chart loading without redesigning menu presenters.

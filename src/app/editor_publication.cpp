@@ -105,7 +105,7 @@ void EditorPublication::Click(account::SessionManager* account,const fs::path& r
             online::PendingPublication p;
             try{
                 out.ok=online::StagePublication(data,origin,draft,id,[&](const auto& archive,std::string& error){
-                    return ExportSavedSongSet(root,folder,draft.authoringId,archive,error);
+                    return ExportSavedSongSet(root,folder,draft.authoringId,archive,error,true);
                 },p,out.error);
             }catch(...){out.error="Cannot prepare publication.";}
             if(out.ok)out.pending=std::move(p);

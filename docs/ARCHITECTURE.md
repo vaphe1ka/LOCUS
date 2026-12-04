@@ -58,6 +58,8 @@ before the shared audio device; GPU textures before the window.
   is a client policy until the converter and server are migrated separately.
   Random mod seeds that generate reversals are rejected before launch;
   its deterministic transformation and replay semantics are not changed.
+  New publication staging also rejects reversals in every saved difficulty;
+  ordinary import/export remains available for legacy data recovery.
 - Editor draft, active gameplay chart and library cache have different
   lifetimes. Library refresh may invalidate indexed song/chart pointers;
   comparison selection stores filesystem identities, never raw pointers
