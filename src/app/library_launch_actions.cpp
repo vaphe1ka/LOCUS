@@ -3,6 +3,7 @@
 #include "app/editor_file_actions.h"
 #include "app/game_session.h"
 #include "app/library_playback.h"
+#include "app/chart_playability.h"
 #include "app/screen_flow.h"
 #include "core/judgement.h"
 
@@ -53,6 +54,10 @@ bool LaunchLibrarySelection(const LibraryLaunchContext& ctx,
                 ctx.ui.notice = "EDIT FAILED: " + ctx.error;
             return false;
         case LibraryLaunchKind::PlayDemo:
+            if (!ValidatePlayableRoute(ctx.session.demoChart,ctx.error,ctx.ui.mods.flags,ctx.ui.mods.randomSeed)) {
+                ctx.ui.notice="PLAY FAILED: "+ctx.error;
+                return false;
+            }
             ctx.session.gameSession.SetMods(ctx.ui.mods);
             ctx.session.customChart = false;
             ctx.session.activeChart = ctx.session.demoChart;
@@ -77,7 +82,8 @@ bool LaunchLibrarySelection(const LibraryLaunchContext& ctx,
             };
             const auto rate=ctx.ui.mods.RatePercent();
             const bool stretch=rate!=100 && !ctx.ui.mods.PitchFollowsRate(rate);
-            if (!preparation.Request(*selected,ctx.library.Revision(),playback,ctx.error,stretch,ctx.library.DiskMutationEpoch()))
+            if (!preparation.Request(*selected,ctx.library.Revision(),playback,ctx.error,stretch,
+                    ctx.library.DiskMutationEpoch(),ctx.ui.mods.flags,ctx.ui.mods.randomSeed))
                 ctx.ui.notice = "PLAY FAILED: " + ctx.error;
             else ctx.ui.notice = selected->installed?"PREPARING OFFLINE DOWNLOAD...":"PREPARING CHART...";
             return false;

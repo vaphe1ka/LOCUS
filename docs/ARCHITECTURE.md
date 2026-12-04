@@ -56,6 +56,8 @@ before the shared audio device; GPU textures before the window.
   online/offline activation. Old charts remain readable and editable for repair;
   the shared codec, geometry and chart format are unchanged. The restriction
   is a client policy until the converter and server are migrated separately.
+  Random mod seeds that generate reversals are rejected before launch;
+  its deterministic transformation and replay semantics are not changed.
 - Editor draft, active gameplay chart and library cache have different
   lifetimes. Library refresh may invalidate indexed song/chart pointers;
   comparison selection stores filesystem identities, never raw pointers

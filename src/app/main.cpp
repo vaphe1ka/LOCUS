@@ -945,7 +945,7 @@ int main(int argc, char** argv) try {
                     const int rate=mods.RatePercent();
                     std::string error;
                     auto prepared=locus::app::PrepareOnlineDifficulty(candidate.Map(),
-                        supportsPitch && rate!=100 && !mods.PitchFollowsRate(rate),error,&stop);
+                        supportsPitch && rate!=100 && !mods.PitchFollowsRate(rate),error,&stop,mods.flags,mods.randomSeed);
                     if (!prepared) return Prepared{{},std::move(error)};
                     // The lease outlives this closure. App references are
                     // captured, not accessed, until commit on the UI thread.
@@ -1016,7 +1016,7 @@ int main(int argc, char** argv) try {
             }
             const bool previousCustom=customChart;
             const auto result=libraryPlay.Poll(selected,library.Revision(),playback,now,musicError,
-                library.DiskMutationEpoch(),visibleReplay);
+                library.DiskMutationEpoch(),visibleReplay,libraryUi.mods.flags,libraryUi.mods.randomSeed);
             if (result==locus::app::AsyncLibraryPlay::State::Activated) {
                 if (visibleReplay) {
                     if (previousCustom!=customChart) gameSession.Stop(previousCustom);

@@ -91,6 +91,8 @@ bool ActivateLibraryDifficulty(const LibraryChart& selected,
     if (!PrepareLibraryDifficulty(selected, duration, prepared, error))
         return false;
 
+    if (replay && !ValidatePlayableRoute(prepared.route,error,
+            replay->trace.modFlags,replay->trace.modSeed)) return false;
     if (replay &&
         (replay->result.songSetId != selected.songSetId ||
          replay->result.difficultyId != prepared.difficultyId ||
@@ -135,16 +137,20 @@ void AsyncLibraryPlay::Cancel() noexcept {
 }
 
 bool AsyncLibraryPlay::Request(const LibraryChart& selected,std::uint64_t revision,
-        const LibraryPlaybackContext& context,std::string& error,bool preservePitch,std::uint64_t diskEpoch) {
+        const LibraryPlaybackContext& context,std::string& error,bool preservePitch,std::uint64_t diskEpoch,
+        core::ModFlags flags,std::uint32_t seed) {
     if (!selected.HasPayload() || (!selected.installed&&selected.audioFile.empty())) {
         error="Selected difficulty has no validated chart data or audio.";
         return false;
     }
     const bool pitch=preservePitch && context.song.Backend().SupportsPitchPreserving();
-    if (Matches(&selected,revision,diskEpoch) && desired_->pitch==pitch) { error.clear(); return true; }
+    if (Matches(&selected,revision,diskEpoch) && desired_->pitch==pitch &&
+        desired_->modFlags==flags && desired_->modSeed==seed) { error.clear(); return true; }
     Cancel();
     try {
         desired_=RequestData{selected,revision,diskEpoch,{}};
+        desired_->modFlags=flags;
+        desired_->modSeed=seed;
         if (!selected.installed&&!RequiresLibraryAudioLoad(selected,context.loadedAudioPath,context.song.Ready()))
             desired_->audio=context.song.EncodedSource();
         desired_->pitch=pitch;
@@ -209,8 +215,10 @@ void AsyncLibraryPlay::ServiceOfflineCleanup() {
 }
 AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
         std::uint64_t revision,const LibraryPlaybackContext& context,double now,std::string& error,
-        std::uint64_t diskEpoch,const RunResult* visibleReplay) {
-    if (!Matches(selected,revision,diskEpoch,visibleReplay)) Cancel();
+        std::uint64_t diskEpoch,const RunResult* visibleReplay,core::ModFlags flags,std::uint32_t seed) {
+    if (!Matches(selected,revision,diskEpoch,visibleReplay) ||
+        (desired_ && !desired_->replay &&
+         (desired_->modFlags!=flags || desired_->modSeed!=seed))) Cancel();
     ServiceOfflineCleanup();
     if (worker_.valid() && worker_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
         if(retiredOffline_||cleanup_.valid())return desired_?State::Pending:State::Idle;
@@ -287,7 +295,9 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
                     outcome.offline=std::move(lease);
                 }else if (!request.chart.CopyPayload(outcome.chart,outcome.error)) return outcome;
                 if (stop->load(std::memory_order_relaxed)) return outcome;
-                if (!ValidatePlayableRoute(outcome.chart.route,outcome.error)) return outcome;
+                if (!ValidatePlayableRoute(outcome.chart.route,outcome.error,
+                        request.replay?request.replay->result.modFlags:request.modFlags,
+                        request.replay?request.replay->result.modSeed:request.modSeed)) return outcome;
                 if (request.replay) {
                     core::ReplayTrace trace;
                     const auto& replay=*request.replay;
@@ -316,9 +326,9 @@ AsyncLibraryPlay::State AsyncLibraryPlay::Poll(const LibraryChart* selected,
 
 std::optional<PreparedOnlineDifficulty> PrepareOnlineDifficulty(
         const online::PreparedRevision& selected,bool preservePitch,std::string& error,
-        const std::atomic_bool* cancelled) {
+        const std::atomic_bool* cancelled,core::ModFlags flags,std::uint32_t seed) {
     PreparedOnlineDifficulty prepared;
-    if (!ValidatePlayableRoute(selected.Chart().route,error)) return {};
+    if (!ValidatePlayableRoute(selected.Chart().route,error,flags,seed)) return {};
     prepared.path=selected.Audio().wstring();
     prepared.revisionId=selected.Identity().revisionId;
     prepared.preservePitch=preservePitch;

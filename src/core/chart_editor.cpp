@@ -769,14 +769,17 @@ bool ChartEditor::MoveTurn(int beats) {
 
     const Heading direction = selected->direction;
     if (rejectReversals_) {
-        auto updated=turns;
-        updated.erase(updated.begin()+static_cast<std::ptrdiff_t>(index));
-        const auto slot=std::lower_bound(updated.begin(),updated.end(),timestamp,
+        // Moving in the same chronological gap leaves every heading edge
+        // intact. Otherwise only the deletion and insertion seams change.
+        const auto slot=std::lower_bound(turns.begin(),turns.end(),timestamp,
             [&](const TurnEvent& note,std::int64_t ms) {
                 return EventTimeMs(route,note,chart_.offsetSeconds)<ms;
             });
-        updated.insert(slot,{destination,direction,timestamp});
-        if (RejectRoute(updated)) return false;
+        const auto targetIndex=static_cast<std::size_t>(slot-turns.begin());
+        const TurnEvent replacement{destination,direction,timestamp};
+        if (targetIndex!=index && targetIndex!=index+1 &&
+            (RejectSplice(index,index+1,nullptr,0) ||
+             RejectSplice(targetIndex,targetIndex,&replacement,1))) return false;
     }
     SaveUndo(std::min(selectedBeat_, destination),
              std::max(selectedBeat_, destination));

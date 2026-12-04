@@ -4,6 +4,7 @@
 #include "app/run_results.h"
 #include "app/prepared_pitch_audio.h"
 #include "app/online_revision.h"
+#include "core/play_mods.h"
 
 #include <string>
 #include <future>
@@ -64,7 +65,8 @@ public:
     ~AsyncLibraryPlay() { Cancel(); }
     bool Request(const LibraryChart& selected,std::uint64_t revision,
                  const LibraryPlaybackContext& context,std::string& error,
-                 bool preservePitch=false,std::uint64_t diskEpoch=0);
+                 bool preservePitch=false,std::uint64_t diskEpoch=0,
+                 core::ModFlags flags=0,std::uint32_t seed=0);
     // A replay request freezes the result identity and local audio preference.
     // The demo has no installed chart and is represented by a null selection.
     bool RequestReplay(const LibraryChart* selected,const core::Chart& demo,
@@ -73,7 +75,8 @@ public:
                        std::string& error,bool preservePitch=false,std::uint64_t diskEpoch=0);
     State Poll(const LibraryChart* selected,std::uint64_t revision,
                const LibraryPlaybackContext& context,double now,std::string& error,
-               std::uint64_t diskEpoch=0,const RunResult* visibleReplay=nullptr);
+               std::uint64_t diskEpoch=0,const RunResult* visibleReplay=nullptr,
+               core::ModFlags flags=0,std::uint32_t seed=0);
     void Cancel() noexcept;
     std::filesystem::path OfflineBackground() const;
 private:
@@ -88,6 +91,8 @@ private:
         std::shared_ptr<const EncodedMusicSource> audio;
         bool pitch=false, decodePitch=false;
         std::shared_ptr<const ReplayRequest> replay;
+        core::ModFlags modFlags=0;
+        std::uint32_t modSeed=0;
     };
     struct Outcome {
         core::LoadedChart chart;
@@ -124,7 +129,7 @@ struct PreparedOnlineDifficulty {
 };
 std::optional<PreparedOnlineDifficulty> PrepareOnlineDifficulty(
     const online::PreparedRevision& selected,bool preservePitch,std::string& error,
-    const std::atomic_bool* cancelled=nullptr);
+    const std::atomic_bool* cancelled=nullptr,core::ModFlags flags=0,std::uint32_t seed=0);
 bool ActivatePreparedOnlineDifficulty(const online::PreparedRevision& selected,
     PreparedOnlineDifficulty prepared,const LibraryPlaybackContext& context,
     double now,std::string& error);

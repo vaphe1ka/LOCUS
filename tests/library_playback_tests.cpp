@@ -1,4 +1,5 @@
 #include "app/library_playback.h"
+#include "app/chart_playability.h"
 #include "app/menu_music_preview.h"
 #include "app/skin_preview_session.h"
 #include "app/online_revision.h"
@@ -92,6 +93,18 @@ bool Check(bool condition, const char* message) {
 
 int main() {
     bool ok = true;
+    {
+        core::Chart route;
+        route.turns={{2,core::Heading::Up}};
+        std::string error;
+        ok &= Check(app::ValidatePlayableRoute(route,error),"valid route accepted");
+        ok &= Check(app::ValidatePlayableRoute(route,error,core::ModBit(core::PlayMod::Mirror)),"mirror preserves valid heading transitions");
+        ok &= Check(!app::ValidatePlayableRoute(route,error,core::ModBit(core::PlayMod::Random),6) &&
+            error.find("RANDOM MOD")!=std::string::npos,"random seed that reverses a valid route is rejected");
+        route.turns.front().direction=core::Heading::Left;
+        ok &= Check(!app::ValidatePlayableRoute(route,error) && error.find("180-DEGREE")!=std::string::npos,
+            "legacy route is unplayable even without mods");
+    }
     app::LibraryChart incomplete;
     incomplete.audioFile = L"song/song.wav";
     core::LoadedChart untouched;
