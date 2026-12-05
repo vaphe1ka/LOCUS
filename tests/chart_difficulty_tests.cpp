@@ -269,9 +269,10 @@ int main() {
                     "legal shared-key patterns and repeated chord anchors remain harder at every rate");
     }
     {
-        // Two notes isolate angle from crossing/clutter history.
+        // Three notes isolate a single angular transition from clutter and
+        // give the percentile diagnostic enough samples to observe it.
         const auto read=[&](Heading h) {
-            return CalculateChartDifficulty(Sequence(2,{125},{Heading::Right,h})).reading;
+            return CalculateChartDifficulty(Sequence(3,{125},{Heading::Right,h,h})).reading;
         };
         const double r0=read(Heading::Right),r45=read(Heading::UpRight),
             r90=read(Heading::Up),r135=read(Heading::UpLeft),r180=read(Heading::Left);
