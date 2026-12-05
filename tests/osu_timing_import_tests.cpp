@@ -1,4 +1,5 @@
 #include "app/local_identity.h"
+#include "app/chart_playability.h"
 #include "app/song_library.h"
 #include "core/chart_editor.h"
 #include "core/timed_route.h"
@@ -58,10 +59,12 @@ int main(int argc,char** argv) {
             locus::core::LoadedChart chart;
             Check(difficulty.CopyPayload(chart,error),error);
             Check(!chart.route.turns.empty(),"converted chart lost its turns");
+            Check(ValidatePlayableRoute(chart.route,error),error);
             Check(locus::core::PrepareChartForSong(chart,4.0,error),error);
             locus::core::TimedRoute route;
             Check(route.Compile(chart.route,chart.offsetSeconds),"cannot prepare imported route for play");
             locus::core::ChartEditor editor;
+            editor.SetRejectReversals(true);
             editor.Load(chart);
             Check(editor.SetSongDuration(4.0) && editor.SelectTurnAtTimeMs(chart.route.turns.front().timeMs),
                   "cannot open converted route for editing");

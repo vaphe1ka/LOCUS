@@ -78,8 +78,14 @@ if /I "%LOCUS_SKIP_PULL%"=="1" (
     echo [LOCUS] Skipping git pull by explicit LOCUS_SKIP_PULL=1.
     > "%LOG_DIR%\git-update.log" echo Git update skipped by LOCUS_SKIP_PULL.
 ) else (
+    git -C "%ROOT%" status --porcelain > "%LOG_DIR%\git-status.log" 2>&1
+    if errorlevel 1 (
+        echo [LOCUS] Cannot inspect checkout.
+        call :show_log "git-status.log"
+        goto :failed
+    )
     set "DIRTY="
-    for /f "delims=" %%D in ('git -C "%ROOT%" status --porcelain 2^>nul') do set "DIRTY=1"
+    for %%F in ("%LOG_DIR%\git-status.log") do if not "%%~zF"=="0" set "DIRTY=1"
     if defined DIRTY (
         echo [LOCUS] Local changes detected. Git update canceled.
         > "%LOG_DIR%\git-update.log" echo Git update blocked by local changes.
