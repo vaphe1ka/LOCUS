@@ -348,7 +348,10 @@ ChartDifficulty CalculateChartDifficulty(const Chart& chart,
         // 135 degrees is now the largest supported authored turn. Keep
         // legacy reversals inspectable, but do not grant them a special
         // reading bonus or let them set the scale for playable charts.
-        const double turnLoad=std::min(eighths,3)/3.0;
+        // Diagonal transitions at 45 degrees are harder to distinguish
+        // visually than right-angle corners. This affects READ only.
+        constexpr double kTurnLoads[]={0.0,2.0/3.0,1.0/3.0,1.0};
+        const double turnLoad=kTurnLoads[std::min(eighths,3)];
         cur.reading = turnLoad * urgency;
         double clutter = 0.0;
         for (std::size_t back = 2; back <= 12 && back < i; ++back) {

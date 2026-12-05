@@ -14,8 +14,8 @@ namespace {
 namespace fs=std::filesystem;
 using Json=nlohmann::json;
 // Bump on chart parsing/gameplay revision, diagnostic formulas or cache schema changes.
-// v2 invalidates cached READ values; competitive Difficulty V7 is unchanged.
-constexpr int kCacheVersion=2;
+// v3 refreshes READ after swapping 45/90-degree weights; V7 stars are unchanged.
+constexpr int kCacheVersion=3;
 constexpr std::size_t kMaxCacheBytes=32U*1024U*1024U;
 constexpr std::size_t kMaxCachedCharts=100000;
 constexpr const wchar_t* kFilename=L".locus-index";

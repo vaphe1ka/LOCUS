@@ -62,9 +62,10 @@ Section maxima and percentile telemetry are discrete measurements, not
 difficulty thresholds. The separate reading diagnostic now uses continuous
 age/proximity and urgency decay; active-time coverage and peak telemetry
 have soft shoulders. The desktop rule now forbids direct 180-degree
-reversals. READ normalizes its angular component to the largest supported
-turn, 135 degrees: min(eighthTurns,3)/3 times urgency, plus the existing
-continuous local overlap component. Legacy reversals remain inspectable
+reversals. READ uses angular weights 0, 2/3, 1/3 and 1 for 0, 45, 90
+and 135 degrees respectively, times urgency, plus the existing continuous
+local overlap component. The 45-degree diagonal transition is weighted
+more strongly than the right-angle corner for visual reading. Legacy reversals remain inspectable
 at the same angular ceiling without a special surcharge. The catalog
 cache is invalidated on this diagnostic change. These diagnostics still
 have no effect on stars or PP; V7 and Performance V4 remain compatible
